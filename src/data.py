@@ -38,10 +38,13 @@ from mock_data import (  # noqa: F401
 # views هرگز مستقیم به live نباید وصل شوند؛ اگر به دادهٔ زندهٔ بیشتری
 # نیاز باشد، تابع تازه‌ای همین‌جا ساخته می‌شود.
 from live import (  # noqa: E402,F401
+    acknowledge_alert,
     delete_band,
     delete_catalog,
     delete_employee,
     delete_gateway,
+    discover_gateways,
+    gateway_diagnostic,
     live_available,
     live_bands,
     live_catalogs,
@@ -52,6 +55,7 @@ from live import (  # noqa: E402,F401
     netinfo,
     photo_src,
     save_band,
+    scan_local_ble,
     save_catalog,
     save_employee,
     save_employee_monitoring,
@@ -59,6 +63,7 @@ from live import (  # noqa: E402,F401
     save_monitoring_settings,
     save_gateway,
     send_vibrate,
+    send_measure,
 )
 
 # ── دسترسی به اینترنت — نشان «زنده» نوار بالا از همین‌جا پر می‌شود ──
@@ -85,6 +90,7 @@ from remote import (  # noqa: E402,F401
 
 # ═══════════ مدیریت نقش ادمین‌ها ═══════════
 from admin_roles import (  # noqa: E402,F401
+    can_delete_employees,
     can_backup,
     can_edit_map,
     can_manage_admins,
@@ -93,6 +99,7 @@ from admin_roles import (  # noqa: E402,F401
     can_manage_gateways,
     can_manage_remote,
     can_view_logs,
+    can_view_settings,
     ensure_has_role,
     get_admin_name,
     get_role,
@@ -104,3 +111,5 @@ from admin_roles import (  # noqa: E402,F401
 
 # ═══════════ دسترسی از اینترنت — صادرات اضافی ═══════════
 from remote import set_allowed_emails  # noqa: E402,F401
+
+from personnel import STAFF_GROUPS, SHIFTS, staff_group_label  # noqa: E402,F401

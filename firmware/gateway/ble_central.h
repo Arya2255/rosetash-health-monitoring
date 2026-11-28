@@ -23,6 +23,9 @@ class BleCentral {
   static constexpr int kMaxBands = roztash::kMaxPolicyMacs;
   static constexpr int kMaxSamples = 32;
   static constexpr int kMaxClients = 3;
+  static constexpr int kMaxDiagnosticDevices = 32;
+  static constexpr uint32_t kDiagnosticScanMs = 8000;
+  static constexpr uint32_t kDiagnosticSightingFreshMs = 60000;
 
   struct Sighting {
     bool used = false;
@@ -43,7 +46,7 @@ class BleCentral {
   bool scanPolicyAllows(const char* mac) const;
   bool scanEnabled() const;
   bool policyReady() const;
-  bool hasFreshSighting(const char* mac, uint32_t now);
+  bool hasFreshSighting(const char* mac, uint32_t now, bool emergency = false);
   bool jobRevoked() const { return cancelled_.load(); }
 
   // ---- presence -------------------------------------------------------------
@@ -53,16 +56,35 @@ class BleCentral {
   int findSighting(const char* mac);      // -1 when unseen
   void pruneStale(uint32_t now, uint32_t ttl_ms);
 
+  // Owner diagnostics use separate sightings and never satisfy employee policy.
+  bool startDiagnosticScan();
+  bool diagnosticScanActive() const;
+  bool diagnosticScanFinished() const;
+  void clearDiagnosticScanFinished();
+  int diagnosticSightingCount() const;
+  bool getDiagnosticSlot(int slot, Sighting& out) const;
+  bool hasFreshDiagnosticSighting(const char* mac, uint32_t now) const;
+
   // ---- health jobs ----------------------------------------------------------
   bool healthBusy() const;
+  bool monitoringJobActive() const { return healthBusy() && !diagnostic_probe_mode_; }
   bool jobFinished() const;
   // Enqueue one GATT job on the dedicated worker. MQTT/presence never wait
   // for connection/discovery. The worker owns all measurement state until done.
-  bool startHealth(const char* mac, bool vitals = false);
+  bool startHealth(const char* mac, bool vitals = false,
+                  const char* manual_request_id = nullptr);
+  // Connects to a fresh diagnostic sighting, reads only 180F/2A19, disconnects.
+  bool startDiagnosticProbe(const char* mac);
+  bool wasDiagnosticProbe() const { return diagnostic_probe_mode_; }
   // Connects, sends (05,50) and disconnects: makes the band vibrate (find-device).
-  bool startVibrate(const char* mac);
+  bool startVibrate(const char* mac, bool emergency = false, uint8_t repeats = 1,
+                    uint8_t completed_pulses = 0);
   bool wasVibrate() const { return vibrate_mode_; }
-  bool vibrated() const { return vibrated_; }
+  bool wasManualMeasure() const { return manual_request_id_[0] != 0; }
+  const char* manualRequestId() const { return manual_request_id_; }
+  bool wasVibrateEmergency() const { return vibrate_emergency_; }
+  bool vibrated() const { return vibrate_mode_ && vibrate_acks_ == vibrate_repeats_; }
+  uint8_t vibrateAcks() const { return vibrate_acks_; }
   void poll();  // policy monitor only: lease, cancel and scan watchdog
 
   // finished-job accessors — valid until clearJob()
@@ -70,6 +92,7 @@ class BleCentral {
   Fail failure() const { return fail_; }
   const char* jobMac() const { return job_mac_; }
   uint8_t sampleCount() const { return sample_count_; }
+  uint8_t validHrSampleCount() const;
   const uint8_t* samples() const { return samples_; }
   bool wearingOk() const { return wearing_ok_; }
   bool ended() const { return ended_; }
@@ -111,10 +134,13 @@ class BleCentral {
 
   void onResult(const NimBLEAdvertisedDevice* dev);
   void onNotifyData(const uint8_t* data, size_t len);
+  void drainNotifications();
   void enqueueNotify(uint32_t generation, const uint8_t* data, size_t len);
-  bool launchJob(const char* mac, bool vitals, bool vibrate);
+  bool launchJob(const char* mac, bool vitals, bool vibrate, bool emergency = false,
+                 const char* manual_request_id = nullptr);
   bool runHealth(const char* mac, bool vitals);
   bool runVibrate(const char* mac);
+  bool runDiagnosticProbe(const char* mac);
   bool jobAllowed() const;
   void cancelRevokedJob();
   void pollMeasurement();
@@ -135,6 +161,12 @@ class BleCentral {
   uint16_t scan_interval_ms_ = 160;
   uint16_t scan_window_ms_ = 80;
 
+  // diagnostic sightings — separate storage and lifetime from employee data
+  Sighting diagnostic_sightings_[kMaxDiagnosticDevices]{};
+  bool diagnostic_scan_active_ = false;   // guarded by mux_
+  bool diagnostic_scan_finished_ = false; // guarded by mux_
+  uint32_t diagnostic_scan_started_ms_ = 0;
+
   // health job
   std::atomic<JobState> state_{JobState::Idle};
   std::atomic<bool> worker_active_{false};
@@ -149,6 +181,7 @@ class BleCentral {
   uint32_t last_scan_retry_ms_ = 0;
   Fail fail_ = Fail::None;
   char job_mac_[18] = {0};
+  char manual_request_id_[65] = {0};
   uint8_t samples_[kMaxSamples]{};
   uint8_t sample_count_ = 0;
   bool wearing_ok_ = true;
@@ -166,9 +199,16 @@ class BleCentral {
   uint8_t stage_end_type_ = 0;
   Vitals vitals_;
 
+  // Diagnostic probe shares the worker, never the employee connect/subscribe path.
+  bool diagnostic_probe_mode_ = false;
+
   // vibrate job (find-device): reuses the connect/subscribe path
   bool vibrate_mode_ = false;
-  bool vibrated_ = false;
+  bool vibrate_emergency_ = false;
+  uint8_t vibrate_acks_ = 0;
+  uint8_t vibrate_repeats_ = 1;
+  bool vibrate_write_pending_ = false;
+  uint32_t vibrate_write_at_ = 0;
 
   bool sendMeasureStart(uint8_t type);
   bool beginJob(const char* mac);   // shared connect+subscribe preamble

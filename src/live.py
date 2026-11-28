@@ -45,7 +45,7 @@ def _env(*names, default: str = "") -> str:
 BRIDGE = _env("ROZTASH_BRIDGE", "ROSETASH_BRIDGE",
               default="http://127.0.0.1:8726")
 MODE = _env("ROZTASH_LIVE", "ROSETASH_LIVE", default="auto")
-CACHE_TTL = float(_env("ROZTASH_LIVE_TTL", "ROSETASH_LIVE_TTL", default="4"))
+CACHE_TTL = float(_env("ROZTASH_LIVE_TTL", "ROSETASH_LIVE_TTL", default="1"))
 
 _cache: dict = {"t": 0.0, "doc": None}
 _cached_once = False
@@ -127,7 +127,8 @@ def live_summary():
     }
 
 
-def send_vibrate(mac: str | None = None, timeout: float = 2.5) -> tuple[bool, str]:
+def send_vibrate(mac: str | None = None, timeout: float = 2.5,
+                 *, emergency: bool = False) -> tuple[bool, str]:
     """فرمان لرزاندن مچ‌بند را از راه پل به گیت‌وی می‌دهد.
 
     mac خالی باشد، پل خودش مچ‌بند شناخته‌شده را پیدا می‌کند. برمی‌گرداند
@@ -136,24 +137,90 @@ def send_vibrate(mac: str | None = None, timeout: float = 2.5) -> tuple[bool, st
     if MODE == "0":
         return False, "حالت زنده خاموش است"
     body = json.dumps({"action": "vibrate",
-                       "mac": (mac or "").strip().lower()}).encode("utf-8")
+                       "mac": (mac or "").strip().lower(),
+                       "emergency": bool(emergency)}).encode("utf-8")
     req = urllib.request.Request(
         BRIDGE + "/api/command", data=body,
         headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             doc = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            with exc:
+                doc = json.loads(exc.read(8192).decode("utf-8"))
+        except Exception:
+            doc = None
+        error = doc.get("error") if isinstance(doc, dict) else None
+        reason = _ERROR_FA.get(error) if isinstance(error, str) else None
+        applog.warn("فرمان لرزش رد شد — HTTP %s — %s", exc.code, reason or "علت گزارش‌نشده")
+        return False, reason or f"پل درخواست را رد کرد — HTTP {exc.code}"
     except Exception as exc:
         applog.error("فرمان لرزش نرسید — پل پاسخ نداد — %s: %s",
                      type(exc).__name__, exc)
         return False, "پل پاسخ نداد"
-    if doc.get("ok"):
+    if isinstance(doc, dict) and doc.get("ok") is True:
         applog.info("فرمان لرزش برای مچ‌بند %s فرستاده شد",
                     applog.mask_mac(mac))
-        return True, "فرمان لرزاندن رفت — اگر روی دست باشد می‌لرزد"
-    err = str(doc.get("error") or "فرمان نرسید")
-    applog.warn("فرمان لرزش رد شد — %s", err)
-    return False, err
+        return True, "فرمان لرزش ارسال شد. لرزش مچ‌بند را بررسی کنید"
+    applog.warn("پاسخ پل تأیید ارسال فرمان لرزش را نداشت")
+    return False, "ارسال فرمان لرزش تأیید نشد"
+
+
+def request_manual_measurement(mac: str, *, actor: str, timeout: float = 8.0,
+                               vitals_type: str = "hr"):
+    """Request a real measurement from the currently observing installed gateway.
+
+    ``vitals_type`` is ``"hr"`` for heart rate or ``"spo2"`` for blood oxygen.
+    """
+    if MODE == "0":
+        return False, "حالت زنده خاموش است", None
+    path = "/api/measurements"
+    payload = {"mac": str(mac or "").strip().lower(), "actor": str(actor or "").strip().lower(),
+               "vitals": vitals_type == "spo2",
+               "vitals_type": vitals_type}
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    try:
+        headers.update(sign_request("POST", path, body, payload["actor"]))
+        req = urllib.request.Request(BRIDGE + path, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            doc = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            doc = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, OSError):
+            return False, "پل درخواست اندازه‌گیری را رد کرد", None
+    except Exception as exc:
+        applog.error("manual measurement request failed — %s: %s", type(exc).__name__, exc)
+        return False, "پل پاسخ نداد", None
+    if not doc.get("ok"):
+        error = str(doc.get("error") or "measurement request failed")
+        translated = {
+            "forbidden": "این حساب اجازهٔ اندازه‌گیری ندارد",
+            "invalid mac": _ERROR_FA["invalid mac"],
+            "not found": "کارکن در دفتر ثبت نشده است",
+            "employee monitoring is paused or outside scheduled hours": "پایش این کارکن متوقف است یا اکنون خارج از شیفت است",
+            "band unavailable": "مچ‌بند در بازهٔ اخیر در دید هیچ گیت‌وی نصب‌شده‌ای نبوده است",
+            "gateway unavailable": "گیت‌وی‌ای که مچ‌بند را دیده اکنون آنلاین نیست",
+            "gateway update required": "برای این قابلیت باید فریم‌ور جدید گیت‌وی نصب شود",
+            "gateway policy unavailable": "مجوز پایش هنوز به گیت‌وی نرسیده است؛ چند ثانیه بعد دوباره تلاش کنید",
+            "assigned gateway unavailable": "گیت‌وی مجازِ متصل به این مچ‌بند اکنون در دسترس نیست",
+            "measurement already pending": "برای این مچ‌بند درخواست اندازه‌گیری در حال اجراست",
+            "publish failed": "پل نتوانست فرمان را به بروکر بفرستد",
+        }
+        return False, translated.get(error, error), doc.get("info")
+    info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
+    _cache["t"] = 0.0
+    applog.info("manual measurement queued for band %s via %s",
+                applog.mask_mac(payload["mac"]), info.get("gw", "unknown"))
+    return True, "درخواست به گیت‌وی ارسال شد؛ نتیجه پس از اندازه‌گیری واقعی نمایش داده می‌شود", info
+
+
+def send_measure(mac: str, *, actor: str, vitals_type: str = "hr"):
+    """Data-layer facade: return the request outcome without implying a sensor result."""
+    ok, message, _info = request_manual_measurement(mac, actor=actor, vitals_type=vitals_type)
+    return ok, message
 
 
 # ─────────────────────── دفتر کارکنان — روی پل ───────────────────────
@@ -172,6 +239,7 @@ _ERROR_FA = {
     "invalid kind": "نوع تعریف نامعتبر است",
     "invalid parent": "شرکت والد نامعتبر است",
     "invalid age": "سن معتبر نیست — عددی بین ۱ تا ۱۲۰ وارد کن",
+    "invalid staff group": "گروه کارکن معتبر نیست",
     "invalid id": "شناسهٔ تعریف نامعتبر است",
     "has children": "این شرکت زیرشرکت دارد — اول زیرشرکت‌ها را حذف کن",
     "assigned": "این مچ‌بند به یک کارکن تخصیص دارد — اول تخصیص کارکن را بردار",
@@ -181,6 +249,16 @@ _ERROR_FA = {
     "body too large": "حجم درخواست بیش از حد مجاز است",
     "invalid gw": "شناسهٔ گیت‌وی معتبر نیست — حروف کوچک انگلیسی، عدد، نقطه و خط تیره؛ نمونه: gw-filter-2",
     "invalid position": "موقعیت باید بین ۰ و ۱ باشد",
+    "invalid_alert_id": "شناسهٔ هشدار معتبر نیست",
+    "alert_not_found": "این هشدار در پل پیدا نشد",
+    "alert_closed": "این هشدار دیگر فعال نیست",
+    "no gateway known yet": "هنوز پیام وضعیت گیت‌وی به پل نرسیده است",
+    "employee monitoring is paused or outside scheduled hours": "پایش این کارکن متوقف است یا اکنون خارج از ساعت کاری است",
+    "gateway scan capacity exceeded": "ظرفیت پایش گیت‌وی پر است",
+    "emergency vibration is only for HSE": "لرزش اضطراری فقط برای مچ‌بند گروه ایمنی مجاز است",
+    "diagnostic busy": "یک آزمون دیگر روی این گیت‌وی در حال اجراست",
+    "publish failed": "فرمان آزمون به گیت‌وی ارسال نشد؛ اتصال پیام‌رسان را بررسی کنید",
+
 }
 
 
@@ -236,6 +314,12 @@ def save_employee(doc: dict) -> tuple[bool, str]:
     return _post_json("/api/employees", doc, timeout=10.0)
 
 
+def acknowledge_alert(alert_id: str, *, actor: str) -> tuple[bool, str]:
+    """Record acknowledgement on the bridge without closing the alert."""
+    actor = str(actor or "").strip().lower()
+    return _post_json("/api/alerts/ack", {"id": alert_id, "actor": actor}, actor=actor)
+
+
 def save_employee_monitoring(doc: dict) -> tuple[bool, str]:
     doc = dict(doc or {})
     return _post_json("/api/monitoring", doc, actor=str(doc.get("actor") or ""))
@@ -257,16 +341,23 @@ def save_monitoring_settings(doc: dict) -> tuple[bool, str]:
     return _post_json("/api/monitoring/settings", doc, actor=str(doc.get("actor") or ""))
 
 
-def _delete_json(path: str, key: str, value, fallback: str) -> tuple[bool, str]:
+def _delete_json(path: str, key: str, value, fallback: str, *, actor=None) -> tuple[bool, str]:
     """DELETE به پل — هرگز استثنا بیرون نمی‌دهد؛ خطای پل را فارسی برمی‌گرداند."""
     if MODE == "0":
         return False, "حالت زنده خاموش است"
     url = (BRIDGE + path + "?" + key + "="
            + urllib.parse.quote(str(value or "").strip().lower()))
-    req = urllib.request.Request(url, method="DELETE")
     try:
+        target = urllib.parse.urlsplit(url)
+        headers = sign_request("DELETE", target.path + "?" + target.query, b"", actor) if actor is not None else {}
+        req = urllib.request.Request(url, method="DELETE", headers=headers)
         with urllib.request.urlopen(req, timeout=4.0) as resp:
             doc = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            doc = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, OSError):
+            return False, "پل درخواست حذف را رد کرد"
     except Exception as exc:
         applog.error("حذف از پل ناموفق — %s — %s: %s", path,
                      type(exc).__name__, exc)
@@ -280,9 +371,9 @@ def _delete_json(path: str, key: str, value, fallback: str) -> tuple[bool, str]:
     return False, _ERROR_FA.get(err, err or fallback)
 
 
-def delete_employee(mac: str) -> tuple[bool, str]:
-    """حذف کارکن از دفتر پل — مچ‌بندش اگر در دید باشد «ثبت‌نشده» می‌شود."""
-    return _delete_json("/api/employees", "mac", mac, "حذف نشد")
+def delete_employee(mac: str, *, actor="") -> tuple[bool, str]:
+    """Remove an employee as the authenticated admin and release its band."""
+    return _delete_json("/api/employees", "mac", mac, "حذف نشد", actor=actor)
 
 
 # ─────────────── دفتر مچ‌بندها و تعاریف پایه — روی پل ───────────────
@@ -306,6 +397,31 @@ def live_catalogs(force: bool = False):
     if not doc or not doc.get("ok"):
         return None
     return doc.get("catalogs") or {}
+
+
+def scan_local_ble(*, actor: str) -> tuple[bool, list[dict] | str]:
+    """Ask the authenticated bridge to use the HSE host's own BLE radio."""
+    if MODE == "0":
+        return False, "حالت زنده خاموش است"
+    path = "/api/bands/scan"
+    try:
+        headers = sign_request("GET", path, b"", actor)
+        request = urllib.request.Request(BRIDGE + path, headers=headers)
+        with urllib.request.urlopen(request, timeout=20) as response:
+            doc = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            doc = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, OSError):
+            return False, "پل درخواست جست‌وجو را رد کرد"
+    except Exception:
+        return False, "پل محلی پاسخ نداد؛ اتصال برنامه و دانگل را بررسی کنید"
+    if doc.get("ok"):
+        return True, doc.get("devices") or []
+    error = str(doc.get("error") or "جست‌وجوی بلوتوث کامل نشد")
+    if error == "forbidden":
+        return False, "جست‌وجوی بلوتوث فقط برای ادمین اصلی مجاز است"
+    return False, _ERROR_FA.get(error, error)
 
 
 def photo_src(emp) -> str | None:
@@ -363,6 +479,86 @@ def live_gateways(force: bool = False):
     if not doc or not doc.get("ok"):
         return None
     return doc.get("map_gateways") or []
+
+
+def discover_gateways(*, actor: str) -> tuple[bool, list[dict] | str]:
+    """Ask the bridge host to send the gateway discovery query on its LAN."""
+    if MODE == "0":
+        return False, "حالت زنده خاموش است"
+    path = "/api/gateways/discover"
+    actor = str(actor or "").strip().lower()
+    body = json.dumps({"actor": actor}).encode("utf-8")
+    try:
+        headers = {"Content-Type": "application/json", **sign_request("POST", path, body, actor)}
+        req = urllib.request.Request(BRIDGE + path, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=12.0) as response:
+            doc = json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            with exc:
+                doc = json.load(exc)
+        except (ValueError, OSError):
+            return False, "پل درخواست جستجوی شبکه را رد کرد"
+    except (OSError, ValueError) as exc:
+        applog.error("Gateway discovery request failed: %s", type(exc).__name__)
+        return False, "پل به درخواست جستجوی شبکه پاسخ نداد"
+    if not isinstance(doc, dict):
+        return False, "پاسخ پل برای جستجوی شبکه معتبر نیست"
+    if doc.get("ok") is True and isinstance(doc.get("gateways"), list):
+        _cache["t"] = 0.0
+        return True, doc["gateways"]
+    error = doc.get("error")
+    if error == "forbidden":
+        return False, "جستجوی شبکه فقط برای ادمین اصلی مجاز است"
+    if error == "unauthorized":
+        return False, _ERROR_FA["unauthorized"]
+    return False, "جستجوی شبکه ناموفق بود؛ اتصال شبکهٔ محلی را بررسی کنید"
+
+
+def gateway_diagnostic(*, actor: str, action: str, gw: str = "", mac: str = "",
+                       request_id: str = "") -> tuple[bool, dict | str]:
+    """Start or poll an owner-only gateway BLE diagnostic over the signed bridge API."""
+    if MODE == "0":
+        return False, "حالت زنده خاموش است"
+    path = "/api/gateways/diagnostics"
+    actor = str(actor or "").strip().lower()
+    payload = {"actor": actor, "action": str(action or "").strip()}
+    if gw:
+        payload["gw"] = str(gw).strip().lower()
+    if mac:
+        payload["mac"] = str(mac).strip().lower()
+    if request_id:
+        payload["request_id"] = str(request_id).strip()
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    try:
+        headers = {"Content-Type": "application/json", **sign_request("POST", path, body, actor)}
+        request = urllib.request.Request(BRIDGE + path, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(request, timeout=8.0) as response:
+            doc = json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            with exc:
+                doc = json.load(exc)
+        except (ValueError, OSError):
+            return False, "پل درخواست آزمون را رد کرد"
+    except (OSError, ValueError):
+        return False, "پل برای آزمون گیت‌وی پاسخ نداد"
+    if not isinstance(doc, dict):
+        return False, "پاسخ پل برای آزمون گیت‌وی معتبر نیست"
+    if doc.get("ok") is True and isinstance(doc.get("info"), dict):
+        return True, doc["info"]
+    error = doc.get("error")
+    if error == "forbidden":
+        return False, "آزمون مستقیم گیت‌وی فقط برای ادمین اصلی مجاز است"
+    if error == "unauthorized":
+        return False, _ERROR_FA["unauthorized"]
+    if error == "invalid gw":
+        return False, _ERROR_FA["invalid gw"]
+    if error == "invalid mac":
+        return False, _ERROR_FA["invalid mac"]
+    if error == "not found":
+        return False, "این درخواست آزمون پیدا نشد"
+    return False, _ERROR_FA.get(error if isinstance(error, str) else "", "آزمون گیت‌وی پذیرفته نشد")
 
 
 def save_gateway(doc: dict) -> tuple[bool, str]:

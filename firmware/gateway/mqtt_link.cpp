@@ -93,6 +93,84 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
     }
     snprintf(expected, sizeof expected, "%s/cmd", base_);
     if (strcmp(topic, expected) != 0) return;
+
+    if (roztash::isDiagnosticAction(reinterpret_cast<const char*>(payload), len)) {
+      const bool retained = net_.guard.retained();
+      roztash::DiagnosticCommand command;
+      const char* error = nullptr;
+      if (!roztash::parseDiagnosticCommand(reinterpret_cast<const char*>(payload), len,
+                                           command, error)) {
+        publishDiagnosticReject(command, error);
+        return;
+      }
+      if (retained) {
+        publishDiagnosticReject(command, "retained_command_rejected");
+        return;
+      }
+      switch (diagnostics_.offer(command, millis())) {
+        case roztash::DiagnosticOffer::Accepted: {
+          const char* unavailable = nullptr;
+          if (ble_->healthBusy() || ble_->jobFinished()) unavailable = "gatt_busy";
+          else if (command.action == roztash::DiagnosticAction::Probe &&
+                   !ble_->hasFreshDiagnosticSighting(command.mac, millis()))
+            unavailable = "diagnostic_sighting_not_fresh";
+          if (unavailable) {
+            roztash::DiagnosticCommand cancelled;
+            diagnostics_.cancelPending(cancelled);
+            publishDiagnosticReject(command, unavailable);
+          }
+          break;
+        }
+        case roztash::DiagnosticOffer::Duplicate:
+          publishDiagnosticReject(command, "duplicate_request");
+          break;
+        case roztash::DiagnosticOffer::Conflict:
+          publishDiagnosticReject(command, "request_id_conflict");
+          break;
+        case roztash::DiagnosticOffer::Busy:
+          publishDiagnosticReject(command, "diagnostic_busy");
+          break;
+      }
+      return;
+    }
+
+    if (roztash::isManualMeasureAction(reinterpret_cast<const char*>(payload), len)) {
+      const bool retained = net_.guard.retained();
+      roztash::ManualMeasureCommand command;
+      const char* error = nullptr;
+      if (!roztash::parseManualMeasureCommand(reinterpret_cast<const char*>(payload), len,
+                                              command, error)) {
+        publishManualEvent("measure_reject", command, error);
+        return;
+      }
+      if (retained) {
+        publishManualEvent("measure_reject", command, "retained_command_rejected");
+        return;
+      }
+      const uint32_t now = millis();
+      if (!policy_.allowsHealth(command.mac, now) ||
+          !ble_->hasFreshSighting(command.mac, now)) {
+        publishManualEvent("measure_reject", command, "off_duty_unseen_or_policy");
+        return;
+      }
+      switch (manual_measurements_.offer(command, now)) {
+        case roztash::ManualMeasureOffer::Accepted:
+          status_pending_ = true;
+          publishManualEvent("measure_queued", command, "");
+          break;
+        case roztash::ManualMeasureOffer::Duplicate:
+          publishManualEvent("measure_queued", command, "duplicate_request");
+          break;
+        case roztash::ManualMeasureOffer::Conflict:
+          publishManualEvent("measure_reject", command, "request_id_conflict");
+          break;
+        case roztash::ManualMeasureOffer::Busy:
+          publishManualEvent("measure_reject", command, "manual_measure_queue_busy");
+          break;
+      }
+      return;
+    }
+
     roztash::VibrationCommand command;
     const char* error = nullptr;
     if (!roztash::parseVibrationCommand(reinterpret_cast<const char*>(payload), len,
@@ -104,13 +182,18 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
       publishCommandEvent("cmd_reject", command, "retained_command_rejected");
       return;
     }
-    if (!policy_.allows(command.mac, millis())) {
+    if (command.emergency ? !policy_.allowsEmergency(command.mac, millis())
+                          : !policy_.allows(command.mac, millis())) {
       publishCommandEvent("cmd_reject", command, "policy_revoked");
       return;
     }
     switch (vibration_commands_.offer(command, millis())) {
-      case roztash::CommandOffer::Completed:
-        publishCommandEvent("vibrated", command, "already_completed"); break;
+      case roztash::CommandOffer::Completed: {
+        auto completed = command;
+        completed.completed_pulses = vibration_commands_.completedPulses(command, millis());
+        publishCommandEvent("vibrated", completed, "already_completed");
+        break;
+      }
       case roztash::CommandOffer::Conflict:
         publishCommandEvent("cmd_reject", command, "request_id_conflict"); break;
       case roztash::CommandOffer::Busy:
@@ -124,6 +207,7 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
 
 void MqttLink::setBroker(const char* host, uint16_t port) {
   if (!host || !host[0]) return;
+  if (std::strcmp(cfg_.mqtt_host, host) == 0 && cfg_.mqtt_port == port) return;
   revokePolicy();
   if (mqtt_.connected()) mqtt_.disconnect();
   strlcpy(cfg_.mqtt_host, host, sizeof cfg_.mqtt_host);
@@ -184,6 +268,7 @@ void MqttLink::poll() {
 
 void MqttLink::revokePolicy() {
   cancelPendingCommand("policy_revoked");
+  rejectPendingManualMeasure("policy_revoked");
   if (!policy_installed_) return;
   policy_installed_ = false;
   policy_.revoke();
@@ -204,22 +289,30 @@ void MqttLink::receivePolicy(const uint8_t* payload, size_t len) {
   const auto& old = policy_.policy();
   const bool changed = !policy_.ready(received) || old.active_count != incoming_policy_.active_count ||
       old.health_count != incoming_policy_.health_count ||
+      old.emergency_count != incoming_policy_.emergency_count ||
       old.health_interval_s != incoming_policy_.health_interval_s ||
       memcmp(old.active.data(), incoming_policy_.active.data(), incoming_policy_.active_count * sizeof(roztash::PolicyMac)) ||
-      memcmp(old.health.data(), incoming_policy_.health.data(), incoming_policy_.health_count * sizeof(roztash::PolicyMac));
+      memcmp(old.health.data(), incoming_policy_.health.data(), incoming_policy_.health_count * sizeof(roztash::PolicyMac)) ||
+      memcmp(old.emergency.data(), incoming_policy_.emergency.data(), incoming_policy_.emergency_count * sizeof(roztash::PolicyMac));
   policy_.apply(incoming_policy_, received);
   policy_installed_ = true;
   ble_->setScanPolicy(incoming_policy_, received);
   schedule_->sync(policy_, received);  // removes revoked entries without resetting progress
   const auto* pending = vibration_commands_.pending();
-  if (pending && !policy_.allows(pending->mac, received)) cancelPendingCommand("policy_revoked");
+  if (pending && (pending->emergency ? !policy_.allowsEmergency(pending->mac, received)
+                                     : !policy_.allows(pending->mac, received)))
+    cancelPendingCommand("policy_revoked");
+  const auto* manual = manual_measurements_.pendingCommand();
+  if (manual && !policy_.allowsHealth(manual->mac, received))
+    rejectPendingManualMeasure("policy_revoked");
   if (changed) status_pending_ = true;
   flushQueue();
 }
 
 // Consume-once read of the last received command (callback-set).
 bool MqttLink::takeCommand(char* action, size_t action_cap, char* mac,
-                           size_t mac_cap) {
+                           size_t mac_cap, bool* emergency, uint8_t* repeats,
+                           uint8_t* completed_pulses) {
   roztash::VibrationCommand command;
   const auto result = vibration_commands_.take(millis(), command);
   if (result == roztash::CommandTake::None) return false;
@@ -227,13 +320,146 @@ bool MqttLink::takeCommand(char* action, size_t action_cap, char* mac,
     publishCommandEvent("cmd_reject", command, "command_expired");
     return false;
   }
-  if (!policy_.allows(command.mac, millis())) {
+  if (command.emergency ? !policy_.allowsEmergency(command.mac, millis())
+                        : !policy_.allows(command.mac, millis())) {
     rejectVibration("policy_revoked");
     return false;
   }
   strlcpy(action, "vibrate", action_cap);
   strlcpy(mac, command.mac, mac_cap);
+  if (emergency) *emergency = command.emergency;
+  if (repeats) *repeats = command.repeats;
+  if (completed_pulses) *completed_pulses = command.completed_pulses;
   return true;
+}
+
+bool MqttLink::takeManualMeasure(char* mac, size_t mac_cap, bool* vitals,
+                                 char* request_id, size_t request_id_cap) {
+  roztash::ManualMeasureCommand command;
+  const auto result = manual_measurements_.take(millis(), command);
+  if (result == roztash::ManualMeasureTake::None) return false;
+  if (result == roztash::ManualMeasureTake::Expired) {
+    publishManualEvent("measure_reject", command, "command_expired");
+    return false;
+  }
+  if (!policy_.allowsHealth(command.mac, millis()) ||
+      !ble_->hasFreshSighting(command.mac, millis())) {
+    publishManualEvent("measure_reject", command, "off_duty_unseen_or_policy");
+    manual_measurements_.cancelActive(command);
+    return false;
+  }
+  strlcpy(mac, command.mac, mac_cap);
+  strlcpy(request_id, command.request_id, request_id_cap);
+  if (vitals) *vitals = command.vitals;
+  return true;
+}
+
+void MqttLink::manualMeasureStarted() {
+  const auto* command = manual_measurements_.activeCommand();
+  if (command) publishManualEvent("measure_started", *command, "");
+}
+
+void MqttLink::finishManualMeasure(const char* type, const char* detail) {
+  const auto* command = manual_measurements_.activeCommand();
+  if (!command) return;
+  const roztash::ManualMeasureCommand result = *command;
+  publishManualEvent(type, result, detail);
+  manual_measurements_.finish(millis());
+}
+
+void MqttLink::rejectPendingManualMeasure(const char* detail) {
+  roztash::ManualMeasureCommand command;
+  if (manual_measurements_.cancelPending(command))
+    publishManualEvent("measure_reject", command, detail);
+}
+
+bool MqttLink::takeDiagnostic(roztash::DiagnosticCommand& command) {
+  const auto result = diagnostics_.take(millis(), command);
+  if (result == roztash::DiagnosticTake::None) return false;
+  if (result == roztash::DiagnosticTake::Expired) {
+    publishDiagnosticReject(command, "command_expired");
+    return false;
+  }
+  if (command.action == roztash::DiagnosticAction::Probe &&
+      !ble_->hasFreshDiagnosticSighting(command.mac, millis())) {
+    publishDiagnosticReject(command, "diagnostic_sighting_not_fresh");
+    diagnostics_.finish(millis());
+    return false;
+  }
+  return true;
+}
+
+void MqttLink::publishDiagnosticReject(const roztash::DiagnosticCommand& command,
+                                       const char* detail) {
+  JsonDocument doc;
+  doc["gw"] = cfg_.gw_id;
+  doc["type"] = command.action == roztash::DiagnosticAction::Probe
+      ? "probe_reject" : "scan_reject";
+  doc["request_id"] = command.request_id;
+  if (command.action == roztash::DiagnosticAction::Probe) doc["mac"] = command.mac;
+  if (detail && detail[0]) doc["detail"] = detail;
+  String output;
+  serializeJson(doc, output);
+  char topic[56];
+  snprintf(topic, sizeof topic, "%s/diagnostic", base_);
+  send(topic, output.c_str(), false, false);
+}
+
+void MqttLink::finishDiagnosticScan(const BleCentral& ble) {
+  const auto* active = diagnostics_.activeCommand();
+  if (!active || active->action != roztash::DiagnosticAction::Scan) return;
+  const roztash::DiagnosticCommand command = *active;
+  JsonDocument doc;
+  doc["gw"] = cfg_.gw_id;
+  doc["type"] = "scan_done";
+  doc["request_id"] = command.request_id;
+  JsonArray devices = doc["devices"].to<JsonArray>();
+  int count = 0;
+  for (int i = 0; i < BleCentral::kMaxDiagnosticDevices; ++i) {
+    BleCentral::Sighting sighting;
+    if (!ble.getDiagnosticSlot(i, sighting) || !sighting.used) continue;
+    JsonObject item = devices.add<JsonObject>();
+    item["mac"] = sighting.mac;
+    item["rssi"] = sighting.rssi;
+    ++count;
+  }
+  doc["n"] = count;
+  String output;
+  serializeJson(doc, output);
+  char topic[56];
+  snprintf(topic, sizeof topic, "%s/diagnostic", base_);
+  send(topic, output.c_str(), false, false);
+  diagnostics_.finish(millis());
+}
+
+void MqttLink::finishDiagnosticProbe(const BleCentral& ble) {
+  const auto* active = diagnostics_.activeCommand();
+  if (!active || active->action != roztash::DiagnosticAction::Probe) return;
+  const roztash::DiagnosticCommand command = *active;
+  const bool connected = ble.state() == BleCentral::JobState::Done;
+  JsonDocument doc;
+  doc["gw"] = cfg_.gw_id;
+  doc["type"] = connected ? "probe_done" : "probe_reject";
+  doc["request_id"] = command.request_id;
+  doc["mac"] = command.mac;
+  doc["connected"] = connected;
+  if (connected && ble.vitals().battery_ok) doc["battery"] = ble.vitals().battery;
+  if (!connected) doc["detail"] = failName(ble.failure());
+  else if (!ble.vitals().battery_ok) doc["detail"] = "battery_unavailable";
+  String output;
+  serializeJson(doc, output);
+  char topic[56];
+  snprintf(topic, sizeof topic, "%s/diagnostic", base_);
+  send(topic, output.c_str(), false, false);
+  diagnostics_.finish(millis());
+}
+
+void MqttLink::rejectActiveDiagnostic(const char* detail) {
+  const auto* active = diagnostics_.activeCommand();
+  if (!active) return;
+  const roztash::DiagnosticCommand command = *active;
+  publishDiagnosticReject(command, detail);
+  diagnostics_.finish(millis());
 }
 
 void MqttLink::publishCommandEvent(const char* type, const roztash::VibrationCommand& command,
@@ -245,7 +471,26 @@ void MqttLink::publishCommandEvent(const char* type, const roztash::VibrationCom
   if (command.tracked()) {
     doc["request_id"] = command.request_id;
     doc["reason"] = command.reason;
+    doc["repeats"] = command.repeats;
+    doc["completed_pulses"] = command.completed_pulses;
   }
+  if (detail && detail[0]) doc["detail"] = detail;
+  String output;
+  serializeJson(doc, output);
+  char topic[48];
+  snprintf(topic, sizeof topic, "%s/event", base_);
+  send(topic, output.c_str(), false, true);
+}
+
+void MqttLink::publishManualEvent(const char* type,
+                                  const roztash::ManualMeasureCommand& command,
+                                  const char* detail) {
+  JsonDocument doc;
+  doc["gw"] = cfg_.gw_id;
+  doc["type"] = type;
+  doc["reason"] = "manual_measure";
+  doc["request_id"] = command.request_id;
+  doc["mac"] = command.mac;
   if (detail && detail[0]) doc["detail"] = detail;
   String output;
   serializeJson(doc, output);
@@ -259,26 +504,29 @@ void MqttLink::cancelPendingCommand(const char* detail) {
   if (vibration_commands_.cancelPending(command)) publishCommandEvent("cmd_reject", command, detail);
 }
 
-void MqttLink::finishVibration(bool success, const char* detail) {
+void MqttLink::finishVibration(bool success, uint8_t completed_pulses, const char* detail) {
   const auto* command = vibration_commands_.active();
   if (!command) return;
-  publishCommandEvent(success ? "vibrated" : "vibrate_fail", *command, detail);
-  vibration_commands_.finish(success, millis());
+  roztash::VibrationCommand result = *command;
+  result.completed_pulses = completed_pulses;
+  publishCommandEvent(success ? "vibrated" : "vibrate_fail", result, detail);
+  vibration_commands_.finish(success, millis(), completed_pulses);
 }
 
-void MqttLink::rejectVibration(const char* detail) {
+void MqttLink::rejectVibration(const char* detail, uint8_t completed_pulses) {
   const auto* command = vibration_commands_.active();
   if (!command) return;
-  publishCommandEvent("cmd_reject", *command, detail);
-  vibration_commands_.finish(false, millis());
+  roztash::VibrationCommand result = *command;
+  if (completed_pulses > result.completed_pulses) result.completed_pulses = completed_pulses;
+  publishCommandEvent("cmd_reject", result, detail);
+  vibration_commands_.finish(false, millis(), result.completed_pulses);
 }
 
 // --- publishing -------------------------------------------------------------
 bool MqttLink::send(const char* topic, const char* payload, bool retained,
                     bool queue_if_offline) {
   if (mqtt_.connected() && mqtt_.publish(topic, payload, retained)) return true;
-  if (queue_if_offline) queueLine(topic, payload);
-  return false;
+  return queue_if_offline && queueLine(topic, payload);
 }
 
 void MqttLink::publishStatus(const char* fw, const char* ip,
@@ -293,11 +541,25 @@ void MqttLink::publishStatus(const char* fw, const char* ip,
   doc["uptime_s"] = (uint32_t)(millis() / 1000UL);
   doc["bands_seen"] = bands_seen;
   doc["adv_seen"] = adv_seen;  // permitted advertisements only
-  doc["scan_policy_ready"] = policy_.ready(millis()) && ble_->policyReady();
+  const bool scan_policy_ready = policy_.ready(millis()) && ble_->policyReady();
+  doc["scan_policy_ready"] = scan_policy_ready;
   doc["scan_enabled"] = ble_->scanEnabled();
+  doc["scan_reason"] = !scan_policy_ready ? "policy_unavailable_or_expired"
+      : (policy_.policy().active_count == 0 && policy_.policy().emergency_count == 0
+          ? "no_active_or_emergency_macs" : "policy_allows_scan");
+  doc["health_schedule_enabled"] = scan_policy_ready && policy_.policy().health_count > 0;
+  doc["active_count"] = policy_.policy().active_count;
+  doc["health_count"] = policy_.policy().health_count;
+  doc["emergency_count"] = policy_.policy().emergency_count;
+  doc["manual_measurement"] = true;
+  doc["manual_measure_pending"] = manual_measurements_.pending();
+  doc["manual_measure_active"] = manual_measurements_.active();
   doc["health_interval_s"] = policy_.policy().health_interval_s;
-  doc["health_job_active"] = ble_->healthBusy();
+  doc["health_job_active"] = ble_->monitoringJobActive();
   doc["vibration_request_id"] = true;
+  doc["vibration_repeats"] = 3;
+  doc["diagnostic_scan"] = true;
+  doc["diagnostic_probe"] = true;
   String out;
   serializeJson(doc, out);
   char topic[48];
@@ -311,13 +573,14 @@ void MqttLink::publishPresence(BleCentral& ble) {
   doc["ts"] = (uint32_t)(millis() / 1000UL);
   JsonArray arr = doc["bands"].to<JsonArray>();
   int count = 0;
-  if (ble.healthBusy() && policy_.allows(ble.jobMac(), millis())) {
+  if (ble.monitoringJobActive() && policy_.allows(ble.jobMac(), millis())) {
     doc["connected_mac"] = ble.jobMac();
     doc["advertising_gap"] = true;  // this band's location may be stale while connected
   }
   for (int i = 0; i < BleCentral::kMaxBands; ++i) {
     BleCentral::Sighting s;
-    if (!ble.getSlot(i, s) || !s.used || !policy_.allows(s.mac, millis())) continue;
+    if (!ble.getSlot(i, s) || !s.used ||
+        (!policy_.allows(s.mac, millis()) && !policy_.allowsEmergency(s.mac, millis()))) continue;
     const uint32_t age = uint32_t(millis() - s.seen_ms);
     if (age > roztash::kSightingFreshMs) continue;
     ++count;
@@ -334,31 +597,32 @@ void MqttLink::publishPresence(BleCentral& ble) {
   send(topic, out.c_str(), false, false);  // presence is stale quickly: no queue
 }
 
-void MqttLink::publishHealth(const BleCentral& ble) {
-  if (!policy_.allowsHealth(ble.jobMac(), millis()) || ble.jobRevoked()) return;
+bool MqttLink::publishHealth(const BleCentral& ble) {
+  if (!policy_.allowsHealth(ble.jobMac(), millis()) || ble.jobRevoked()) return false;
   JsonDocument doc;
   doc["gw"] = cfg_.gw_id;
   doc["mac"] = ble.jobMac();
+  if (ble.wasManualMeasure()) doc["request_id"] = ble.manualRequestId();
   doc["state"] = ble.state() == BleCentral::JobState::Done ? "done" : "failed";
   doc["fail"] = failName(ble.failure());
   doc["wearing"] = ble.wearingOk();
   doc["ended"] = ble.ended();
   const uint8_t n = ble.sampleCount();
   const uint8_t* s = ble.samples();
-  JsonArray bpm = doc["bpm"].to<JsonArray>();
+  uint8_t valid[32] = {};
   uint32_t sum = 0;
-  for (uint8_t i = 0; i < n; ++i) {
-    bpm.add(s[i]);
-    sum += s[i];
-  }
-  doc["n"] = n;
-  doc["avg"] = n ? (float)sum / n : 0;
+  const uint8_t valid_count = roztash::filterHrSamples(s, n, valid, &sum);
+  JsonArray bpm = doc["bpm"].to<JsonArray>();
+  for (uint8_t i = 0; i < valid_count; ++i) bpm.add(valid[i]);
+  doc["n"] = valid_count;
+  doc["avg"] = valid_count ? (float)sum / valid_count : 0;
   String out;
   serializeJson(doc, out);
   char topic[48];
   snprintf(topic, sizeof topic, "%s/health", base_);
-  send(topic, out.c_str(), false, true);  // queue health when offline
+  const bool published = send(topic, out.c_str(), false, true);  // queue health when offline
   Serial.printf("[mqtt] health -> %s\n", out.c_str());
+  return published;
 }
 
 // "C1C2:PAYLOAD" — one compact hex line per captured raw frame.
@@ -375,6 +639,7 @@ void MqttLink::publishVitals(const BleCentral& ble) {
   JsonDocument doc;
   doc["gw"] = cfg_.gw_id;
   doc["mac"] = ble.jobMac();
+  if (ble.wasManualMeasure()) doc["request_id"] = ble.manualRequestId();
   if (v.battery_ok) doc["battery"] = v.battery;
   if (v.dev_fw[0]) doc["dev_fw"] = v.dev_fw;
   if (v.dev_hw[0]) doc["dev_hw"] = v.dev_hw;
@@ -417,19 +682,21 @@ void MqttLink::publishEvent(const char* type, const char* mac,
 }
 
 // --- offline queue ----------------------------------------------------------
-void MqttLink::queueLine(const char* topic, const char* payload) {
+bool MqttLink::queueLine(const char* topic, const char* payload) {
   // topic carries the base prefix; store only the suffix + payload as JSONL
   const char* suffix = topic + strlen(base_);
   File f = LittleFS.open(kQueuePath, "a");
-  if (!f) return;
+  if (!f) return false;
   if ((size_t)f.size() > kQueueMaxBytes) {
     f.close();
     LittleFS.remove(kQueuePath);  // drop the whole backlog rather than grow
     f = LittleFS.open(kQueuePath, "a");
-    if (!f) return;
+    if (!f) return false;
   }
   f.printf("{\"t\":\"%s\",\"p\":%s}\n", suffix, payload);
+  const bool ok = f.getWriteError() == 0;
   f.close();
+  return ok;
 }
 
 void MqttLink::flushQueue() {
