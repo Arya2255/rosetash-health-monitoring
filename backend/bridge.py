@@ -72,10 +72,10 @@ from employee_schedule import (DAY_KEYS, MAX_ACTIVE_MACS, TEHRAN, active_employe
                                next_schedule_transition, normalize_schedule)
 from bridge_auth import verify_request
 
-MQTT_HOST = os.environ.get("ROZTASH_MQTT_HOST", "127.0.0.1")
+MQTT_HOST = os.environ.get("ROZTASH_MQTT_HOST", "0.0.0.0")
 MQTT_PORT = os.environ.get("ROZTASH_MQTT_PORT", "1884")
 MQTT_TOPIC = os.environ.get("ROZTASH_MQTT_TOPIC", "roztash/#")
-HTTP_HOST = os.environ.get("ROZTASH_BRIDGE_HOST", "127.0.0.1")
+HTTP_HOST = os.environ.get("ROZTASH_BRIDGE_HOST", "0.0.0.0")
 HTTP_PORT = int(os.environ.get("ROZTASH_BRIDGE_PORT", "8726"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("ROZTASH_BRIDGE_DB", os.path.join(HERE, "state", "live.db"))
