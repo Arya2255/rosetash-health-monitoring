@@ -5,8 +5,8 @@
 مکان واقعی؛ به‌همراه مچ‌بندهای در دید که هنوز ثبت نشده‌اند. ثبت و ویرایش
 از همین صفحه انجام می‌شود (فرم مشترک با پروفایل).
 
-حالت نمایشی: اگر پل در دسترس نباشد، فهرست نمونهٔ فاز ۱ نمایش داده
-می‌شود و برچسب «دادهٔ نمایشی» بالای صفحه دیده می‌شود.
+دادهٔ نمونه فقط با ROZTASH_DEMO_MODE=1 فعال است؛ اجرای عادی در نبود پل
+فهرست خالی/بدون داده نشان می‌دهد.
 """
 
 import asyncio
@@ -17,7 +17,7 @@ from theme import (
     BORDER, DANGER, FONT, FONT_B, FONT_MED, INK, OFFLINE, OK, R_BTN, R_CARD,
     TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_num, txt,
 )
-from data import (EMPLOYEES, live_employees, photo_src, save_employee_monitoring,
+from data import (DEMO_MODE, EMPLOYEES, live_employees, photo_src, save_employee_monitoring,
                   can_delete_employees, STAFF_GROUPS, SHIFTS, staff_group_label)
 from layout import is_phone, list_card, page_scroll
 from components.common import (
@@ -57,7 +57,8 @@ def employees_view(app):
         visible=False,
         content=ft.Row([
             ft.Icon(ft.Icons.CLOUD_OFF, size=18, color=WARN),
-            txt("پل محلی در دسترس نیست — این فهرست دادهٔ نمایشی است",
+            txt(("پل محلی در دسترس نیست — فهرست نمونهٔ آزمایشی است" if DEMO_MODE else
+                 "پل محلی در دسترس نیست — دادهٔ واقعی نمایش داده نمی‌شود"),
                 size=13, font=FONT_MED, color=WARN, expand=True),
         ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         bgcolor="#FCF0DC", border_radius=R_CARD,

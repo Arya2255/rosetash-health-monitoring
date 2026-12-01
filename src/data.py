@@ -4,35 +4,62 @@
 رابط کاربری (views و components) هرگز مستقیم با سخت‌افزار یا بک‌اند حرف نمی‌زند؛
 همهٔ داده از این ماژول می‌آید.
 
-فاز ۱ — داده از mock_data می‌آید (نمایشی).
-فاز ۲ (شروع‌شده) — حالت زنده: پل محلی دادهٔ واقعی گیت‌وی را سرو می‌کند و
-views فقط از همین ماژول می‌پرسند. اگر پل در دسترس نباشد، برنامه بدون خطا
-به دادهٔ نمایشی برمی‌گردد.
+دادهٔ نمایشی فقط با ROZTASH_DEMO_MODE=1 فعال می‌شود؛ در اجرای عادی، نبود پل
+یعنی فهرست خالی/بدون داده، نه کارکن یا تجهیز ساختگی.
 
 بخش «کارکنان» از فاز ۲ واقعی شده است: live_employees دفتر واقعی کارکنان را
 از پل می‌آورد و save_employee/delete_employee ثبت و حذف می‌کنند؛ فهرست
-نمونه فقط وقتی جای آن را می‌گیرد که پل در دسترس نباشد. بخش «مچ‌بندها»
+دادهٔ نمایشی فقط با ROZTASH_DEMO_MODE=1 جایگزین می‌شود. بخش «مچ‌بندها»
 (live_bands/save_band/delete_band)، «تعاریف پایه» (live_catalogs/save_catalog/
 delete_catalog)، دفتر گیت‌وی‌ها (live_gateways/save_gateway/delete_gateway)
 و عکس پرسنلی (photo_src) هم از همین لایه می‌آیند.
 """
 
-from mock_data import (  # noqa: F401
-    ALERTS_ACTIVE,
-    ALERTS_HISTORY,
-    EMPLOYEES,
-    FACTORY_ZONES,
-    INCIDENT_TIME,
-    TRAFFIC_TODAY,
-    WEEK_HOURS,
-    ZONE_COLORS,
-    ZONE_GW,
-    ZONE_NAMES,
-    attendance_summary,
-    dept_summary,
-    kpis,
-    zone_usage,
-)
+import os
+
+DEMO_MODE = os.environ.get("ROZTASH_DEMO_MODE") == "1"
+
+if DEMO_MODE:
+    from mock_data import (  # noqa: F401
+        ALERTS_ACTIVE,
+        ALERTS_HISTORY,
+        EMPLOYEES,
+        FACTORY_ZONES,
+        INCIDENT_TIME,
+        TRAFFIC_TODAY,
+        WEEK_HOURS,
+        ZONE_COLORS,
+        ZONE_GW,
+        ZONE_NAMES,
+        attendance_summary,
+        dept_summary,
+        kpis,
+        zone_usage,
+    )
+else:
+    ALERTS_ACTIVE = []
+    ALERTS_HISTORY = []
+    EMPLOYEES = []
+    FACTORY_ZONES = []
+    INCIDENT_TIME = None
+    TRAFFIC_TODAY = []
+    WEEK_HOURS = []
+    ZONE_COLORS = {}
+    ZONE_GW = {}
+    ZONE_NAMES = []
+
+    def kpis():
+        return {"present": 0, "total": 0, "warn": 0, "danger": 0, "off": 0, "avg_hr": 0}
+
+    def dept_summary():
+        return []
+
+    def attendance_summary():
+        return {"total": 0, "present": 0, "left": 0, "leave": 0,
+                "absent": 0, "late": 0, "avg_min": 0}
+
+    def zone_usage():
+        return []
 
 # ── فاز ۲: دادهٔ زندهٔ گیت‌وی از طریق پل محلی ──
 # views هرگز مستقیم به live نباید وصل شوند؛ اگر به دادهٔ زندهٔ بیشتری

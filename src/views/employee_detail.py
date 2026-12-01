@@ -5,7 +5,7 @@
 واقعی (وضعیت، حیاتی‌ها، حضور، نمودار آخرین پنجرهٔ سلامت) نمایش داده
 می‌شود و بخش‌های هنوز بدون داده، کارت توضیح صادقانه می‌گیرند.
 
-مسیر نمایشی: کارکن نمونهٔ فاز ۱ با شناسهٔ عددی — همهٔ قابلیت‌های طراحی.
+مسیر نمایشی با شناسهٔ عددی فقط در ROZTASH_DEMO_MODE=1 فعال است.
 """
 
 import asyncio
@@ -50,7 +50,7 @@ _MEASUREMENT_ERRORS = {
 
 
 def _find(emp_id):
-    return next((e for e in EMPLOYEES if e["id"] == emp_id), EMPLOYEES[0])
+    return next((e for e in EMPLOYEES if e["id"] == emp_id), None)
 
 
 def _hr_chart(series):
@@ -685,6 +685,12 @@ def employee_detail_view(app):
     if isinstance(emp_id, str):
         return _live_detail(app, emp_id)
     emp = _find(emp_id)
+    if emp is None:
+        return ft.Column([
+            back_button(lambda e: app.go(app.state.get("back_to", "dashboard"))),
+            txt("پروفایل کارکن در داده‌های فعلی پیدا نشد.",
+                size=13, font=FONT, color=TEXT_MUTED),
+        ], spacing=12, expand=True)
     danger = emp["status"] == "danger"
     hr = emp["hr"] or 0
     series = emp["hr_series"]

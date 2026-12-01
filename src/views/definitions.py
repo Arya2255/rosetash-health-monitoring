@@ -5,7 +5,7 @@
 می‌شوند (پل — /api/catalogs). شرکت می‌تواند زیرشرکت داشته باشد: در دیالوگ،
 «زیرمجموعهٔ شرکت» را انتخاب کن.
 
-حالت نمایشی: اگر پل در دسترس نباشد، فهرست نمونه با برچسب «دادهٔ نمایشی».
+دادهٔ نمونه فقط با ROZTASH_DEMO_MODE=1 فعال است؛ اجرای عادی در نبود پل خالی می‌ماند.
 """
 
 import asyncio
@@ -16,14 +16,14 @@ from theme import (
     BORDER, DANGER, FONT, FONT_B, FONT_MED, INK, OFFLINE, OK, R_BTN, R_CARD,
     TEXT_MUTED, WHITE, fa_num, txt,
 )
-from data import delete_catalog, live_catalogs, save_catalog
+from data import DEMO_MODE, delete_catalog, live_catalogs, save_catalog
 from layout import dialog_w, is_phone, list_card, page_scroll
 from components.common import SHADOW
 
 KIND_FA = {"company": "شرکت", "unit": "واحد", "line": "خط", "role": "سمت"}
 KIND_ORDER = ("company", "unit", "line", "role")
 
-# فهرست نمونهٔ حالت نمایشی — فقط وقتی پل در دسترس نیست
+# فهرست نمونهٔ آزمایشی — فقط با ROZTASH_DEMO_MODE=1 و در نبود پل
 DEMO_CATALOGS = {
     "company": [
         {"id": 1, "name": "موتوسل", "parent_id": None},
@@ -179,7 +179,8 @@ def definitions_view(app):
         visible=False,
         content=ft.Row([
             ft.Icon(ft.Icons.CLOUD_OFF, size=18, color="#B4690E"),
-            txt("پل محلی در دسترس نیست — این فهرست دادهٔ نمایشی است",
+            txt(("پل محلی در دسترس نیست — فهرست نمونهٔ آزمایشی است" if DEMO_MODE else
+                 "پل محلی در دسترس نیست — دادهٔ واقعی نمایش داده نمی‌شود"),
                 size=13, font=FONT_MED, color="#B4690E", expand=True),
         ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         bgcolor="#FCF0DC", border_radius=R_CARD,

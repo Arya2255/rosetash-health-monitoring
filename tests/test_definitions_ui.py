@@ -4,7 +4,7 @@
 بررسی می‌کند که:
   - چهار تب شرکت/واحد/خط/سمت با فهرست‌های پل پر می‌شوند؛
   - زیرشرکت با نشان «↳» و نام والد دیده می‌شود؛
-  - در نبود پل، فهرست نمایشی با بنر «دادهٔ نمایشی» برمی‌گردد؛
+  - فقط در حالت نمایشیِ صریح، نبود پل فهرست نمونه را نشان می‌دهد؛
   - دیالوگ‌های افزودن/ویرایش/حذف بدون خطا ساخته می‌شوند.
 
 اجرا از ریشهٔ مخزن:
@@ -15,6 +15,7 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, "..", "src"))
+os.environ["ROZTASH_DEMO_MODE"] = "1"
 
 CATS = {
     "company": [{"id": 1, "name": "موتوسل", "parent_id": None},
@@ -160,7 +161,8 @@ check("بنر نمایشی مخفی است", norm("این فهرست دادهٔ 
 # ── ۲) حالت نمایشی (پل قطع) ──
 v_defs.live_catalogs = lambda force=False: None
 vals2 = norm(" || ".join(texts_visible(v_defs.definitions_view(FakeApp()))))
-check("بنر دادهٔ نمایشی", norm("این فهرست دادهٔ نمایشی است") in vals2)
+check("بنر حالت نمایشی",
+      norm("فهرست نمونهٔ آزمایشی است") in vals2)
 check("نمونهٔ نمایشی", norm("پلاستیک‌سازی") in vals2)
 check("شمارندهٔ نمایشی", norm("— نمایشی") in vals2)
 

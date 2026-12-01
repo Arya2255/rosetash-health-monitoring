@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""تست بخش «کارکنان» با دادهٔ زندهٔ شبیه‌سازی‌شده — بدون شبکه.
+"""تست بخش «کارکنان» با دادهٔ شبیه‌سازی‌شدهٔ صریح — بدون شبکه.
 
 بررسی می‌کند که:
   - فهرست کارکنان در حالت زنده از دفتر پل پر می‌شود (نام، وضعیت، منطقه)،
     مچ‌بند ثبت‌نشده با دکمهٔ ثبت می‌آید و شمارنده درست است؛
   - برچسب مشکل (issues) در فهرست دیده می‌شود؛
-  - در نبود پل، فهرست نمایشی با بنر «دادهٔ نمایشی» برمی‌گردد؛
+  - فقط در حالت نمایشیِ صریح، نبود پل فهرست نمونه را نشان می‌دهد؛
   - پروفایل کارکنِ واقعی (شناسه = مک) مقادیر زنده را نشان می‌دهد؛
   - کارکن غایب «خارج از دید» و پل قطع پیام راهنما می‌دهد؛
   - فرم ثبت و دیالوگ حذف بدون خطا ساخته می‌شوند؛ فیلدهای تازه (شرکت بعد
@@ -27,6 +27,7 @@ from unittest.mock import patch
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, "..", "src"))
+os.environ["ROZTASH_DEMO_MODE"] = "1"
 
 MAC1 = "f3:b6:d6:b7:47:d7"
 MAC2 = "aa:11:bb:22:cc:33"
@@ -304,7 +305,8 @@ v_emp.live_employees = lambda force=False: None
 demo_app = FakeApp()
 demo_app.state["emp_shift"] = "all"  # This case checks the complete demo roster.
 vals3 = norm(" || ".join(texts_visible(v_emp.employees_view(demo_app))))
-check("بنر دادهٔ نمایشی", norm("این فهرست دادهٔ نمایشی است") in vals3)
+check("بنر حالت نمایشی",
+      norm("فهرست نمونهٔ آزمایشی است") in vals3)
 check("فهرست نمونه", "یاسر کاظمی" in vals3)
 check("شمارندهٔ نمایشی", norm("۲۴ کارکن") in vals3)
 check("بدون دکمهٔ افزودن", norm("افزودن کارکن") not in vals3)

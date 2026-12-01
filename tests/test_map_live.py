@@ -43,7 +43,10 @@ doc = {
          "age_s": 3.0, "seen_at": "S2"},
     ],
 }
-dots = m._worker_dots(500, 800, doc=doc)
+dots = m._worker_dots(500, 800, doc=doc, rows=[
+    {"gw": "gw-test-1", "label": "سالن فیلتر ۱", "kind": "installed",
+     "x": 0.28, "y": 0.25},
+])
 assert len(dots) == 1, len(dots)
 assert "f3:b6:d6:b7:47:d7" in dots[0].tooltip
 assert "۸۸" in dots[0].tooltip
@@ -54,7 +57,11 @@ assert dots[0].content.controls[1].content.value == "≈ ۲ متر"
 # Keep the rounded session maximum distinct from the current 2 m estimate.
 watch = {"weakest": -94, "weakest_at": 1791700000, "samples": 12,
          "last_seen": None}
-rows = m._live_rows(doc, watch)
+test_registry = [
+    {"gw": "gw-test-1", "label": "سالن فیلتر ۱", "kind": "installed",
+     "x": 0.28, "y": 0.25},
+]
+rows = m._live_rows(doc, watch, test_registry)
 
 
 def walk(c, out):
@@ -86,7 +93,10 @@ assert "مشاهدهٔ مچ‌بند در این نشست" in joined, joined
 # ── ۴) کهنه‌شدن دیدن — نقطه کم‌رنگ ──
 doc2 = {"ok": True, "gateways": [], "bands": [
     {"mac": "x", "gw": "gw-test-1", "rssi": -80, "age_s": 45.0, "seen_at": "S3"}]}
-dots2 = m._worker_dots(500, 800, doc=doc2)
+dots2 = m._worker_dots(500, 800, doc=doc2, rows=[
+    {"gw": "gw-test-1", "label": "سالن فیلتر ۱", "kind": "installed",
+     "x": 0.28, "y": 0.25},
+])
 assert len(dots2) == 1
 assert dots2[0].content.controls[0].bgcolor == "#9AA0A6", "کهنه نباید رنگی بماند"
 assert dots2[0].content.controls[1].content.color == m.TEXT_MUTED

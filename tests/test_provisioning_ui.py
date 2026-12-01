@@ -100,7 +100,7 @@ def test_gateway_identity_comes_only_from_registered_rows():
     app.state["prov"] = {"inited": True, "gw_rows": [
         {"gw": "gw-line-1", "label": "خط یک", "zone": "تولید", "registered": True},
         {"gw": "gw-old", "label": "حذف‌شده", "registered": False},
-    ], "gw_id": "", "label": "", "zone": "", "host": "192.168.50.1", "port": "1884"}
+    ], "gw_id": "", "label": "", "zone": "", "host": "", "port": "1884"}
     view = v_prov._step2_card(app, app.state["prov"])
     controls = list(controls_of(view))
     selector = next(c for c in controls if getattr(c, "data", None) == "provisioning:gateway")
@@ -166,7 +166,8 @@ def main():
     t = texts_of(page)
     for needle in ("آماده‌سازی گیتوی", "اسکن پورت‌های سریال",
                    "شروع فلش کامل", "dialout",
-                   "CP210x", "فریمور 0.5.4-diagnostics", "192.168.50.1", "DHCP", "W5500"):
+                   "CP210x", "فریمور 0.5.4-diagnostics",
+                   "نشانی جایگزین تنظیم نشده", "DHCP", "W5500"):
         assert norm(needle) in t, f"متن پیدا نشد: {needle}\n---\n{t[:1000]}"
     for obsolete in ("SSID", "رمز وای‌فای", "RoztashGw",
                      "بدون تنظیمات", "خودش AP باز می‌کند"):
@@ -242,7 +243,7 @@ def main():
                        "mac": "88:57:21:b8:ac:28",
                        "chip_id": v_prov.pv.TARGET_CHIP,
                        "flash_bytes": 16 * 1024 * 1024},
-                   "gw_id": "gw-test-1", "host": "192.168.50.1",
+                   "gw_id": "gw-test-1", "host": "",
                    "port": "1884", "zone": "تست", "label": ""})
         v_prov._start_flash(app, st)
         wait_flash_done(st)
@@ -279,7 +280,7 @@ def main():
     try:
         st.update({"done": None, "reg": None,
                    "gw_id": "gw-test-1", "label": "", "zone": "سالن تست",
-                   "host": "192.168.50.1", "port": "1884",
+                   "host": "", "port": "1884",
                    "ident": {"mac": "88:57:21:b8:ac:28",
                              "chip_id": v_prov.pv.TARGET_CHIP,
                              "flash_bytes": 16 * 1024 * 1024}})
@@ -296,7 +297,7 @@ def main():
             "esp32s3", 16 * 1024 * 1024, "88:57:21:b8:ac:28")
         assert captured_config["cfg"] == {
             "gw_id": "gw-test-1", "zone": "سالن تست",
-            "mqtt_host": "192.168.50.1", "mqtt_port": 1884,
+            "mqtt_host": "", "mqtt_port": 1884,
             "health_interval_s": 600, "scan_interval_ms": 160,
             "scan_window_ms": 80, "measure_timeout_s": 45,
         }

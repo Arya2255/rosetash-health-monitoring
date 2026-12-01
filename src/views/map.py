@@ -3,7 +3,7 @@
 
 تصویر پایه، پلان برچسب‌دار کارخانه است (src/assets/factory-map.jpg).
 گیت‌وی‌ها از دفتر پل می‌آیند (بخش «گیتوی‌ها» — ردیف‌های snapshot با
-موقعیت نسبی x/y)؛ اگر پل نبود، همان نقاط نمایشی MAP_GATEWAYS با برچسب
+موقعیت نسبی x/y)؛ در حالت نمایشی صریح، نقاط MAP_GATEWAYS با برچسب
 «غیرقابل ویرایش» نشان داده می‌شود.
 
 حالت «چیدن روی نقشه»: پین‌ها با کشیدن ماوس جابه‌جا می‌شوند و موقعیت در
@@ -164,6 +164,8 @@ def _gw_marker(n, item, W, H, spot=None):
 
 def _entry_marker(W, H):
     """نشانگر ورودی کارخانه — کوچک و کم‌رنگ، فقط برای جهت‌یابی."""
+    if MAP_ENTRANCE is None:
+        return None
     cx, cy = MAP_ENTRANCE["x"] * W, MAP_ENTRANCE["y"] * H
     dot = ft.Container(
         width=9, height=9, border_radius=5, bgcolor=_ENTRY_COLOR,
@@ -382,8 +384,8 @@ def _moved(x, y, W, H, dx, dy, margin=0.02):
 def map_view(app):
     """صفحهٔ «نقشهٔ کارخانه» — گیت‌وی‌ها و مچ‌بندهای زنده روی پلان واقعی.
 
-    گیت‌وی‌ها از دفتر پل می‌آیند (بخش «گیت‌وی‌ها»)؛ اگر پل نبود، همان نقاط
-    نمایشی MAP_GATEWAYS با برچسب «غیرقابل ویرایش» نشان داده می‌شود. با دکمهٔ
+    گیت‌وی‌ها از دفتر پل می‌آیند (بخش «گیت‌وی‌ها»)؛ دادهٔ نمایشی فقط در
+    حالت صریح ROZTASH_DEMO_MODE نشان داده می‌شود. با دکمهٔ
     «چیدن روی نقشه»، پین‌ها با کشیدن جابه‌جا و موقعیت خودکار در دفتر پل
     ذخیره می‌شود (x/y نسبی ۰..۱).
     """
@@ -473,7 +475,8 @@ def map_view(app):
             if editable and item.get("gw"):
                 marker = _wrap_drag(marker, item, i)
             markers.append(marker)
-        markers.append(_entry_marker(W, H))
+        if MAP_ENTRANCE is not None:
+            markers.append(_entry_marker(W, H))
         if not edit:
             # در حالت چیدن فقط پین‌ها — نقطه‌های مچ‌بند شلوغی می‌کنند
             markers.extend(_worker_dots(W, H, doc=doc, rows=gw_rows or None))
@@ -489,7 +492,7 @@ def map_view(app):
         gw_rows = src["rows"]
         out = []
         if gw_rows is None:
-            out.append(txt("پل در دسترس نیست — چیدمان نمایشی و غیرقابل ویرایش.",
+            out.append(txt("پل در دسترس نیست — دادهٔ واقعی نقشه در دسترس نیست.",
                            size=11, font=FONT, color=TEXT_MUTED))
             listing = MAP_GATEWAYS
         elif not gw_rows:

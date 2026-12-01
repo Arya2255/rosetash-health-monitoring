@@ -125,7 +125,10 @@ void setup() {
   delay(200);
   Serial.printf("\n[gw] boot — fw %s\n", kFwVersion);
 
-  configLoad(cfg);
+  if (!configLoad(cfg)) {
+    Serial.println("[gw] valid configuration required; use the app to provision this gateway");
+    while (true) delay(1000);
+  }
   setupWatchdog();
 
   mqtt.begin(cfg, ble, health_schedule);  // W5500 DHCP, then leased BLE policy

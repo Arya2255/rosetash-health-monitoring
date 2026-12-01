@@ -6,7 +6,7 @@
 ثبت مچ‌بند تازه (مک + برچسب)، ویرایش برچسب، حذف از دفتر، و «ثبت کارکن»
 برای مچ‌بندهای بی‌صاحب (فرم کارکن با همان مچ‌بند باز می‌شود).
 
-حالت نمایشی: اگر پل در دسترس نباشد، فهرست نمونه با برچسب «دادهٔ نمایشی».
+دادهٔ نمونه فقط با ROZTASH_DEMO_MODE=1 فعال است؛ اجرای عادی در نبود پل خالی می‌ماند.
 """
 
 import asyncio
@@ -17,13 +17,13 @@ from theme import (
     BORDER, DANGER, FONT, FONT_B, FONT_MED, INK, OFFLINE, OK, R_BTN, R_CARD,
     TEXT_MAIN, TEXT_MUTED, WHITE, fa_num, txt,
 )
-from data import delete_band, live_bands, save_band, scan_local_ble
+from data import DEMO_MODE, delete_band, live_bands, save_band, scan_local_ble
 from admin_roles import can_manage_admins
 from layout import dialog_w, is_phone, list_card, page_scroll
 from components.common import SHADOW, rel_age
 from components.employee_form import open_employee_form
 
-# فهرست نمونهٔ حالت نمایشی — فقط وقتی پل در دسترس نیست
+# فهرست نمونهٔ آزمایشی — فقط با ROZTASH_DEMO_MODE=1 و در نبود پل
 DEMO_BANDS = [
     {"mac": "f3:b6:d6:b7:47:d7", "label": "مچ‌بند نمونه ۱", "note": None,
      "registered": True, "in_view": True, "rssi": -68, "gw": "gw-test-1",
@@ -287,7 +287,8 @@ def bands_view(app):
         visible=False,
         content=ft.Row([
             ft.Icon(ft.Icons.CLOUD_OFF, size=18, color="#B4690E"),
-            txt("پل محلی در دسترس نیست — این فهرست دادهٔ نمایشی است",
+            txt(("پل محلی در دسترس نیست — فهرست نمونهٔ آزمایشی است" if DEMO_MODE else
+                 "پل محلی در دسترس نیست — دادهٔ واقعی نمایش داده نمی‌شود"),
                 size=13, font=FONT_MED, color="#B4690E", expand=True),
         ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         bgcolor="#FCF0DC", border_radius=R_CARD,

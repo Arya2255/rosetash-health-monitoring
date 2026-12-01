@@ -13,7 +13,7 @@ import flet as ft
 
 from theme import (BORDER, FONT, FONT_B, FONT_MED, INK, OFFLINE, OK, R_BTN,
                    R_CARD, TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_num, txt)
-from data import live_gateways, save_gateway
+from data import live_gateways, netinfo, save_gateway
 import provisioner as pv
 
 from components.common import SHADOW, card, section_header
@@ -38,10 +38,11 @@ def _prov_state(app) -> dict:
     st = app.state.setdefault("prov", {})
     if not st.get("inited"):
         st["inited"] = True
+        network = netinfo() or {}
         st.update({
             "ports": None, "sel_port": None, "ident": None, "ident_err": "",
             "gw_id": "", "label": "", "zone": "",
-            "host": "192.168.50.1", "port": "1884",
+            "host": str(network.get("mqtt_host") or ""), "port": "1884",
             "flashing": False, "percent": None, "log": [], "done": None,
             "reg": None, "_tick": False,
         })
@@ -156,9 +157,6 @@ def _start_flash(app, st):
     if not gw_ok:
         app.snack(gw_msg)
         return
-    if not (st.get("host") or "").strip():
-        app.snack("آدرس بروکر خالی است")
-        return
     if len(st["gw_id"]) > 23:
         app.snack("شناسهٔ ثبت‌شده باید حداکثر ۲۳ نویسه باشد؛ آن را در دفتر گیت‌وی‌ها اصلاح کنید")
         return
@@ -246,14 +244,15 @@ def _bundle_card(st) -> ft.Control:
 
 
 def _net_card(st) -> ft.Control:
-    """یادآوری شبکهٔ اترنت اختصاصی و مقادیر پیش‌فرض گیتوی."""
-    host = st.get("host") or "192.168.50.1"
+    """یادآوری کشف بروکر و نشانی جایگزین اختیاری."""
+    host = (st.get("host") or "").strip()
     port = st.get("port") or "1884"
+    fallback = f"نشانی جایگزین {host}:{port}" if host else "نشانی جایگزین تنظیم نشده"
     return ft.Container(
         content=ft.Row([
             ft.Icon(ft.Icons.LAN, size=18, color=OK),
-            txt(("شبکهٔ گیتوی: W5500 + DHCP — بدون وای‌فای و بدون شبکهٔ شرکت. "
-                 f"کشف خودکار بروکر؛ نشانی جایگزین {host}:{port}"),
+            txt(("شبکهٔ گیتوی: W5500 + DHCP موجود — سوئیچ ساده DHCP نمی‌دهد. "
+                 f"کشف خودکار بروکر؛ {fallback}"),
                 size=12, font=FONT, color=OK, expand=True),
         ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         bgcolor=_BG_OK, border_radius=R_CARD,
@@ -556,8 +555,8 @@ def _help_card() -> ft.Control:
         txt("• برد را فقط از طریق کابل USB برنامه‌ریزی کن. برای شبکهٔ داده، "
             "پس از نصب کابل LAN ماژول W5500 را به سوئیچ همان بخش وصل کن.",
             size=11.5, font=FONT, color=TEXT_MAIN),
-        txt("• شبکهٔ گیتوی جدا از شبکهٔ شرکت است. DHCP از کامپیوتر HSE می‌آید؛ "
-            "این کارت شبکهٔ جدا را به شبکهٔ شرکت وصل نکن.",
+        txt("• شبکهٔ گیتوی را از شبکهٔ شرکت جدا نگه دار. DHCP باید از روتر یا "
+            "سرویس موجود بیاید؛ سوئیچ ساده IP نمی‌دهد.",
             size=11.5, font=FONT, color=TEXT_MAIN),
     ], spacing=6), pad=14)
 
@@ -587,7 +586,7 @@ def provisioning_view(app):
         "آماده‌سازی گیتوی",
         "برد را با کابل USB وصل کن و مشخصاتش را تأیید کن؛ برنامه شناسه و منطقهٔ "
         "همین فرم را داخل فریمور و LittleFS می‌نویسد. پس از نصب W5500 را به سوئیچ "
-        "بخش وصل کن تا از DHCP شبکهٔ اختصاصی IP بگیرد.")
+        "بخش وصل کن تا از DHCP موجود شبکه IP بگیرد؛ سوئیچ ساده به‌تنهایی کافی نیست.")
 
     return ft.Column([
         header,

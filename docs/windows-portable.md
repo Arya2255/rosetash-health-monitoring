@@ -40,7 +40,9 @@ to GitHub, a public release or CI. Generic CI artifacts contain no private data.
 ## Remaining environmental requirements
 
 - The destination needs supported Windows x64 and network access to mail and
-  Cloudflare services. Packaging credentials does not prove SMTP authentication
+  Cloudflare services. `cloudflared.exe` is bundled, but Cloudflare account/API
+  credentials, a domain and DNS authorization are not; the owner must configure
+  them inside the app. Packaging credentials does not prove SMTP authentication
   or mail delivery. No live credential test is performed in GitHub Actions.
 - Gateways require a functioning LAN and DHCP provider such as a router; an
   unmanaged switch does not provide DHCP. Do not start another DHCP server

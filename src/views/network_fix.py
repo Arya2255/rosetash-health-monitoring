@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
-"""نماهای تشخیص و رفع مشکل شبکه سوئیچ — قابل اجرا از داخل برنامه هرMes.
+"""تشخیص فقط‌خواندنی شبکه سوئیچ — قابل اجرا از داخل برنامه.
 
-این بخش از داخل هرMes اجرا می‌شود و نیاز به اجرای دستی PowerShell ندارد:
+این بخش از داخل برنامه اجرا می‌شود و نیاز به اجرای دستی PowerShell ندارد:
   • شناسایی کارت Ethernet ویندوز
-  • تنظیم آی‌پی ثابت ۱۹۲.۱۶۸.۵۰.۱۰ روی کارت Ethernet
-  • پینگ به ESP32 (۱۹۲.۱۶۸.۵۰.۱۰۰)
-  • بررسی پورت‌های discovery (۱۸۸۴) و bridge (۸۷۲۶)
+  • بررسی پورت‌های محلی MQTT (۱۸۸۴) و پل (۸۷۲۶)
+  • کشف گیت‌وی از روی رابط Ethernet و بررسی نیاز DHCP
   • تولید فایل لاگ برای ارسال از راه دور
 """
 
 from __future__ import annotations
 
 import json
+import ipaddress
 import os
 import platform
 import socket
@@ -20,18 +20,16 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.request import urlopen
 
 import flet as ft
 
 from theme import BORDER, DANGER, FONT, FONT_B, FONT_MED, INK, OK, TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_clock, txt
+from tools.gateway_discovery import discover_gateways
 
-# ثابتهای شبکه (باید با فریم‌ور ESP32 یکی باشد)
-ESP32_STATIC_IP = "192.168.50.100"
-WINDOWS_STATIC_IP = "192.168.50.10"
-SUBNET_MASK = "255.255.255.0"
-GATEWAY = "192.168.50.1"
-DNS = "8.8.8.8"
-DISCOVERY_PORT = 1884
+BROKER_HOST = "127.0.0.1"
+BROKER_PORT = 1884
+BRIDGE_URL = "http://127.0.0.1:8726/health"
 BRIDGE_PORT = 8726
 
 LOG_DIR = Path.home() / "Desktop" / "roztash_network_diag"
@@ -63,7 +61,7 @@ def _run_cmd(cmd: list[str], timeout: int = 10) -> tuple[bool, str]:
         return False, "دستور پیدا نشد"
     except subprocess.TimeoutExpired:
         return False, f"تایم‌اوت ({timeout}s)"
-    except Exception as exc:  # noqa: BLE001
+    except OSError as exc:
         return False, str(exc)
 
 
@@ -72,51 +70,65 @@ def _is_windows() -> bool:
 
 
 def _get_ethernet_adapters() -> list[dict]:
-    """لیست کارت‌های Ethernet فعال روی ویندوز."""
+    """فهرست کارت‌های Ethernet متصل و IPv4 آن‌ها؛ بدون تغییر تنظیمات."""
     if not _is_windows():
         return []
-    ok, out = _run_cmd(["powershell", "-Command",
-                        "Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | "
-                        "Select-Object Name, InterfaceDescription | ConvertTo-Json"])
+    script = (
+        "$ErrorActionPreference='Stop'; "
+        "Get-NetIPConfiguration | Where-Object { "
+        "$_.NetAdapter.Status -eq 'Up' -and "
+        "$_.NetAdapter.InterfaceDescription -match '(?i)Ethernet|802\\.3|GbE|Gigabit|W5500' "
+        "} | ForEach-Object { [pscustomobject]@{ "
+        "Name=$_.InterfaceAlias; "
+        "InterfaceDescription=$_.NetAdapter.InterfaceDescription; "
+        "IPv4Addresses=@($_.IPv4Address | ForEach-Object { $_.IPAddress }); "
+        "PrefixLengths=@($_.IPv4Address | ForEach-Object { $_.PrefixLength }); "
+        "Gateways=@($_.IPv4DefaultGateway | ForEach-Object { $_.NextHop }) "
+        "} } | ConvertTo-Json -Depth 4 -Compress"
+    )
+    ok, out = _run_cmd(["powershell", "-NoProfile", "-NonInteractive",
+                        "-Command", script])
     if not ok or not out:
         return []
     try:
         data = json.loads(out)
         if isinstance(data, dict):
             return [data]
-        return data
+        return data if isinstance(data, list) else []
     except json.JSONDecodeError:
         return []
 
 
-def _set_static_ip(adapter_name: str) -> tuple[bool, str]:
-    """تنظیم آی‌پی ثابت روی کارت Ethernet ویندوز."""
-    if not _is_windows():
-        return False, "فقط روی ویندوز قابل اجرا است"
-    ok, out = _run_cmd([
-        "powershell", "-Command",
-        f"New-NetIPAddress -InterfaceAlias '{adapter_name}' -IPAddress {WINDOWS_STATIC_IP} "
-        f"-PrefixLength 24 -DefaultGateway {GATEWAY} -ErrorAction Stop"
-    ])
-    if not ok:
-        return False, out
-    ok2, out2 = _run_cmd([
-        "powershell", "-Command",
-        f"Set-DnsClientServerAddress -InterfaceAlias '{adapter_name}' -ServerAddresses {DNS}"
-    ])
-    if not ok2:
-        return False, out2
-    return True, "آی‌پی ثابت تنظیم شد"
+def _values(value) -> list:
+    if isinstance(value, list):
+        return value
+    return [value] if value not in (None, "") else []
 
 
-def _ping(ip: str, count: int = 3) -> tuple[bool, str]:
-    """پینگ به یک آی‌پی."""
-    if _is_windows():
-        cmd = ["ping", "-n", str(count), "-w", "2000", ip]
-    else:
-        cmd = ["ping", "-c", str(count), "-W", "2", ip]
-    ok, out = _run_cmd(cmd, timeout=15)
-    return ok, out
+def _adapter_candidates(adapters: list[dict]) -> list[dict]:
+    """IPv4 interface records accepted by the gateway's UDP discovery."""
+    candidates = []
+    for adapter in adapters:
+        ips = _values(adapter.get("IPv4Addresses"))
+        prefixes = _values(adapter.get("PrefixLengths"))
+        for ip, prefix in zip(ips, prefixes):
+            try:
+                interface = ipaddress.IPv4Interface(f"{ip}/{int(prefix)}")
+            except (TypeError, ValueError):
+                continue
+            if (interface.ip.is_loopback or interface.ip.is_link_local
+                    or interface.ip.is_unspecified
+                    or interface.ip.is_multicast or interface.ip.is_reserved
+                    or interface.ip in (interface.network.network_address,
+                                        interface.network.broadcast_address)
+                    or interface.network.prefixlen >= 31):
+                continue
+            candidates.append({
+                "iface": str(adapter.get("Name") or ""),
+                "ip": str(interface.ip),
+                "prefix": interface.network.prefixlen,
+            })
+    return candidates
 
 
 def _check_port(ip: str, port: int, timeout: float = 3.0) -> tuple[bool, str]:
@@ -128,9 +140,45 @@ def _check_port(ip: str, port: int, timeout: float = 3.0) -> tuple[bool, str]:
         return False, str(exc)
 
 
+def _bridge_health() -> tuple[bool, str]:
+    try:
+        with urlopen(BRIDGE_URL, timeout=1.5) as response:
+            doc = json.loads(response.read().decode("utf-8"))
+        if (response.status == 200 and isinstance(doc, dict)
+                and doc.get("ok") is True and "db" in doc):
+            return True, "پل پاسخ سالم داد"
+        return False, "پاسخ پل سالم نیست"
+    except (OSError, ValueError) as exc:
+        return False, str(exc)
+
+
+def _diagnose() -> dict:
+    adapters = _get_ethernet_adapters()
+    candidates = _adapter_candidates(adapters)
+    broker_ok, broker_msg = _check_port(BROKER_HOST, BROKER_PORT)
+    bridge_port_ok, bridge_port_msg = _check_port("127.0.0.1", BRIDGE_PORT)
+    bridge_ok, bridge_msg = _bridge_health()
+    discovery_error = ""
+    try:
+        gateways = discover_gateways(candidates=candidates, timeout_s=2.0) if candidates else []
+    except OSError as exc:
+        gateways = []
+        discovery_error = str(exc)
+    return {
+        "adapters": adapters,
+        "broker_ok": broker_ok,
+        "broker_msg": broker_msg,
+        "bridge_port_ok": bridge_port_ok,
+        "bridge_port_msg": bridge_port_msg,
+        "bridge_ok": bridge_ok,
+        "bridge_msg": bridge_msg,
+        "gateways": gateways,
+        "discovery_error": discovery_error,
+    }
+
+
 def network_fix_view(app):
-    """صفحه تشخیص و رفع مشکل شبکه سوئیچ."""
-    state = app.state
+    """صفحهٔ تشخیص شبکهٔ سوئیچ؛ فقط مشاهده می‌کند و پیکربندی را تغییر نمی‌دهد."""
     page = app.page
 
     log_output = ft.TextField(
@@ -160,62 +208,63 @@ def network_fix_view(app):
             _write_log("شروع تشخیص شبکه سوئیچ Roztash", fh)
             _write_log(f"سیستم عامل: {platform.system()} {platform.release()}", fh)
             _write_log(f"میزبان: {socket.gethostname()}", fh)
-
-            # ۱. شناسایی کارت Ethernet
-            _write_log("\n--- شناسایی کارت Ethernet ---", fh)
-            adapters = _get_ethernet_adapters()
+            _write_log("\n--- بررسی بی‌خطر شبکه ---", fh)
+            result = _diagnose()
+            adapters = result["adapters"]
             if adapters:
-                for a in adapters:
-                    name = a.get("Name", "ناشناس")
-                    desc = a.get("InterfaceDescription", "")
-                    _write_log(f"کارت یافت شد: {name} — {desc}", fh)
-                adapter_name = adapters[0].get("Name", "")
+                for adapter in adapters:
+                    name = adapter.get("Name") or "نامشخص"
+                    description = adapter.get("InterfaceDescription") or ""
+                    addresses = _values(adapter.get("IPv4Addresses"))
+                    prefixes = _values(adapter.get("PrefixLengths"))
+                    gateways = _values(adapter.get("Gateways"))
+                    address_text = ", ".join(
+                        f"{ip}/{prefix}" for ip, prefix in zip(addresses, prefixes)
+                    ) or "IPv4 ندارد"
+                    _write_log(f"کارت: {name} — {description}", fh)
+                    _write_log(f"IPv4: {address_text} — دروازه: "
+                               f"{', '.join(map(str, gateways)) or 'ندارد'}", fh)
             else:
                 _write_log("کارت Ethernet فعال پیدا نشد", fh)
-                adapter_name = ""
-            append_log("کارت‌های شبکه شناسایی شدند: " + (adapter_name or "هیچ"))
 
-            # ۲. تنظیم آی‌پی ثابت
-            _write_log("\n--- تنظیم آی‌پی ثابت ---", fh)
-            if adapter_name:
-                ok, msg = _set_static_ip(adapter_name)
-                _write_log(f"تنظیم آی‌پی: {'موفق' if ok else 'ناموفق'} — {msg}", fh)
-                append_log(f"تنظیم آی‌پی {WINDOWS_STATIC_IP}: {'موفق' if ok else 'ناموفق'} — {msg}")
+            _write_log(f"بروکر MQTT روی همین لپ‌تاپ ({BROKER_PORT}): "
+                       f"{'باز' if result['broker_ok'] else 'بسته'} — "
+                       f"{result['broker_msg']}", fh)
+            _write_log(f"پورت پل محلی ({BRIDGE_PORT}): "
+                       f"{'باز' if result['bridge_port_ok'] else 'بسته'} — "
+                       f"{result['bridge_port_msg']}", fh)
+            _write_log(f"سلامت پل محلی: "
+                       f"{'سالم' if result['bridge_ok'] else 'ناموفق'} — "
+                       f"{result['bridge_msg']}", fh)
+
+            gateways = result["gateways"]
+            if gateways:
+                for gateway in gateways:
+                    _write_log(
+                        f"گیت‌وی کشف‌شده: {gateway.get('gw')} — "
+                        f"{gateway.get('ip')} — MQTT: "
+                        f"{'متصل' if gateway.get('mqtt_connected') else 'قطع'}", fh)
             else:
-                _write_log("کارت Ethernet پیدا نشد، تنظیم آی‌پی انجام نشد", fh)
-                append_log("کارت Ethernet پیدا نشد — تنظیم آی‌پی انجام نشد")
+                _write_log("پاسخی از گیت‌وی روی شبکهٔ Ethernet دریافت نشد", fh)
+                if result["discovery_error"]:
+                    _write_log("خطای کشف گیت‌وی: " + result["discovery_error"], fh)
 
-            # ۳. پینگ به ESP32
-            _write_log(f"\n--- پینگ به {ESP32_STATIC_IP} ---", fh)
-            ok, out = _ping(ESP32_STATIC_IP)
-            _write_log(out, fh)
-            append_log(f"پینگ به {ESP32_STATIC_IP}: {'موفق' if ok else 'ناموفق'}")
+            _write_log("هیچ IP، دروازه، DNS یا تنظیم شبکه‌ای تغییر داده نشد.", fh)
+            _write_log("اگر سوئیچ DHCP ندارد، یک روتر/DHCP server در همین شبکه لازم است.", fh)
 
-            # ۴. بررسی پورت‌ها
-            _write_log("\n--- بررسی پورت‌ها ---", fh)
-            for port in (DISCOVERY_PORT, BRIDGE_PORT):
-                ok, msg = _check_port(ESP32_STATIC_IP, port)
-                _write_log(f"پورت {port}: {'باز' if ok else 'بسته'} — {msg}", fh)
-                append_log(f"پورت {port}: {'باز ✓' if ok else 'بسته ✗'} ({msg})")
-
-            # جمع‌بندی
-            _write_log("\n--- جمع‌بندی ---", fh)
-            ping_ok, _ = _ping(ESP32_STATIC_IP, count=1)
-            port_ok_d, _ = _check_port(ESP32_STATIC_IP, DISCOVERY_PORT)
-            port_ok_b, _ = _check_port(ESP32_STATIC_IP, BRIDGE_PORT)
-            all_ok = ping_ok and port_ok_d and port_ok_b
-
+            all_ok = (result["broker_ok"] and result["bridge_ok"]
+                      and bool(gateways))
             if all_ok:
-                summary = "✅ شبکه آماده است — ESP32 در دسترس است"
+                summary = "✅ بروکر و پل محلی آماده‌اند و دست‌کم یک گیت‌وی پاسخ داد"
                 status_text.value = "شبکه آماده است"
                 status_text.color = OK
-                result_text.value = "هرMes می‌تواند با ESP32 ارتباط برقرار کند"
+                result_text.value = "گیت‌وی از شبکه کشف شد"
                 result_text.color = OK
             else:
-                summary = "⚠ شبکه هنوز آماده نیست — لطفاً لاگ را بررسی کنید"
+                summary = "⚠ اتصال کامل نیست — لاگ و سرویس DHCP شبکه را بررسی کنید"
                 status_text.value = "شبکه آماده نیست"
                 status_text.color = WARN
-                result_text.value = "اتصال به ESP32 برقرار نشده است"
+                result_text.value = "برای کار گیت‌وی، شبکه باید IP/DHCP و مسیر Ethernet داشته باشد"
                 result_text.color = WARN
             _write_log(summary, fh)
             append_log("\n" + summary)
@@ -237,12 +286,13 @@ def network_fix_view(app):
             subprocess.run(["xdg-open", str(LOG_DIR)])
 
     return ft.Column([
-        ft.Text("تشخیص و رفع مشکل شبکه سوئیچ", size=18, weight=ft.FontWeight.BOLD, color=INK),
+        ft.Text("تشخیص شبکهٔ سوئیچ", size=18, weight=ft.FontWeight.BOLD, color=INK),
         ft.Text(
-            "این صفحه آی‌پی کارت Ethernet ویندوز را به ۱۹۲.۱۶۸.۵۰.۱۰ تنظیم کرده و اتصال به ESP32 (۱۹۲.۱۶۸.۵۰.۱۰۰) را بررسی می‌کند.",
+            "این صفحه فقط وضعیت Ethernet، بروکر و پل همین لپ‌تاپ، و پاسخ گیت‌وی را بررسی می‌کند؛ "
+            "هیچ تنظیم IP را تغییر نمی‌دهد. سوئیچ ساده خودش DHCP نمی‌دهد.",
             size=12, color=TEXT_MUTED),
         ft.Row([
-            ft.ElevatedButton("تشخیص شبکه", icon=ft.Icons.NETWORK_CHECK, on_click=run_diagnostic,
+            ft.ElevatedButton("بررسی شبکه", icon=ft.Icons.NETWORK_CHECK, on_click=run_diagnostic,
                               bgcolor=INK, color=WHITE),
             ft.ElevatedButton("باز کردن پوشهٔ لاگ", icon=ft.Icons.FOLDER, on_click=open_log_folder),
             ft.ElevatedButton("کپی لاگ", icon=ft.Icons.COPY, on_click=copy_log),

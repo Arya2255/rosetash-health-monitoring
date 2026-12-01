@@ -1,6 +1,9 @@
 name: Build single-file Windows EXE
 
 on:
+  push:
+    branches:
+      - feat/roztash-alerts-windows
   workflow_dispatch:
     inputs:
       run_checks:
@@ -46,8 +49,12 @@ jobs:
           python -c "import flet.version, flet_desktop.version, PyInstaller; print('Flet:', flet.version.flet_version, 'desktop:', flet_desktop.version.version, 'PyInstaller:', PyInstaller.__version__)"
 
       - name: Test frozen paths and validate package inputs
-        if: inputs.run_checks
+        if: ${{ github.event_name == 'push' || inputs.run_checks }}
         run: |
+          python -B tests/test_network_fix_readonly.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tests/test_no_default_operational_data.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B tests/test_frozen_bundle.py -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B tests/test_bundle_layout.py -v
@@ -60,7 +67,7 @@ jobs:
         run: python -B scripts/fetch_windows_runtime.py
 
       - name: Test portable startup and profile import
-        if: inputs.run_checks
+        if: ${{ github.event_name == 'push' || inputs.run_checks }}
         run: |
           python -B -m unittest discover -s tests -p "test_portable*.py" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -89,17 +96,17 @@ jobs:
         run: python -B scripts/validate_windows_single.py dist-single/RosetashHealthMonitoring.exe
 
       - name: Smoke launch the standalone EXE with an empty profile
-        if: inputs.run_checks
+        if: ${{ github.event_name == 'push' || inputs.run_checks }}
         timeout-minutes: 3
         run: ./scripts/smoke_windows_single.ps1 -ExePath ./dist-single/RosetashHealthMonitoring.exe
 
       - name: Smoke serve web UI and local assets from the standalone EXE
-        if: inputs.run_checks
+        if: ${{ github.event_name == 'push' || inputs.run_checks }}
         timeout-minutes: 3
         run: ./scripts/smoke_windows_single.ps1 -ExePath ./dist-single/RosetashHealthMonitoring.exe -Mode web
 
       - name: Verify private profile auto-import with synthetic settings
-        if: inputs.run_checks
+        if: ${{ github.event_name == 'push' || inputs.run_checks }}
         run: python -B scripts/test_private_exe_install.py dist-single/RosetashHealthMonitoring.exe
 
       - name: Upload the single executable
