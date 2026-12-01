@@ -166,7 +166,7 @@ def main():
     t = texts_of(page)
     for needle in ("آماده‌سازی گیتوی", "اسکن پورت‌های سریال",
                    "شروع فلش کامل", "dialout",
-                   "CP210x", "فریمور 0.5.4-diagnostics",
+                   "CP210x", "فریمور 0.5.5-switch-dhcp",
                    "نشانی جایگزین تنظیم نشده", "DHCP", "W5500"):
         assert norm(needle) in t, f"متن پیدا نشد: {needle}\n---\n{t[:1000]}"
     for obsolete in ("SSID", "رمز وای‌فای", "RoztashGw",
