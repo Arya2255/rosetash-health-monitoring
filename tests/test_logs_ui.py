@@ -8,9 +8,11 @@
     uv run python tests/test_logs_ui.py
 """
 import os
+import asyncio
 import sys
 import tempfile
 import zipfile
+from unittest.mock import patch
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, "..", "src"))
@@ -112,6 +114,19 @@ def find_back(ctrl):
     return None
 
 
+def find_button(ctrl, label):
+    if getattr(ctrl, "content", None) == label:
+        return ctrl
+    for c in (getattr(ctrl, "controls", None) or []):
+        found = find_button(c, label)
+        if found is not None:
+            return found
+    content = getattr(ctrl, "content", None)
+    if content is not None and not isinstance(content, str):
+        return find_button(content, label)
+    return None
+
+
 # ── ۱) رندر پایه ──
 app = FakeApp()
 view = v_logs.logs_view(app)
@@ -122,6 +137,14 @@ check("سطر هشدار دیده می‌شود", norm("رخداد هشدار ن
 check("سطر خطا دیده می‌شود", norm("رخداد خطای نمونه") in vals)
 check("برچسب سطح خطا", norm("خطا") in vals)
 check("دکمهٔ خروجی zip", norm("خروجی zip") in vals)
+network_check = find_button(view, "بررسی شبکه و گزارش")
+check("دکمهٔ بررسی شبکه", network_check is not None)
+if network_check is not None:
+    with patch.object(v_logs, "run_network_check", return_value={"status": "pass"}) as run_check, \
+            patch.object(v_logs, "export_logs", return_value="support.zip"):
+        asyncio.run(network_check.on_click(None))
+    check("بررسی شبکه خروجی پشتیبانی را می‌سازد",
+          run_check.called and not network_check.disabled)
 _back = find_back(view)
 check("دکمهٔ بازگشت وجود دارد", _back is not None)
 if _back is not None:

@@ -283,6 +283,7 @@ class App:
         if view != self.state.get("view"):
             applog.info("صفحه → %s", view)
         self.state["view"] = view
+        applog.set_context(view)
         self.render()
 
     def render(self):
@@ -332,6 +333,8 @@ class App:
         builder = BUILDERS.get(self.state["view"], dashboard_view)
         try:
             self.content_holder.content = builder(self)
+            applog.set_context(self.state["view"])
+            applog.instrument_ui(self.root, self.state["view"])
         except Exception:
             # هیچ خطایی بی‌صدا نماند — با رد کامل در فایل لاگ می‌نشیند
             applog.exception("ساخت صفحهٔ «%s» با خطا متوقف شد",
@@ -430,6 +433,7 @@ def main(page: ft.Page):
         pass
 
     app = App(page)
+    applog.set_context(app.state["view"])
 
     # ── نوار بالایی ──
     time_txt = txt("", size=16, font=FONT_MED, color=INK)
@@ -631,6 +635,7 @@ def main(page: ft.Page):
     async def clock_loop():
         last_check = 0.0
         last_alert_check = 0.0
+        previous_online = None
         while True:
             try:
                 time_txt.value = fa_clock()
@@ -652,6 +657,10 @@ def main(page: ft.Page):
                     except Exception:
                         pass
                     online = await asyncio.to_thread(internet_available)
+                    if previous_online is None or online != previous_online:
+                        applog.info("وضعیت دسترسی اینترنت تغییر کرد — %s",
+                                    "در دسترس" if online else "قطع")
+                        previous_online = online
                     conn_dot.bgcolor = "#1E8E4E" if online else "#9AA0A6"
                     conn_txt.value = "زنده" if online else "آفلاین"
                     conn_txt.color = "#1E8E4E" if online else TEXT_MUTED
@@ -673,7 +682,16 @@ def main(page: ft.Page):
 def run_app(web=False):
     """Run the desktop UI, or a loopback web server via ``--web``."""
     assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
-    services = portable_runtime.start_services(web=web)
+    applog.setup()
+    applog.install_hooks()
+    applog.info("راه‌اندازی نقطهٔ ورود — حالت=%s — اجرا=%s",
+                "وب" if web else "دسکتاپ",
+                "بسته‌بندی‌شده" if getattr(sys, "frozen", False) else "سورس")
+    try:
+        services = portable_runtime.start_services(web=web)
+    except Exception:
+        applog.exception("راه‌اندازی سرویس‌های محلی ناموفق بود")
+        raise
     if web:
         import threading
         os.environ["FLET_FORCE_WEB_SERVER"] = "true"
@@ -690,12 +708,18 @@ def run_app(web=False):
         threading.Thread(target=start_tunnel_when_ready, daemon=True).start()
         try:
             ft.run(main, host="127.0.0.1", port=8550, assets_dir=assets, no_cdn=True)
+        except Exception:
+            applog.exception("اجرای رابط وب ناموفق بود")
+            raise
         finally:
             if services:
                 services.close()
     else:
         try:
             ft.run(main, assets_dir=assets)
+        except Exception:
+            applog.exception("اجرای رابط دسکتاپ ناموفق بود")
+            raise
         finally:
             if services:
                 services.close()

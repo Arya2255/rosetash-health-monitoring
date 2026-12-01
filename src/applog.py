@@ -24,6 +24,8 @@ ROZTASH_* و ROSETASH_* پذیرفته می‌شود):
 from __future__ import annotations
 
 import glob
+import inspect
+import json
 import logging
 import logging.handlers
 import os
@@ -46,11 +48,48 @@ EXPORT_SESSIONS = 5         # zip پشتیبانی از چند سشن اخیر
 
 _LOGGER_NAME = "roztash"
 _LOCK = threading.RLock()
-_SESSION = {"path": None, "logger": None, "disabled": False, "hooks": False}
+_SESSION = {
+    "path": None, "logger": None, "disabled": False, "hooks": False,
+    "started_monotonic": None, "view": "",
+}
+_UI_EVENT_TIMES = {}
+_UI_EVENT_COUNT = 0
+_UI_EVENT_LOCK = threading.Lock()
 
 _HEADER_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \| (\w+)\s* \| (\S+) \| (.*)$")
 _RANK = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
+_REDACTIONS = (
+    (re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"),
+     r"\1 [REDACTED]"),
+    (re.compile(
+        r"(?i)\b(token|secret|password|passwd|api[_-]?key|authorization|"
+        r"cookie|credential)\b(\s*[:=]\s*)([\"']?)[^\s,;\"']+"),
+     r"\1\2[REDACTED]"),
+    (re.compile(
+        r"(?i)([?&](?:access_token|refresh_token|token|secret|password|"
+        r"api_key|key|code)=)[^&\s]+"),
+     r"\1[REDACTED]"),
+    (re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I),
+     "[EMAIL]"),
+    (re.compile(r"\b(?:[0-9A-F]{2}:){5}[0-9A-F]{2}\b", re.I),
+     "[MAC]"),
+    (re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@"),
+     r"\1[REDACTED]@"),
+)
+
+
+def redact_text(value) -> str:
+    """Redact common credentials and direct identifiers from log text."""
+    text = str(value)
+    for pattern, replacement in _REDACTIONS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+class _RedactingFormatter(logging.Formatter):
+    def format(self, record):
+        return redact_text(super().format(record))
 
 
 def _env(*names, default: str = "") -> str:
@@ -149,7 +188,7 @@ def _make_logger(path: str) -> logging.Logger:
     handler = logging.handlers.RotatingFileHandler(
         path, maxBytes=MAX_BYTES, backupCount=BACKUPS,
         encoding="utf-8", delay=True)
-    handler.setFormatter(logging.Formatter(
+    handler.setFormatter(_RedactingFormatter(
         "%(asctime)s | %(levelname)-7s | %(module)s | %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S"))
     logger.addHandler(handler)
@@ -176,7 +215,11 @@ def setup(directory=None, force: bool = False):
                 # دو اجرا در همان ثانیه — با شناسهٔ پردازه جدا شود
                 path = os.path.join(d, LOG_PREFIX + ts + "-" + str(os.getpid()) + ".log")
             logger = _make_logger(path)
-            _SESSION.update({"path": path, "logger": logger, "disabled": False})
+            _SESSION.update({
+                "path": path, "logger": logger, "disabled": False,
+                "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "started_monotonic": __import__("time").monotonic(),
+            })
             _purge_old(d, keep=MAX_SESSIONS - 1)  # جای سشن جدید هم حساب می‌شود
             return path
         except Exception:
@@ -188,6 +231,14 @@ def setup(directory=None, force: bool = False):
 def session_path():
     """مسیر فایل سشن جاری — None یعنی لاگ فایلی فعال نیست."""
     return _SESSION.get("path")
+
+
+def set_context(view: str = "") -> None:
+    """Keep the current screen name available to support diagnostics."""
+    try:
+        _SESSION["view"] = re.sub(r"[^A-Za-z0-9_-]", "", str(view or ""))[:40]
+    except Exception:
+        pass
 
 
 def _ensure() -> None:
@@ -217,6 +268,11 @@ def warn(msg, *args):
     _log(logging.WARNING, msg, args)
 
 
+def warning(msg, *args):
+    """Alias for the standard logging API."""
+    warn(msg, *args)
+
+
 def error(msg, *args):
     """ثبت خطا با جزئیات."""
     _log(logging.ERROR, msg, args)
@@ -231,6 +287,128 @@ def exception(msg, *args):
             logger.error(msg, *args, exc_info=True, stacklevel=2)
     except Exception:
         pass
+
+
+def ui_interaction(view, event_name: str, control_name: str,
+                   action: str = "", target_id=None) -> None:
+    """Record UI action metadata only; never include submitted values."""
+    global _UI_EVENT_COUNT
+    try:
+        clean_view = re.sub(r"[^A-Za-z0-9_-]", "", str(view or "unknown"))[:40]
+        clean_event = re.sub(r"[^A-Za-z0-9_]", "", str(event_name or ""))[:24]
+        clean_control = re.sub(r"[^A-Za-z0-9_]", "", str(control_name or ""))[:40]
+        clean_action = ""
+        if str(action or "").startswith("diag:"):
+            clean_action = re.sub(r"[^A-Za-z0-9_.:-]", "", str(action)[5:])[:48]
+        elif action:
+            clean_action = re.sub(r"[^A-Za-z0-9_.:-]", "", str(action))[:48]
+        if not clean_event or not clean_control:
+            return
+        with _UI_EVENT_LOCK:
+            if clean_event == "on_change":
+                key = (target_id, clean_view, clean_control)
+                now = __import__("time").monotonic()
+                if now - _UI_EVENT_TIMES.get(key, 0.0) < 2.0:
+                    return
+                _UI_EVENT_TIMES[key] = now
+                if len(_UI_EVENT_TIMES) > 512:
+                    _UI_EVENT_TIMES.clear()
+            _UI_EVENT_COUNT += 1
+        info("ui-interaction view=%s event=%s control=%s action=%s value=omitted",
+             clean_view, clean_event, clean_control, clean_action or "unspecified")
+    except Exception:
+        pass
+
+
+def ui_event_count() -> int:
+    with _UI_EVENT_LOCK:
+        return _UI_EVENT_COUNT
+
+
+def instrument_ui(root, view: str) -> int:
+    """Wrap user-facing callbacks across a Flet control tree once per control."""
+    callback_names = ("on_click", "on_submit", "on_change", "on_long_press")
+    pending = [root]
+    visited = set()
+    wrapped_count = 0
+    while pending:
+        control = pending.pop()
+        if control is None or id(control) in visited:
+            continue
+        visited.add(id(control))
+        children = getattr(control, "controls", None)
+        if isinstance(children, (list, tuple)):
+            pending.extend(children)
+        child = getattr(control, "content", None)
+        if child is not None and not isinstance(child, (str, bytes)):
+            pending.append(child)
+
+        for event_name in callback_names:
+            try:
+                callback = getattr(control, event_name, None)
+            except Exception:
+                continue
+            if not callable(callback) or getattr(callback, "_roztash_traced", False):
+                continue
+            control_name = type(control).__name__
+            try:
+                action = getattr(control, "data", "")
+                if not str(action or "").startswith("diag:"):
+                    icon = getattr(control, "icon", None)
+                    action = ("icon:" + str(icon).rsplit(".", 1)[-1]
+                              if icon else "")
+            except Exception:
+                action = ""
+            target_id = id(control)
+
+            def _wrap(handler, event, kind, semantic, target):
+                if inspect.iscoroutinefunction(handler):
+                    async def _async_handler(e):
+                        ui_interaction(view, event, kind, semantic, target)
+                        try:
+                            return await handler(e)
+                        except Exception:
+                            exception("UI callback failed — view=%s event=%s control=%s",
+                                      view, event, kind)
+                            raise
+                    wrapped = _async_handler
+                else:
+                    def _handler(e):
+                        ui_interaction(view, event, kind, semantic, target)
+                        try:
+                            result = handler(e)
+                        except Exception:
+                            exception("UI callback failed — view=%s event=%s control=%s",
+                                      view, event, kind)
+                            raise
+                        if inspect.isawaitable(result):
+                            async def _await_result():
+                                try:
+                                    return await result
+                                except Exception:
+                                    exception(
+                                        "UI callback failed — view=%s event=%s control=%s",
+                                        view, event, kind)
+                                    raise
+                            return _await_result()
+                        return result
+                    wrapped = _handler
+                wrapped._roztash_traced = True
+                return wrapped
+
+            try:
+                setattr(control, event_name,
+                _wrap(callback, event_name, control_name, action, target_id))
+                wrapped_count += 1
+            except Exception:
+                continue
+    return wrapped_count
+
+
+def diagnostics_snapshot(view: str = "") -> dict:
+    """Collect a non-secret local health summary for the support archive."""
+    from diagnostics import collect_diagnostics
+    return collect_diagnostics(view=view)
 
 
 def install_hooks() -> None:
@@ -382,19 +560,19 @@ def _session_info_text(directory: str, files) -> str:
         "rosetash-health-monitoring — support log export",
         "نسخهٔ برنامه: " + str(ver),
         "زمان خروجی: " + datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "میزبان: " + socket.gethostname(),
         "سیستم‌عامل: " + platform.platform(),
         "پایتون: " + sys.version.split()[0],
-        "پوشهٔ لاگ: " + directory,
-        "سشن جاری: " + str(_SESSION.get("path") or "—"),
+        "شناسهٔ سشن: " + os.path.basename(_SESSION.get("path") or "—"),
         "فایل‌های پیوست: " + str(len(files)),
         "",
         "هر فایل app-*.log یک اجرای برنامه است؛ تازه‌ترین سشن بیشترین مهر زمانی را دارد.",
         "سطرهای ادامه‌دار بدون مهر زمانی، بدنهٔ traceback سطر بالای خود هستند.",
+        "مقادیر فرم و داده‌های سلامت در گزارش تشخیصی ثبت نمی‌شوند.",
     ]) + "\n"
 
 
-def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None):
+def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
+               view: str = ""):
     """zip چند سشن اخیر برای ارسال در پشتیبانی.
 
     برمی‌گرداند (مسیر فایل zip، تعداد فایل‌های لاگ، حجم بایت)؛
@@ -418,7 +596,12 @@ def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None):
         with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("session-info.txt", _session_info_text(d, chosen))
             for p in chosen:
-                zf.write(p, arcname=os.path.basename(p))
+                with open(p, "r", encoding="utf-8", errors="replace") as fh:
+                    zf.writestr(os.path.basename(p), redact_text(fh.read()))
+            zf.writestr(
+                "diagnostics.json",
+                json.dumps(diagnostics_snapshot(view=view), ensure_ascii=False, indent=2),
+            )
         size = os.path.getsize(dest)
     except OSError:
         return None, 0, 0

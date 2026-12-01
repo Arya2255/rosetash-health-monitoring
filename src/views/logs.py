@@ -14,6 +14,7 @@ import os
 
 import flet as ft
 
+from diagnostics import run_network_check
 from theme import (
     BORDER, BRAND_RED, FONT, FONT_B, FONT_MED, INK, INFO, R_BTN, R_CARD,
     TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_num, txt,
@@ -73,7 +74,7 @@ def _fmt_bytes(n) -> str:
 
 def export_logs(app):
     """خروجی zip از سشن‌های اخیر — کارت تنظیمات هم از همین استفاده می‌کند."""
-    path, n, size = applog.export_zip()
+    path, n, size = applog.export_zip(view=app.state.get("view", ""))
     if not path:
         app.snack("خروجی ساخته نشد — هنوز خطی در لاگ ثبت نشده است")
         return None
@@ -91,6 +92,53 @@ def logs_view(app):
     phone = is_phone(app)
 
     st = applog.stats()
+    diagnostics_txt = txt(
+        "بررسی محلی سرویس‌ها در حال انجام است…",
+        size=12, font=FONT_MED, color=TEXT_MAIN)
+
+    def _refresh_diagnostics():
+        report = applog.diagnostics_snapshot(view=state.get("view", ""))
+        services = report["local_services"]
+        def _status_text(status, success, failure):
+            return {"pass": success, "fail": failure,
+                    "error": "خطای بررسی"}.get(status, "نامشخص")
+
+        bridge = _status_text(
+            services["bridge_health_endpoint"], "وصل", "قطع")
+        broker = _status_text(
+            services["mqtt_broker_loopback_tcp"], "در دسترس", "در دسترس نیست")
+        discovery = report["gateway_discovery"]
+        gateway_state = {
+            "pass": "موفق",
+            "fail": "ناموفق",
+            "error": "خطا",
+            "not_run": "هنوز اجرا نشده",
+        }.get(discovery.get("status"), "نامشخص")
+        gateway_count = discovery.get("gateway_responses")
+        gateway_text = (fa_num(gateway_count) if gateway_count is not None
+                        else "—")
+        diagnostics_txt.value = (
+            f"پل محلی: {bridge}؛ بروکر محلی: {broker}؛ "
+            f"کشف گیت‌وی: {gateway_state} ({gateway_text})؛ "
+            f"رخدادهای تعامل ثبت‌شده: {fa_num(report['application']['ui_interaction_events_this_process'])}"
+        )
+
+    async def _run_network_check(e):
+        self_check_btn.disabled = True
+        diagnostics_txt.value = "در حال بررسی پل و کشف گیت‌وی‌ها؛ ممکن است چند ثانیه طول بکشد…"
+        app.page.update()
+        try:
+            await asyncio.to_thread(
+                run_network_check, app.state.get("admin_email") or "")
+            _refresh_diagnostics()
+            _fill()
+            export_logs(app)
+        except Exception:
+            applog.exception("اجرای بررسی تشخیصی از صفحهٔ لاگ ناموفق بود")
+            app.snack("بررسی کامل نشد؛ جزئیات خطا در لاگ برنامه ثبت شد")
+        finally:
+            self_check_btn.disabled = False
+            app.page.update()
 
     def _fetch():
         lv = state.get("logs_level", "all")
@@ -148,7 +196,7 @@ def logs_view(app):
 
     refresh_btn = ft.IconButton(
         ft.Icons.REFRESH, tooltip="به‌روزرسانی", icon_color=INK,
-        on_click=lambda e: (_fill(), app.page.update()),
+        on_click=lambda e: (_refresh_diagnostics(), _fill(), app.page.update()),
         style=ft.ButtonStyle(bgcolor=WHITE,
                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),
     )
@@ -156,6 +204,12 @@ def logs_view(app):
         "خروجی zip", icon=ft.Icons.DOWNLOAD, height=40,
         on_click=lambda e: export_logs(app),
         style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
+                             shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+    )
+    self_check_btn = ft.Button(
+        "بررسی شبکه و گزارش", icon=ft.Icons.NETWORK_CHECK, height=40,
+        on_click=_run_network_check,
+        style=ft.ButtonStyle(bgcolor=INFO, color=WHITE,
                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),
     )
 
@@ -174,13 +228,18 @@ def logs_view(app):
         size=12, font=FONT, color=TEXT_MUTED)
     dir_txt = txt("پوشهٔ لاگ: " + str(st["dir"]), size=11, font=FONT,
                   color=TEXT_MUTED, selectable=True)
+    privacy_txt = txt(
+        "مقادیر فرم و داده‌های سلامت ثبت نمی‌شوند؛ خروجی ZIP شامل لاگ‌های پاک‌سازی‌شده و وضعیت تشخیصی سرویس‌های محلی است.",
+        size=11, font=FONT, color=TEXT_MUTED)
 
     # نکته: Row(wrap=True) فرزند expand=True را نمی‌پذیرد (خطای Flutter)؛
     # پس نوار دکمه‌ها جدا و ردیف اصلی با کمک flow ساخته می‌شود.
     info_row = flow(app, [
-        ft.Container(content=ft.Column([stats_txt, dir_txt], spacing=1),
+        ft.Container(content=ft.Column(
+            [diagnostics_txt, stats_txt, dir_txt, privacy_txt], spacing=3),
                      expand=True),
-        ft.Row([refresh_btn, export_btn], spacing=8, tight=True),
+        ft.Row([refresh_btn, self_check_btn, export_btn],
+               spacing=8, tight=True, wrap=True),
     ], spacing=13, row_kw={"vertical_alignment": ft.CrossAxisAlignment.CENTER})
 
     controls = filter_row(app, pills, trailing=search)
@@ -202,6 +261,7 @@ def logs_view(app):
     )
     list_card(app, lines_card, h=460)
 
+    _refresh_diagnostics()
     _fill()
 
     async def _loop():
