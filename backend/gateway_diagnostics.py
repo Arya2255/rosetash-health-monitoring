@@ -10,6 +10,12 @@ _GW = re.compile(r"\A[a-z0-9][a-z0-9._-]{0,22}\Z")
 _MAC = re.compile(r"\A(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\Z")
 _DETAIL = re.compile(r"\A[a-z0-9_.-]{1,80}\Z")
 _TTL_S = 20
+_LOG_MAC = re.compile(r"(?i)\b(?:[0-9a-f*]{2}:){5}[0-9a-f*]{2}\b")
+_LOG_EMAIL = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)
+_LOG_IPV4 = re.compile(r"\b((?:\d{1,3}\.){3})\d{1,3}\b")
+_LOG_SECRET = re.compile(
+    r"(?i)\b(token|secret|password|passwd|api[_-]?key|authorization|cookie)"
+    r"(\s*[:=]\s*)([\"']?)[^\s,;\"']+")
 
 
 def ensure_schema(connection) -> None:
@@ -19,8 +25,15 @@ def ensure_schema(connection) -> None:
           mac TEXT, actor TEXT NOT NULL, status TEXT NOT NULL,
           devices TEXT NOT NULL DEFAULT '[]', connected INTEGER,
           battery INTEGER, detail TEXT NOT NULL DEFAULT '',
+          firmware_logs TEXT NOT NULL DEFAULT '[]',
           created_at REAL NOT NULL, expires_at REAL NOT NULL, updated_at REAL NOT NULL)
     """)
+    columns = {row["name"] for row in connection.execute(
+        "PRAGMA table_info(gateway_diagnostics)")}
+    if "firmware_logs" not in columns:
+        connection.execute(
+            "ALTER TABLE gateway_diagnostics "
+            "ADD COLUMN firmware_logs TEXT NOT NULL DEFAULT '[]'")
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_gateway_diagnostics_active "
         "ON gateway_diagnostics(gw,status,expires_at)")
@@ -31,6 +44,7 @@ def _row(row) -> dict:
         "request_id": row["request_id"], "gw": row["gw"], "action": row["action"],
         "mac": row["mac"], "status": row["status"],
         "devices": json.loads(row["devices"] or "[]"),
+        "logs": json.loads(row["firmware_logs"] or "[]"),
         "connected": None if row["connected"] is None else bool(row["connected"]),
         "battery": row["battery"], "detail": row["detail"],
     }
@@ -46,7 +60,7 @@ def create(connection, *, actor: str, action: str, gw: str, mac: str | None, now
     action = str(action or "").strip()
     gw = str(gw or "").strip().lower()
     mac = str(mac or "").strip().lower()
-    if action not in ("scan", "probe"):
+    if action not in ("scan", "probe", "logs"):
         return False, "unknown action", {}, None
     if not _GW.fullmatch(gw):
         return False, "invalid gw", {}, None
@@ -111,6 +125,28 @@ def _devices(value) -> list[dict]:
     return sorted(unique.values(), key=lambda item: (-item["rssi"], item["mac"]))
 
 
+def _firmware_entries(value) -> list[dict]:
+    if not isinstance(value, list):
+        return []
+    entries = []
+    for item in value[:32]:
+        if not isinstance(item, dict):
+            continue
+        uptime_ms = item.get("uptime_ms")
+        line = item.get("line")
+        if (type(uptime_ms) is not int or not 0 <= uptime_ms <= 0xFFFFFFFF or
+                not isinstance(line, str) or not line):
+            continue
+        line = "".join(char for char in line[:127]
+                       if ord(char) >= 32 and ord(char) != 127)
+        line = _LOG_MAC.sub("[MAC]", line)
+        line = _LOG_EMAIL.sub("[EMAIL]", line)
+        line = _LOG_IPV4.sub(r"\1x", line)
+        line = _LOG_SECRET.sub(r"\1\2[REDACTED]", line)
+        entries.append({"uptime_ms": uptime_ms, "line": line})
+    return entries
+
+
 def record_result(connection, gw: str, doc: dict, now: float) -> bool:
     """Accept only a fresh, matching result for a pending request."""
     if not isinstance(doc, dict) or doc.get("replayed") is True:
@@ -125,7 +161,21 @@ def record_result(connection, gw: str, doc: dict, now: float) -> bool:
         return False
     kind = doc.get("type")
     expected = row["action"]
-    if kind == expected + "_done":
+    if kind == "logs_done" and expected == "logs":
+        if not isinstance(doc.get("entries"), list):
+            return False
+        entries = _firmware_entries(doc.get("entries"))
+        connection.execute(
+            "UPDATE gateway_diagnostics SET status='done',firmware_logs=?,detail='',updated_at=? "
+            "WHERE request_id=? AND status='pending'",
+            (json.dumps(entries, separators=(",", ":")), now, request_id))
+    elif kind == "logs_reject" and expected == "logs":
+        detail = doc.get("detail")
+        detail = detail if isinstance(detail, str) and _DETAIL.fullmatch(detail) else "request_rejected"
+        connection.execute(
+            "UPDATE gateway_diagnostics SET status='rejected',detail=?,updated_at=? "
+            "WHERE request_id=? AND status='pending'", (detail, now, request_id))
+    elif kind == expected + "_done":
         if expected == "scan":
             devices = _devices(doc.get("devices"))
             connection.execute(

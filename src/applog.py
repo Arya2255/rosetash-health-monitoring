@@ -9,7 +9,8 @@
   - مهر زمانی کامل (دقیقه تا ثانیه) + سطح (info/warn/error) در هر سطر
   - چرخش حجمی: هر فایل بیش از MAX_BYTES که شد، به نسخهٔ پشتیبان می‌چرخد
   - نگهداری: فقط MAX_SESSIONS سشن آخر می‌ماند؛ قدیمی‌ترها پاک می‌شوند
-  - خروجی زیپ پشتیبانی: چند سشن اخیر + فایل توضیح session-info.txt
+  - خروجی زیپ پشتیبانی: همهٔ لاگ‌های نگهداری‌شدهٔ برنامه و سرویس‌ها
+    + فایل توضیح session-info.txt
 
 حریم خصوصی: هیچ مقدار خام سلامت (ضربان، اکسیژن و…) در لاگ نوشته
 نمی‌شود. شناسهٔ مچ‌بند در صورت نیاز با mask_mac کوتاه می‌شود و فقط
@@ -44,8 +45,6 @@ LOG_PREFIX = "app-"
 MAX_BYTES = 256 * 1024      # سقف حجم هر فایل سشن
 BACKUPS = 2                 # نسخه‌های پشتیبان چرخش داخل هر سشن
 MAX_SESSIONS = 12           # تنها این تعداد سشن اخیر نگه داشته می‌شود
-EXPORT_SESSIONS = 5         # zip پشتیبانی از چند سشن اخیر
-
 _LOGGER_NAME = "roztash"
 _LOCK = threading.RLock()
 _SESSION = {
@@ -565,28 +564,136 @@ def _session_info_text(directory: str, files) -> str:
         "شناسهٔ سشن: " + os.path.basename(_SESSION.get("path") or "—"),
         "فایل‌های پیوست: " + str(len(files)),
         "",
-        "هر فایل app-*.log یک اجرای برنامه است؛ تازه‌ترین سشن بیشترین مهر زمانی را دارد.",
+        "لاگ‌های نگهداری‌شدهٔ برنامه، سرویس‌ها و ESP32 در این بسته آمده‌اند.",
         "سطرهای ادامه‌دار بدون مهر زمانی، بدنهٔ traceback سطر بالای خود هستند.",
         "مقادیر فرم و داده‌های سلامت در گزارش تشخیصی ثبت نمی‌شوند.",
     ]) + "\n"
 
 
-def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
+def _support_log_files(directory: str) -> list[str]:
+    """همهٔ لاگ‌های اپ و سرویس‌های همراه، بدون فایل‌های داده/تنظیمات."""
+    files = session_files(directory)
+    try:
+        files.extend(glob.glob(os.path.join(directory, "service-*.log")))
+        files.extend(glob.glob(os.path.join(directory, "esp32-logs-*.log")))
+    except OSError:
+        pass
+    cloud_home = _env(
+        "ROZTASH_CF_HOME", "ROSETASH_CF_HOME",
+        default=os.path.join("~", ".cloudflared"),
+    )
+    tunnel_log = os.path.join(
+        os.path.abspath(os.path.expanduser(cloud_home)), "rosetash-tunnel.log")
+    if os.path.isfile(tunnel_log):
+        files.append(tunnel_log)
+    network_log_dir = os.path.join(
+        os.path.expanduser("~"), "Desktop", "roztash_network_diag")
+    try:
+        files.extend(glob.glob(os.path.join(
+            network_log_dir, "network_fix_*.log")))
+    except OSError:
+        pass
+    files = list(dict.fromkeys(
+        os.path.abspath(path) for path in files if os.path.isfile(path)))
+    files.sort(key=_mtime, reverse=True)
+    return files
+
+
+_SUPPORT_REDACTIONS = (
+    (re.compile(r"(?i)\b(?:[0-9a-f*]{2}:){5}[0-9a-f*]{2}\b"),
+     "[MAC]"),
+    (re.compile(r"(?i)\b(name|label)\s*=\s*(?:'[^']*'|\"[^\"]*\"|[^\s,;]+)"),
+     r"\1=[REDACTED]"),
+    (re.compile(r"(?i)\b(db|database)\s*=\s*(\S+)"),
+     r"\1=[PATH]"),
+    (re.compile(r"(?i)(میزبان:\s*)\S+"),
+     r"\1[HOST]"),
+    (re.compile(r"\b((?:\d{1,3}\.){3})\d{1,3}\b"),
+     r"\1x"),
+)
+
+
+def write_esp32_log_capture(gateway_index: int, status: str,
+                            entries) -> str | None:
+    """Persist one bounded, redacted ESP32 log snapshot for the support ZIP."""
+    if type(gateway_index) is not int or gateway_index < 1:
+        raise ValueError("gateway_index must be a positive integer")
+    safe_status = str(status or "unknown")
+    if not re.fullmatch(r"[a-z_]{1,32}", safe_status):
+        safe_status = "unknown"
+    lines = [
+        "ESP32 diagnostic snapshot",
+        "Gateway index: " + str(gateway_index),
+        "Capture status: " + safe_status,
+        "Captured at: " + datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    ]
+    for entry in list(entries or [])[:32]:
+        if not isinstance(entry, dict):
+            continue
+        uptime_ms = entry.get("uptime_ms")
+        message = entry.get("line")
+        if (type(uptime_ms) is not int or not 0 <= uptime_ms <= 0xFFFFFFFF or
+                not isinstance(message, str) or not message):
+            continue
+        message = _support_redact_text(message[:127])
+        lines.append("+" + str(uptime_ms) + " ms " + message)
+    if len(lines) == 4:
+        lines.append("No firmware log entries were returned.")
+    directory = log_dir()
+    os.makedirs(directory, exist_ok=True)
+    filename = "esp32-logs-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    filename += "-" + str(gateway_index).zfill(2) + ".log"
+    path = os.path.join(directory, filename)
+    with open(path, "x", encoding="utf-8", newline="\n") as target:
+        target.write("\n".join(lines) + "\n")
+    old_files = sorted(
+        glob.glob(os.path.join(directory, "esp32-logs-*.log")),
+        key=_mtime, reverse=True)
+    for old_path in old_files[24:]:
+        try:
+            os.remove(old_path)
+        except OSError as exc:
+            warning("Could not remove expired ESP32 log capture — %s",
+                    type(exc).__name__)
+    return filename
+
+
+def _support_redact_text(value) -> str:
+    text = redact_text(value)
+    for pattern, replacement in _SUPPORT_REDACTIONS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _write_support_log(zf, path: str) -> None:
+    """Stream and redact logs so large service files do not fill memory."""
+    with open(path, "r", encoding="utf-8", errors="replace") as source:
+        with zf.open(os.path.basename(path), "w") as target:
+            for line in source:
+                target.write(_support_redact_text(line).encode("utf-8"))
+
+
+def export_zip(directory=None, sessions: int | None = None, dest=None,
                view: str = ""):
-    """zip چند سشن اخیر برای ارسال در پشتیبانی.
+    """zip همهٔ لاگ‌های نگهداری‌شده برای ارسال در پشتیبانی.
 
     برمی‌گرداند (مسیر فایل zip، تعداد فایل‌های لاگ، حجم بایت)؛
     در صورت نبود لاگ یا خطای نوشتن None برمی‌گردد.
     """
     _ensure()
     d = os.path.abspath(directory) if directory else log_dir()
-    chosen = []
-    mains = [p for p in session_files(d) if not _is_backup(p)]
-    for m in mains[:max(1, int(sessions))]:
-        chosen.append(m)
-        for sib in sorted(glob.glob(m + ".*")):
-            if os.path.isfile(sib):
-                chosen.append(sib)
+    chosen = _support_log_files(d)
+    if sessions is not None:
+        mains = [p for p in session_files(d) if not _is_backup(p)]
+        selected = set()
+        for main in mains[:max(1, int(sessions))]:
+            selected.add(os.path.abspath(main))
+            selected.update(os.path.abspath(p) for p in glob.glob(main + ".*")
+                            if os.path.isfile(p))
+        chosen = [p for p in chosen if p in selected or
+                  (os.path.basename(p).startswith("service-") or
+                   os.path.basename(p).startswith("esp32-logs-") or
+                   os.path.basename(p) == "rosetash-tunnel.log")]
     if not chosen:
         return None, 0, 0
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -596,8 +703,7 @@ def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
         with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("session-info.txt", _session_info_text(d, chosen))
             for p in chosen:
-                with open(p, "r", encoding="utf-8", errors="replace") as fh:
-                    zf.writestr(os.path.basename(p), redact_text(fh.read()))
+                _write_support_log(zf, p)
             zf.writestr(
                 "diagnostics.json",
                 json.dumps(diagnostics_snapshot(view=view), ensure_ascii=False, indent=2),

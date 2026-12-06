@@ -33,7 +33,7 @@ class GatewayDiagnosticTests(IsolatedBridge):
         self.assertTrue(ok, error)
         self.assertEqual(doc["status"], "pending")
         self.assertEqual(doc["action"], "scan")
-        self.assertRegex(doc["request_id"], r"\Adiag-[0-9a-f]{32}\z")
+        self.assertRegex(doc["request_id"], r"\Adiag-[0-9a-f]{32}\Z")
         args, kwargs = publish.call_args
         self.assertEqual(args[0], "roztash/gw-a/cmd")
         self.assertIs(kwargs["retained"], False)
@@ -99,6 +99,53 @@ class GatewayDiagnosticTests(IsolatedBridge):
         self.assertEqual(current["status"], "done")
         self.assertIs(current["connected"], True)
         self.assertEqual(current["battery"], 90)
+
+    def test_logs_request_and_result_are_correlated_and_redacted(self):
+        with patch.object(bridge, "get_role", return_value="viewer"), \
+                patch.object(bridge, "publish") as publish:
+            ok, error, _ = bridge.gateway_diagnostic(
+                {"actor": ACTOR, "action": "logs", "gw": "gw-a"}, now=NOW)
+        self.assertEqual((ok, error), (False, "forbidden"))
+        publish.assert_not_called()
+
+        (ok, error, started), publish = self.start("logs")
+        self.assertTrue(ok, error)
+        self.assertEqual(started["action"], "logs")
+        request_id = started["request_id"]
+        command = json.loads(publish.call_args.args[1])
+        self.assertEqual(command["action"], "diagnostic_logs")
+        self.assertNotIn("mac", command)
+
+        bridge.ingest("roztash/gw-a/diagnostic", json.dumps({
+            "request_id": request_id, "type": "logs_done", "entries": [
+                {"uptime_ms": 1234, "line":
+                 "presence mac=aa:bb:cc:dd:ee:01 ip=192.168.10.24 "
+                 "email=person@example.com token=private"},
+                {"uptime_ms": True, "line": "invalid uptime"},
+                {"uptime_ms": 1235, "line": "measurement_ack stage=2 accepted=1"},
+                *[{"uptime_ms": 2000 + index, "line": f"entry={index}"}
+                  for index in range(32)],
+            ],
+        }), NOW + 2)
+        with self.owner():
+            ok, error, current = bridge.gateway_diagnostic(
+                {"actor": ACTOR, "action": "status", "request_id": request_id},
+                now=NOW + 3)
+        self.assertTrue(ok, error)
+        self.assertEqual(current["status"], "done")
+        self.assertEqual(len(current["logs"]), 31)
+        serialized = json.dumps(current["logs"])
+        for secret in ("aa:bb:cc:dd:ee:01", "192.168.10.24",
+                       "person@example.com", "private"):
+            self.assertNotIn(secret, serialized)
+        self.assertIn("[MAC]", serialized)
+        self.assertIn("192.168.10.x", serialized)
+        self.assertIn("measurement_ack", serialized)
+        self.assertEqual(bridge.db().execute(
+            "SELECT count(*) FROM health").fetchone()[0], 0)
+        self.assertEqual(len(bridge.diagnostic_policy._firmware_entries([
+            {"uptime_ms": index, "line": "entry"} for index in range(40)
+        ])), 32)
 
     def test_one_active_request_per_gateway_and_expiry(self):
         (ok, _, first), _ = self.start()

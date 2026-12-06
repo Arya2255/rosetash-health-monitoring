@@ -11,11 +11,12 @@ struct BrokerDiscoveryRetry {
   static constexpr uint32_t kRevalidateMs = 60000;
   bool due(uint32_t now) const {
     if (force_due_) return true;
-    return !resolved_ ? uint32_t(now - last_attempt_ms_) >= next_delay_ms_
-                      : uint32_t(now - last_success_ms_) >= kRevalidateMs;
+    return (retry_pending_ || !resolved_)
+        ? uint32_t(now - last_attempt_ms_) >= next_delay_ms_
+        : uint32_t(now - last_success_ms_) >= kRevalidateMs;
   }
   void recordFailure(uint32_t now) {
-    resolved_ = false;
+    retry_pending_ = true;
     force_due_ = false;
     last_attempt_ms_ = now;
     next_delay_ms_ = kRetryMs;
@@ -28,6 +29,7 @@ struct BrokerDiscoveryRetry {
     host_[copy] = '\0';
     port_ = port;
     resolved_ = true;
+    retry_pending_ = false;
     force_due_ = false;
     last_success_ms_ = now;
     last_attempt_ms_ = now;
@@ -54,6 +56,7 @@ struct BrokerDiscoveryRetry {
   uint32_t last_success_ms_ = 0;
   uint32_t next_delay_ms_ = 0;
   bool resolved_ = false;
+  bool retry_pending_ = false;
   bool network_ready_ = false;
   bool force_due_ = true;
 };

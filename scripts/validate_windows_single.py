@@ -31,7 +31,7 @@ def payload_files(root=ROOT):
     """Return the allowlisted project payload and check every manifest digest."""
     bundle = root / BUNDLE_PREFIX
     manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
-    require(manifest["fw_version"] == "0.5.5-switch-dhcp", "Wrong firmware version")
+    require(manifest["fw_version"] == "0.5.6-esp32-diagnostics", "Wrong firmware version")
     require(manifest["flash"]["chip"] == "esp32s3", "Wrong gateway chip")
     require(manifest["flash"]["size"] == "16MB", "Wrong flash size")
     require(WINDOWS_TOOLS <= manifest["tools"]["windows-amd64"].keys(),
@@ -126,6 +126,7 @@ def validate_exe(executable, root=ROOT):
     for module in ("flet", "flet_desktop", "flet_web.fastapi.serve_fastapi_web_app",
                    "uvicorn", "uvicorn.protocols.websockets.websockets_impl",
                    "provisioner", "views.login", "remote", "portable_runtime",
+                   "views.diagnostics",
                    "private_profile", "state_paths", "backend.bridge", "backend.battery_alerts",
                    "backend.staff_alerts", "backend.operational_alerts", "backend.manual_measurements",
                    "backend.gateway_diagnostics",

@@ -6,7 +6,7 @@
 """
 
 import flet as ft
-from data import can_view_settings
+from data import can_view_logs, can_view_settings
 
 from theme import (
     BRAND_RED, FONT, FONT_B, FONT_MED, SIDE_ACTIVE, SIDE_BG, SIDE_MUTED,
@@ -24,6 +24,7 @@ NAV_ITEMS = [
 
     ("definitions", "تعاریف پایه", ft.Icons.CATEGORY),
     ("alerts", "هشدارها", ft.Icons.NOTIFICATIONS_ACTIVE),
+    ("diagnostics", "ثبت و عیب‌یابی", ft.Icons.BUG_REPORT_OUTLINED),
     ("settings", "تنظیمات", ft.Icons.SETTINGS),
 ]
 
@@ -49,6 +50,8 @@ def _nav_column(active, on_nav, alert_count=0, *, role=""):
     items = []
     for key, label, icon in NAV_ITEMS:
         if key == "settings" and not can_view_settings(role):
+            continue
+        if key == "diagnostics" and not can_view_logs(role):
             continue
         is_active = key == active
         kids = [

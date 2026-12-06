@@ -17,6 +17,10 @@ _LAST_DISCOVERY = {
     "gateway_responses": None,
     "online_gateways": None,
     "mqtt_gateway_sessions": "not_directly_verified",
+    "firmware_log_capture": {
+        "requested_gateways": 0, "captured_gateways": 0,
+        "failed_gateways": 0, "results": [],
+    },
 }
 
 
@@ -161,14 +165,80 @@ def collect_diagnostics(view: str = "") -> dict:
         "privacy": {
             "form_values_collected": False,
             "health_measurements_collected": False,
+            "firmware_health_measurements_collected": False,
+            "firmware_battery_percent_collected": True,
             "credentials_collected": False,
             "addresses": "private IPv4 prefixes are masked; no MAC addresses included",
         },
     }
 
 
+def _capture_firmware_logs(actor: str, gateway_id: str) -> tuple[str, list]:
+    """Request and poll one owner-authorized firmware log snapshot."""
+    from live import gateway_diagnostic
+
+    ok, response = gateway_diagnostic(
+        actor=actor, action="logs", gw=gateway_id)
+    if not ok or not isinstance(response, dict):
+        return "request_failed", []
+    request_id = response.get("request_id")
+    if not isinstance(request_id, str) or not request_id:
+        return "invalid_response", []
+
+    deadline = time.monotonic() + 21
+    while True:
+        ok, response = gateway_diagnostic(
+            actor=actor, action="status", request_id=request_id)
+        if not ok or not isinstance(response, dict):
+            return "request_failed", []
+        status = response.get("status")
+        if status == "done":
+            entries = response.get("logs")
+            return ("done", entries) if isinstance(entries, list) else (
+                "invalid_response", [])
+        if status in ("failed", "rejected", "timeout"):
+            return status, []
+        if time.monotonic() >= deadline:
+            return "timeout", []
+        time.sleep(0.5)
+
+
+def _capture_online_firmware_logs(actor: str, gateways: list) -> dict:
+    import applog
+
+    online = sorted(
+        (gateway for gateway in gateways
+         if isinstance(gateway, dict) and gateway.get("online") is True
+         and isinstance(gateway.get("gw"), str) and gateway["gw"]),
+        key=lambda gateway: gateway["gw"])
+    results = []
+    captured = 0
+    for index, gateway in enumerate(online, 1):
+        try:
+            status, entries = _capture_firmware_logs(actor, gateway["gw"])
+        except (OSError, TypeError, ValueError) as exc:
+            applog.warning("ESP32 log capture request failed — %s",
+                           type(exc).__name__)
+            status, entries = "request_failed", []
+        try:
+            applog.write_esp32_log_capture(index, status, entries)
+        except OSError as exc:
+            applog.error("Could not save ESP32 log capture — %s",
+                         type(exc).__name__)
+            status = "file_write_failed"
+        if status == "done":
+            captured += 1
+        results.append({"gateway_index": index, "status": status})
+    return {
+        "requested_gateways": len(online),
+        "captured_gateways": captured,
+        "failed_gateways": len(online) - captured,
+        "results": results,
+    }
+
+
 def run_network_check(actor: str) -> dict:
-    """Run one read-only gateway discovery request via the local bridge."""
+    """Discover gateways and collect bounded logs from online ESP32 gateways."""
     import applog
 
     try:
@@ -177,15 +247,22 @@ def run_network_check(actor: str) -> dict:
         ok, response = discover_gateways(actor=actor)
         gateway_responses = len(response) if ok and isinstance(response, list) else None
         online_gateways = None
+        firmware_log_capture = {
+            "requested_gateways": 0, "captured_gateways": 0,
+            "failed_gateways": 0, "results": [],
+        }
         snapshot = live_status(force=True)
         if snapshot and snapshot.get("ok"):
             gateways = snapshot.get("gateways") or []
             online_gateways = sum(1 for gateway in gateways if gateway.get("online"))
+            if ok:
+                firmware_log_capture = _capture_online_firmware_logs(actor, gateways)
         result = {
             "status": "pass" if ok else "fail",
             "gateway_responses": gateway_responses,
             "online_gateways": online_gateways,
             "mqtt_gateway_sessions": "not_directly_verified",
+            "firmware_log_capture": firmware_log_capture,
             "checked_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
     except Exception as exc:
@@ -196,14 +273,20 @@ def run_network_check(actor: str) -> dict:
             "gateway_responses": None,
             "online_gateways": None,
             "mqtt_gateway_sessions": "not_directly_verified",
+            "firmware_log_capture": {
+                "requested_gateways": 0, "captured_gateways": 0,
+                "failed_gateways": 0, "results": [],
+            },
             "error_type": type(exc).__name__,
             "checked_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
     _LAST_DISCOVERY.clear()
     _LAST_DISCOVERY.update(result)
     applog.info(
-        "بررسی تشخیصی شبکه پایان یافت — discovery=%s پاسخ=%s گیت‌وی آنلاین=%s",
+        "بررسی تشخیصی شبکه پایان یافت — discovery=%s پاسخ=%s گیت‌وی آنلاین=%s لاگ ESP32=%s/%s",
         result["status"], result["gateway_responses"],
         result["online_gateways"],
+        result["firmware_log_capture"]["captured_gateways"],
+        result["firmware_log_capture"]["requested_gateways"],
     )
     return dict(result)

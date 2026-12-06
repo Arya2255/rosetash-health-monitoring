@@ -1,5 +1,6 @@
 #include "ble_central.h"
 #include "hr_sample.h"
+#include "gateway_log.h"
 
 // Verified GATT UUIDs. Scan identity comes ONLY from the software policy MAC,
 // since passive advertisements need not contain a name or service UUID.
@@ -82,6 +83,8 @@ void BleCentral::setScanPolicy(const roztash::ScanPolicy& policy, uint32_t recei
                             : policy_.allows(job_mac_, millis()))
       : policy_.allowsHealth(job_mac_, millis()))) cancelled_ = true;
   portEXIT_CRITICAL(&mux_);
+  roztash::GatewayLog::record("INFO", "scan_policy_applied active=%u health=%u",
+      (unsigned)policy.active_count, (unsigned)policy.health_count);
 }
 
 void BleCentral::stopScanPolicy() {
@@ -90,6 +93,7 @@ void BleCentral::stopScanPolicy() {
   for (auto& s : sightings_) s = Sighting{};
   if (job_mac_[0] && !diagnostic_probe_mode_) cancelled_ = true;
   portEXIT_CRITICAL(&mux_);
+  roztash::GatewayLog::record("WARN", "scan_policy_revoked");
 }
 
 bool BleCentral::scanPolicyAllows(const char* mac) const {
@@ -188,8 +192,9 @@ void BleCentral::poll() {
   }
 }
 
-bool BleCentral::startHealth(const char* mac, bool vitals, const char* manual_request_id) {
-  return launchJob(mac, vitals, false, false, manual_request_id);
+bool BleCentral::startHealth(const char* mac, bool spo2, const char* manual_request_id,
+                             bool hrv) {
+  return launchJob(mac, spo2, hrv, false, false, manual_request_id);
 }
 bool BleCentral::startVibrate(const char* mac, bool emergency, uint8_t repeats,
                               uint8_t completed_pulses) {
@@ -197,7 +202,7 @@ bool BleCentral::startVibrate(const char* mac, bool emergency, uint8_t repeats,
   vibrate_repeats_ = repeats;
   vibrate_acks_ = completed_pulses;
   vibrate_write_pending_ = false;
-  const bool started = launchJob(mac, false, true, emergency);
+  const bool started = launchJob(mac, false, false, true, emergency);
   if (!started) {
     vibrate_repeats_ = 1;
     vibrate_acks_ = 0;
@@ -229,7 +234,8 @@ bool BleCentral::startDiagnosticProbe(const char* mac) {
   vibrate_acks_ = 0;
   vibrate_repeats_ = 1;
   vibrate_write_pending_ = false;
-  vitals_enabled_ = false;
+  spo2_enabled_ = false;
+  hrv_enabled_ = false;
   cancelled_ = false;
   ++job_generation_;
   state_ = JobState::Connecting;
@@ -239,8 +245,8 @@ bool BleCentral::startDiagnosticProbe(const char* mac) {
   return true;
 }
 
-bool BleCentral::launchJob(const char* mac, bool vitals, bool vibrate, bool emergency,
-                          const char* manual_request_id) {
+bool BleCentral::launchJob(const char* mac, bool spo2, bool hrv, bool vibrate,
+                          bool emergency, const char* manual_request_id) {
   if (!worker_ || worker_active_.load() || state_ != JobState::Idle ||
       !hasFreshSighting(mac, millis(), emergency)) return false;
   portENTER_CRITICAL(&mux_);
@@ -258,7 +264,8 @@ bool BleCentral::launchJob(const char* mac, bool vitals, bool vibrate, bool emer
   diagnostic_probe_mode_ = false;
   vibrate_mode_ = vibrate;
   vibrate_emergency_ = emergency;
-  vitals_enabled_ = vitals;
+  spo2_enabled_ = spo2;
+  hrv_enabled_ = hrv;
   cancelled_ = false;
   ++job_generation_;
   state_ = JobState::Connecting;
@@ -275,7 +282,7 @@ void BleCentral::workerLoop() {
     if (!jobAllowed()) finishJob(JobState::Failed, Fail::Policy);
     else if (diagnostic_probe_mode_) runDiagnosticProbe(job_mac_);
     else if (vibrate_mode_) runVibrate(job_mac_);
-    else runHealth(job_mac_, vitals_enabled_);
+    else runHealth(job_mac_);
     while (state_ == JobState::Measuring) {
       drainNotifications();
       pollMeasurement();
@@ -301,6 +308,7 @@ void BleCentral::workerLoop() {
     xSemaphoreTake(lifecycle_, portMAX_DELAY);
     portENTER_CRITICAL(&mux_);
     job_client_ = nullptr;
+    connected_mac_[0] = 0;
     worker_active_ = false;  // release/acquire handoff for result fields
     portEXIT_CRITICAL(&mux_);
     xSemaphoreGive(lifecycle_);
@@ -364,6 +372,7 @@ void BleCentral::onResult(const NimBLEAdvertisedDevice* dev) {
   }
   adv_count_++;
   const int rssi = dev->getRSSI();
+  bool new_sighting = false;
   int slot = -1, free_slot = -1;
   for (int i = 0; i < kMaxBands; ++i) {
     if (sightings_[i].used && sightings_[i].addr.equals(addr)) { slot = i; break; }
@@ -372,6 +381,7 @@ void BleCentral::onResult(const NimBLEAdvertisedDevice* dev) {
   if (slot < 0) slot = free_slot;
   if (slot >= 0) {
     Sighting& s = sightings_[slot];
+    new_sighting = !s.used;
     s.used = true;
     s.addr = addr;
     strlcpy(s.mac, mac.c_str(), sizeof s.mac);
@@ -379,6 +389,9 @@ void BleCentral::onResult(const NimBLEAdvertisedDevice* dev) {
     s.seen_ms = now;
   }
   portEXIT_CRITICAL(&mux_);
+  if (new_sighting)
+    roztash::GatewayLog::record("INFO", "presence_sighting mac=%s rssi=%d",
+                                mac.c_str(), rssi);
 }
 
 int BleCentral::sightingCount() {
@@ -414,14 +427,34 @@ int BleCentral::findSighting(const char* mac) {
 }
 
 void BleCentral::pruneStale(uint32_t now, uint32_t ttl_ms) {
+  char first_expired_mac[18] = {};
+  uint16_t expired_count = 0;
+  uint32_t oldest_age_ms = 0;
   portENTER_CRITICAL(&mux_);
   for (int i = 0; i < kMaxBands; ++i) {
     Sighting& s = sightings_[i];
+    if (s.used && connected_mac_[0] && strcmp(s.mac, connected_mac_) == 0) {
+      s.seen_ms = now;
+      continue;
+    }
     // A BLE callback can update the slot after the caller sampled `now`.
     const int32_t age = static_cast<int32_t>(now - s.seen_ms);
-    if (s.used && age >= 0 && static_cast<uint32_t>(age) > ttl_ms) s = Sighting{};
+    if (s.used && age >= 0 && static_cast<uint32_t>(age) > ttl_ms) {
+      if (!expired_count) {
+        strlcpy(first_expired_mac, s.mac, sizeof first_expired_mac);
+        oldest_age_ms = static_cast<uint32_t>(age);
+      } else if (static_cast<uint32_t>(age) > oldest_age_ms) {
+        oldest_age_ms = static_cast<uint32_t>(age);
+      }
+      if (expired_count < UINT16_MAX) ++expired_count;
+      s = Sighting{};
+    }
   }
   portEXIT_CRITICAL(&mux_);
+  if (expired_count)
+    roztash::GatewayLog::record("WARN",
+        "presence_expired count=%u oldest_ms=%lu mac=%s",
+        (unsigned)expired_count, (unsigned long)oldest_age_ms, first_expired_mac);
 }
 
 // --- owner diagnostics -------------------------------------------------------
@@ -444,6 +477,8 @@ bool BleCentral::startDiagnosticScan() {
     portEXIT_CRITICAL(&mux_);
     return false;
   }
+  roztash::GatewayLog::record("INFO", "diagnostic_scan_started duration_ms=%lu",
+                              (unsigned long)kDiagnosticScanMs);
   return true;
 }
 
@@ -542,6 +577,7 @@ NimBLEClient* BleCentral::clientFor(const NimBLEAddress& addr) {
 // subscribe to the notify characteristic. On any failure the job is finished
 // as Failed (so the caller only returns false).
 bool BleCentral::beginJob(const char* mac) {
+  roztash::GatewayLog::record("INFO", "ble_connect_started mac=%s", mac);
   if (!jobAllowed()) { finishJob(JobState::Failed, Fail::Policy); return false; }
   const int slot = findSighting(mac);
   if (slot < 0) { finishJob(JobState::Failed, Fail::Connect); return false; }
@@ -572,9 +608,13 @@ bool BleCentral::beginJob(const char* mac) {
   if (!jobAllowed()) { finishJob(JobState::Failed, Fail::Policy); return false; }
   if (!connected) {
     Serial.printf("[ble] connect failed: %s\n", mac);
+    roztash::GatewayLog::record("WARN", "ble_connect_failed mac=%s", mac);
     finishJob(JobState::Failed, Fail::Connect);
     return false;
   }
+  portENTER_CRITICAL(&mux_);
+  strlcpy(connected_mac_, mac, sizeof connected_mac_);
+  portEXIT_CRITICAL(&mux_);
   clients_[warm_idx_].discovered = true;
 
   NimBLERemoteService* svc = c->getService(kSvcUuid);
@@ -593,15 +633,16 @@ bool BleCentral::beginJob(const char* mac) {
           },
           true)) {  // CCCD write WITH response — the band ignores no-response CCCD writes
     finishJob(JobState::Failed, Fail::Subscribe);
+    roztash::GatewayLog::record("WARN", "ble_subscribe_failed mac=%s", mac);
     return false;
   }
   if (!jobAllowed()) { finishJob(JobState::Failed, Fail::Policy); return false; }
   Serial.printf("[ble] subscribed; writing to %s\n", mac);
+  roztash::GatewayLog::record("INFO", "ble_subscribed mac=%s", mac);
   return true;
 }
 
-bool BleCentral::runHealth(const char* mac, bool vitals) {
-  (void)vitals;  // captured by launchJob before the worker is woken
+bool BleCentral::runHealth(const char* mac) {
   vitals_ = Vitals{};
   stage_ = Stage::Hr;
   stage_end_type_ = 0;
@@ -610,6 +651,9 @@ bool BleCentral::runHealth(const char* mac, bool vitals) {
   if (!beginJob(mac)) return false;
 
   readDeviceInfo();  // battery + device information — cheap, right after connect
+  roztash::GatewayLog::record("INFO", "health_started spo2=%u hrv=%u battery=%d",
+      (unsigned)spo2_enabled_, (unsigned)hrv_enabled_,
+      vitals_.battery_ok ? (int)vitals_.battery : -1);
 
   if (!sendMeasureStart(fundo::MEASURE_TYPE_HR)) {
     finishJob(JobState::Failed, Fail::Write);
@@ -617,7 +661,7 @@ bool BleCentral::runHealth(const char* mac, bool vitals) {
   }
 
   Serial.printf("[ble] health job started: %s (vitals=%d battery=%d)\n", mac,
-                (int)vitals_enabled_,
+                (int)spo2_enabled_,
                 vitals_.battery_ok ? (int)vitals_.battery : -1);
   job_started_ms_ = millis();
   stage_started_ms_ = job_started_ms_;
@@ -682,14 +726,24 @@ bool BleCentral::runDiagnosticProbe(const char* mac) {
   }
   clients_[warm_idx_].discovered = true;
 
-  if (NimBLERemoteService* svc = c->getService(kBatterySvc))
+  if (NimBLERemoteService* svc = c->getService(kBatterySvc)) {
     if (NimBLERemoteCharacteristic* ch = svc->getCharacteristic(kBatteryChr)) {
       const std::string value = ch->readValue();
       if (value.size() == 1 && static_cast<uint8_t>(value[0]) <= 100) {
         vitals_.battery = static_cast<uint8_t>(value[0]);
         vitals_.battery_ok = true;
+        roztash::GatewayLog::record("INFO", "battery_probe_read value=%u",
+                                    (unsigned)vitals_.battery);
+      } else {
+        roztash::GatewayLog::record("WARN", "battery_probe_read_invalid bytes=%u",
+                                    (unsigned)value.size());
       }
+    } else {
+      roztash::GatewayLog::record("WARN", "battery_probe_characteristic_missing");
     }
+  } else {
+    roztash::GatewayLog::record("WARN", "battery_probe_service_missing");
+  }
   finishJob(JobState::Done, Fail::None);
   Serial.printf("[ble] diagnostic probe done: %s battery=%d\n", mac,
                 vitals_.battery_ok ? static_cast<int>(vitals_.battery) : -1);
@@ -705,6 +759,8 @@ bool BleCentral::sendMeasureStart(uint8_t type) {
                                      fundo::SUB_MEASURE_START, payload, 2, frame);
   if (!n || !write_char_ || !write_char_->writeValue(frame, n, false)) return false;
   Serial.printf("[ble] measure start type=%u\n", (unsigned)type);
+  roztash::GatewayLog::record("INFO", "measurement_start type=%u",
+                              (unsigned)type);
   return true;
 }
 
@@ -719,11 +775,20 @@ void BleCentral::readDeviceInfo() {
       if (!jobAllowed()) return;
       const std::string v = ch->readValue();
       if (!jobAllowed()) return;
-      if (!v.empty()) {
-        vitals_.battery = (uint8_t)v[0];
+      if (v.size() == 1 && static_cast<uint8_t>(v[0]) <= 100) {
+        vitals_.battery = static_cast<uint8_t>(v[0]);
         vitals_.battery_ok = true;
+        roztash::GatewayLog::record("INFO", "battery_read value=%u",
+                                    (unsigned)vitals_.battery);
+      } else {
+        roztash::GatewayLog::record("WARN", "battery_read_invalid bytes=%u",
+                                    (unsigned)v.size());
       }
+    } else {
+      roztash::GatewayLog::record("WARN", "battery_characteristic_missing");
     }
+  } else {
+    roztash::GatewayLog::record("WARN", "battery_service_missing");
   }
 
   if (!jobAllowed()) return;
@@ -762,7 +827,7 @@ void BleCentral::addRaw(RawFrame* arr, uint8_t& count, const fundo::Parsed& p) {
   memcpy(f.data, p.data, f.len);
 }
 
-// HR finished → optionally SpO2 → HRV, all on the same connection. The band
+// HR finished → optionally SpO2 → optionally HRV, all on the same connection. The band
 // answers each start with (02,71) ack and closes the window with (02,72) whose
 // data[0] is the finished measure type (1=HR, 2=SpO2, 6=HRV — live-verified).
 void BleCentral::advanceStage() {
@@ -770,19 +835,25 @@ void BleCentral::advanceStage() {
   stage_settle_ms_ = 0;
   stage_started_ms_ = millis();
   wearing_ok_ = true;
-  const uint8_t next = (uint8_t)stage_ + 1;
-  if (!vitals_enabled_ || next > (uint8_t)Stage::Hrv) {
+  if ((stage_ == Stage::Hr && !spo2_enabled_) ||
+      (stage_ == Stage::Spo2 && !hrv_enabled_) ||
+      stage_ == Stage::Hrv) {
     stage_ = Stage::Done;
+    roztash::GatewayLog::record("INFO", "measurement_stages_complete");
     return;
   }
-  stage_ = (Stage)next;
+  stage_ = stage_ == Stage::Hr ? Stage::Spo2 : Stage::Hrv;
   const uint8_t type =
       (stage_ == Stage::Spo2) ? fundo::MEASURE_TYPE_SPO2 : fundo::MEASURE_TYPE_HRV;
   if (!sendMeasureStart(type)) {
     stage_ = Stage::Done;
+    roztash::GatewayLog::record("WARN", "measurement_stage_start_failed type=%u",
+                                (unsigned)type);
     return;
   }
   Serial.printf("[ble] stage -> %s\n", stage_ == Stage::Spo2 ? "spo2" : "hrv");
+  roztash::GatewayLog::record("INFO", "measurement_stage type=%u",
+                              (unsigned)type);
 }
 
 void BleCentral::pollMeasurement() {
@@ -827,6 +898,11 @@ void BleCentral::pollMeasurement() {
                          vitals_.battery_ok;
     finishJob(got_any ? JobState::Done : JobState::Failed,
               got_any ? Fail::None : Fail::Timeout);
+    roztash::GatewayLog::record("INFO",
+        "health_finished state=%u fail=%u hr_samples=%u spo2_frames=%u hrv_frames=%u battery=%d",
+        (unsigned)state(), (unsigned)fail_, (unsigned)sample_count_,
+        (unsigned)vitals_.spo2_frames, (unsigned)vitals_.hrv_frames,
+        vitals_.battery_ok ? (int)vitals_.battery : -1);
     Serial.printf(
         "[ble] job done: %s samples=%u spo2_frames=%u hrv_frames=%u battery=%d\n",
         job_mac_, (unsigned)sample_count_, (unsigned)vitals_.spo2_frames,
@@ -863,7 +939,8 @@ void BleCentral::clearJob() {
   manual_request_id_[0] = 0;
   stage_ = Stage::Hr;
   stage_settle_ms_ = 0;
-  vitals_enabled_ = false;
+  spo2_enabled_ = false;
+  hrv_enabled_ = false;
   diagnostic_probe_mode_ = false;
   vibrate_mode_ = false;
   vibrate_emergency_ = false;
@@ -882,10 +959,14 @@ void BleCentral::onNotifyData(const uint8_t* data, size_t len) {
   fundo::Parsed p;
   if (!fundo::parseFrame(data, len, p) || !p.valid || !p.crc_ok) {
     Serial.printf("[ble] notify unparsed (len=%u)\n", (unsigned)len);
+    roztash::GatewayLog::record("WARN", "notify_frame_invalid bytes=%u",
+                                (unsigned)len);
     return;
   }
   Serial.printf("[ble] notify (%02X,%02X) dlen=%u stage=%u\n", p.cmd1, p.cmd2,
                 (unsigned)p.data_len, (unsigned)stage_);
+  roztash::GatewayLog::record("INFO", "notify_frame cmd=%02X%02X bytes=%u stage=%u",
+      p.cmd1, p.cmd2, (unsigned)p.data_len, (unsigned)stage_);
 
   if (vibrate_mode_) {
     // The verified find-device ACK is (05,50,[00]); one ACK per outstanding write.
@@ -905,6 +986,9 @@ void BleCentral::onNotifyData(const uint8_t* data, size_t len) {
     wearing_ok_ = (p.data[0] == 1);  // 0 = wearing error
     if (stage_ == Stage::Spo2) vitals_.spo2_ack = wearing_ok_;
     if (stage_ == Stage::Hrv) vitals_.hrv_ack = wearing_ok_;
+    roztash::GatewayLog::record(wearing_ok_ ? "INFO" : "WARN",
+        "measurement_ack stage=%u accepted=%u",
+        (unsigned)stage_, (unsigned)wearing_ok_);
     if (!wearing_ok_) Serial.printf("[ble] wearing error: %s\n", job_mac_);
     return;
   }
@@ -912,14 +996,22 @@ void BleCentral::onNotifyData(const uint8_t* data, size_t len) {
     if (p.data_len >= 1) stage_end_type_ = p.data[0];
     ended_ = true;
     Serial.printf("[ble] measure end type=%u\n", (unsigned)stage_end_type_);
+    roztash::GatewayLog::record("INFO", "measurement_end type=%u",
+                                (unsigned)stage_end_type_);
     return;
   }
 
   // --- battery pushed by the band (04,41) ------------------------------------
-  if (p.cmd1 == fundo::CMD_BATTERY && p.cmd2 == fundo::SUB_BATTERY &&
-      p.data_len >= 1) {
-    vitals_.battery = p.data[0];
-    vitals_.battery_ok = true;
+  if (p.cmd1 == fundo::CMD_BATTERY && p.cmd2 == fundo::SUB_BATTERY) {
+    if (p.data_len >= 1 && p.data[0] <= 100) {
+      vitals_.battery = p.data[0];
+      vitals_.battery_ok = true;
+      roztash::GatewayLog::record("INFO", "battery_notify value=%u",
+                                  (unsigned)vitals_.battery);
+    } else {
+      roztash::GatewayLog::record("WARN",
+          "battery_notify_invalid bytes=%u", (unsigned)p.data_len);
+    }
     return;
   }
 
@@ -943,7 +1035,9 @@ void BleCentral::onNotifyData(const uint8_t* data, size_t len) {
       }
       break;
     case Stage::Spo2:
-      addRaw(vitals_.spo2, vitals_.spo2_frames, p);
+      if (p.cmd1 == fundo::CMD_REALTIME &&
+          p.cmd2 == fundo::SUB_REALTIME_SPO2 && p.data_len == 7)
+        addRaw(vitals_.spo2, vitals_.spo2_frames, p);
       break;
     case Stage::Hrv:
       addRaw(vitals_.hrv, vitals_.hrv_frames, p);

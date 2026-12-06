@@ -19,6 +19,7 @@
 #include <ETH.h>
 #include <SPI.h>
 #include <esp_task_wdt.h>
+#include <esp_system.h>
 #include <time.h>
 
 #include "ble_central.h"
@@ -26,13 +27,13 @@
 #include "mqtt_link.h"
 #include "discovery.h"
 #include "broker_discovery_retry.h"
+#include "gateway_log.h"
 
-const char* kFwVersion = "0.5.5-switch-dhcp";
+const char* kFwVersion = "0.5.6-esp32-diagnostics";
 
-// SpO2 + HRV stages run only every Nth health window: three PPG measurements
-// back to back on every window would drain the band's battery. Battery and
-// device information are read on every connect (cheap GATT reads).
-static const uint16_t kVitalsEveryN = 5;
+// SpO2 runs alongside every scheduled heart-rate window; HRV remains lower
+// frequency to limit back-to-back PPG measurements and battery use.
+static const uint16_t kHrvEveryN = 5;
 
 static GatewayConfig cfg;
 static BleCentral ble;
@@ -50,7 +51,7 @@ static uint32_t last_gateway_discovery_attempt_ms = 0;
 static char resolved_mqtt_host[48] = {0};
 static uint16_t resolved_mqtt_port = 1884;
 
-// Resolve MQTT host via discovery after DHCP is ready; keep config as fallback.
+// Refresh the MQTT host after DHCP; keep the last discovered host during outages.
 static void resolveMqttHost() {
   if (!discovery.active()) {
     if (!discovery.start()) {
@@ -75,12 +76,16 @@ static void resolveMqttHost() {
                   resolved_mqtt_port);
   } else if (result == DiscoveryClient::PollResult::Failure) {
     broker_retry.recordFailure(millis());
-    strncpy(resolved_mqtt_host, cfg.mqtt_host, sizeof(resolved_mqtt_host) - 1);
-    resolved_mqtt_host[sizeof(resolved_mqtt_host) - 1] = '\0';
-    resolved_mqtt_port = cfg.mqtt_port;
-    mqtt.setBroker(resolved_mqtt_host, resolved_mqtt_port);
-    Serial.printf("[gw] broker: %s:%u (config fallback; discovery retrying)\n",
-                  resolved_mqtt_host, resolved_mqtt_port);
+    if (!broker_retry.brokerResolved()) {
+      strncpy(resolved_mqtt_host, cfg.mqtt_host, sizeof(resolved_mqtt_host) - 1);
+      resolved_mqtt_host[sizeof(resolved_mqtt_host) - 1] = '\0';
+      resolved_mqtt_port = cfg.mqtt_port;
+      mqtt.setBroker(resolved_mqtt_host, resolved_mqtt_port);
+      Serial.printf("[gw] broker: %s:%u (config fallback; discovery retrying)\n",
+                    resolved_mqtt_host, resolved_mqtt_port);
+    } else {
+      Serial.println("[gw] broker discovery failed; keeping last discovered address");
+    }
   }
 }
 
@@ -91,11 +96,14 @@ static void pickNextBand() {
   const uint32_t now = millis();
   if (!health_schedule.next(mqtt.policy(), now, mac)) return;
   if (!ble.hasFreshSighting(mac.data(), now)) {
+    roztash::GatewayLog::record("WARN",
+        "health_unavailable reason=no_fresh_advertisement mac=%s",
+        mac.data());
     mqtt.publishEvent("measure_unavailable", mac.data(), "no fresh advertisement within 60s");
     return;
   }
-  const bool vitals = (health_schedule.generation() % kVitalsEveryN) == 0;
-  if (!ble.startHealth(mac.data(), vitals))
+  const bool hrv = (health_schedule.generation() % kHrvEveryN) == 0;
+  if (!ble.startHealth(mac.data(), true, nullptr, hrv))
     mqtt.publishEvent("measure_fail", mac.data(), "job could not start");
 }
 
@@ -124,6 +132,9 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.printf("\n[gw] boot — fw %s\n", kFwVersion);
+  roztash::GatewayLog::record("INFO", "boot fw=%s reset_reason=%u heap=%u",
+                              kFwVersion, (unsigned)esp_reset_reason(),
+                              (unsigned)ESP.getFreeHeap());
 
   if (!configLoad(cfg)) {
     Serial.println("[gw] valid configuration required; use the app to provision this gateway");
@@ -138,6 +149,11 @@ void setup() {
 
 void loop() {
   mqtt.poll();
+  if (mqtt.takeConnectFailure()) {
+    broker_retry.recordFailure(millis());
+    discovery.cancel();
+    Serial.println("[gw] MQTT connect failed; refreshing broker discovery");
+  }
   const uint32_t now = millis();
   const auto* active_diagnostic = mqtt.activeDiagnostic();
   if (active_diagnostic &&
@@ -146,6 +162,9 @@ void loop() {
     mqtt.finishDiagnosticScan(ble);
     ble.clearDiagnosticScanFinished();
   }
+  if (active_diagnostic &&
+      active_diagnostic->action == roztash::DiagnosticAction::Logs)
+    mqtt.finishDiagnosticLogs();
   const bool network_ready = mqtt.networkReady();
   if (network_ready) {
     const String ip = ETH.localIP().toString();
@@ -153,6 +172,7 @@ void loop() {
       broker_retry.networkReady();
       discovery.cancel();
       Serial.printf("[gw] DHCP address changed: %s; refreshing broker discovery\n", ip.c_str());
+      roztash::GatewayLog::record("WARN", "dhcp_address_changed");
     }
     strncpy(last_network_ip, ip.c_str(), sizeof(last_network_ip) - 1);
     last_network_ip[sizeof(last_network_ip) - 1] = '\0';
@@ -191,7 +211,13 @@ void loop() {
   // B) sequential health windows. No catch-up overlap when a cycle overruns.
   if (!ble.healthBusy() && !ble.jobFinished() && !mqtt.diagnosticActive() &&
       health_schedule.openIfDue(mqtt.policy(), millis()))
+  {
     Serial.printf("[gw] health window %lu open\n", (unsigned long)health_schedule.generation());
+    roztash::GatewayLog::record("INFO",
+        "health_window_open generation=%lu health_macs=%u",
+        (unsigned long)health_schedule.generation(),
+        (unsigned)mqtt.policy().policy().health_count);
+  }
   if (!ble.healthBusy()) {
     if (ble.jobFinished()) {
       if (ble.wasVibrate()) {
@@ -242,13 +268,15 @@ void loop() {
         // A diagnostic scan holds the next idle slot; no new GATT job may start.
       } else if (mqtt.takeDiagnostic(diagnostic)) {
         const bool started = diagnostic.action == roztash::DiagnosticAction::Scan
-            ? ble.startDiagnosticScan() : ble.startDiagnosticProbe(diagnostic.mac);
+            ? ble.startDiagnosticScan()
+            : diagnostic.action == roztash::DiagnosticAction::Probe
+                ? ble.startDiagnosticProbe(diagnostic.mac) : true;
         if (!started)
           mqtt.rejectActiveDiagnostic(diagnostic.action == roztash::DiagnosticAction::Scan
               ? "diagnostic_scan_unavailable" : "diagnostic_sighting_not_fresh_or_busy");
       } else if (mqtt.takeManualMeasure(cmac, sizeof cmac, &vitals, request_id,
                                  sizeof request_id)) {
-        if (!ble.startHealth(cmac, vitals, request_id))
+        if (!ble.startHealth(cmac, vitals, request_id, vitals))
           mqtt.finishManualMeasure("measure_fail", "job_could_not_start");
         else
           mqtt.manualMeasureStarted();

@@ -72,9 +72,10 @@ def _fmt_bytes(n) -> str:
     return fa_num(round(kb)) + " کیلوبایت"
 
 
-def export_logs(app):
+def export_logs(app, dest=None):
     """خروجی zip از سشن‌های اخیر — کارت تنظیمات هم از همین استفاده می‌کند."""
-    path, n, size = applog.export_zip(view=app.state.get("view", ""))
+    path, n, size = applog.export_zip(
+        dest=dest, view=app.state.get("view", ""))
     if not path:
         app.snack("خروجی ساخته نشد — هنوز خطی در لاگ ثبت نشده است")
         return None
@@ -117,15 +118,23 @@ def logs_view(app):
         gateway_count = discovery.get("gateway_responses")
         gateway_text = (fa_num(gateway_count) if gateway_count is not None
                         else "—")
+        capture = discovery.get("firmware_log_capture") or {}
+        capture_requested = capture.get("requested_gateways", 0)
+        capture_count = capture.get("captured_gateways", 0)
+        capture_text = (
+            f"لاگ ESP32: {fa_num(capture_count)} از "
+            f"{fa_num(capture_requested)} گیت‌وی"
+            if capture_requested else "لاگ ESP32: گیت‌وی آنلاین یافت نشد"
+        )
         diagnostics_txt.value = (
             f"پل محلی: {bridge}؛ بروکر محلی: {broker}؛ "
-            f"کشف گیت‌وی: {gateway_state} ({gateway_text})؛ "
+            f"کشف گیت‌وی: {gateway_state} ({gateway_text})؛ {capture_text}؛ "
             f"رخدادهای تعامل ثبت‌شده: {fa_num(report['application']['ui_interaction_events_this_process'])}"
         )
 
     async def _run_network_check(e):
         self_check_btn.disabled = True
-        diagnostics_txt.value = "در حال بررسی پل و کشف گیت‌وی‌ها؛ ممکن است چند ثانیه طول بکشد…"
+        diagnostics_txt.value = "در حال بررسی شبکه و دریافت لاگ گیت‌وی‌های آنلاین؛ ممکن است کمی طول بکشد…"
         app.page.update()
         try:
             await asyncio.to_thread(
@@ -229,7 +238,7 @@ def logs_view(app):
     dir_txt = txt("پوشهٔ لاگ: " + str(st["dir"]), size=11, font=FONT,
                   color=TEXT_MUTED, selectable=True)
     privacy_txt = txt(
-        "مقادیر فرم و داده‌های سلامت ثبت نمی‌شوند؛ خروجی ZIP شامل لاگ‌های پاک‌سازی‌شده و وضعیت تشخیصی سرویس‌های محلی است.",
+        "مقادیر فرم و داده‌های خام سلامت ثبت نمی‌شوند؛ لاگ‌های فنی ESP32 نیز در ZIP پاک‌سازی می‌شوند.",
         size=11, font=FONT, color=TEXT_MUTED)
 
     # نکته: Row(wrap=True) فرزند expand=True را نمی‌پذیرد (خطای Flutter)؛

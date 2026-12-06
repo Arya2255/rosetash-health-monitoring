@@ -16,7 +16,7 @@ from theme import (BORDER, FONT, FONT_B, FONT_MED, INK, OFFLINE, OK, R_BTN,
 from data import live_gateways, netinfo, save_gateway
 import provisioner as pv
 
-from components.common import SHADOW, card, section_header
+from components.common import SHADOW, card
 from layout import flow
 
 _BG_OK = "#E6F4EB"
@@ -582,11 +582,15 @@ def provisioning_view(app):
     st = _prov_state(app)
     _ticker(app, st)
 
-    header = section_header(
-        "آماده‌سازی گیتوی",
-        "برد را با کابل USB وصل کن و مشخصاتش را تأیید کن؛ برنامه شناسه و منطقهٔ "
-        "همین فرم را داخل فریمور و LittleFS می‌نویسد. پس از نصب W5500 را به سوئیچ "
-        "بخش وصل کن تا از DHCP موجود شبکه IP بگیرد؛ سوئیچ ساده به‌تنهایی کافی نیست.")
+    header = ft.Row([
+        ft.Column([
+            txt("آماده‌سازی گیتوی", size=18, font=FONT_B, color=INK),
+            txt("برد را با کابل USB وصل کن و مشخصاتش را تأیید کن؛ برنامه شناسه و منطقهٔ "
+                "همین فرم را داخل فریمور و LittleFS می‌نویسد. پس از نصب W5500 را به سوئیچ "
+                "بخش وصل کن تا از DHCP موجود شبکه IP بگیرد؛ سوئیچ ساده به‌تنهایی کافی نیست.",
+                size=12, font=FONT, color=TEXT_MUTED),
+        ], expand=True, spacing=2),
+    ], spacing=0)
 
     return ft.Column([
         header,

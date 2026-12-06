@@ -608,9 +608,11 @@ def map_view(app):
             ft.Row([
                 txt("گیت‌وی‌ها و چیدمان", size=14, font=FONT_B, color=INK),
                 ft.Container(expand=True),
+            ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ft.Row([
                 full_btn,
                 edit_btn,
-            ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ], spacing=6, wrap=True, alignment=ft.MainAxisAlignment.END),
             hint,
             list_col,
             ft.Row([

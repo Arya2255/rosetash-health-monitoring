@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -45,7 +46,8 @@ class PortableBridgeTests(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0], [
                     pub, "-h", bridge.MQTT_HOST, "-p", str(bridge.MQTT_PORT),
                     "-r", "-t", "roztash/test/cmd", "-m", '{"v":1}'])
-                child = SimpleNamespace(stdout=io.StringIO("roztash/test/status {}\n"), kill=Mock())
+                child = SimpleNamespace(stdout=io.StringIO(
+                    "0 roztash/test/status {}\n"), kill=Mock())
                 with patch.object(bridge.subprocess, "Popen", return_value=child) as popen, \
                         patch.object(bridge.time, "sleep", side_effect=KeyboardInterrupt), \
                         patch.object(bridge, "ingest") as ingest, patch.object(bridge, "log"):
@@ -53,8 +55,9 @@ class PortableBridgeTests(unittest.TestCase):
                         bridge.subscriber_loop()
                 self.assertEqual(popen.call_args.args[0], [
                     sub, "-h", bridge.MQTT_HOST, "-p", str(bridge.MQTT_PORT),
-                    "-t", bridge.MQTT_TOPIC, "-F", "%t %p"])
-                ingest.assert_called_once_with("roztash/test/status", "{}")
+                    "-t", bridge.MQTT_TOPIC, "-F", "%r %t %p"])
+                ingest.assert_called_once_with(
+                    "roztash/test/status", "{}", retained=False)
                 child.kill.assert_called_once_with()
 
     def test_database_is_initialized_before_worker_threads(self):
@@ -94,6 +97,33 @@ class PortableBridgeTests(unittest.TestCase):
                 if platform == "win32":
                     expected["creationflags"] = 0x08000000
                 self.assertEqual(popen.call_args.kwargs, expected)
+
+    def test_retained_online_status_does_not_refresh_gateway(self):
+        fixture_dir = tempfile.mkdtemp(prefix="bridge-retained-status-")
+        old_db, old_db_path, old_photos_path = (
+            bridge._db, bridge.DB_PATH, bridge.PHOTOS_DIR)
+        bridge._db = None
+        bridge.DB_PATH = os.path.join(fixture_dir, "live.db")
+        bridge.PHOTOS_DIR = os.path.join(fixture_dir, "photos")
+        try:
+            bridge.db()
+            bridge.ingest("roztash/gw-retained/status", json.dumps({
+                "gw": "gw-retained", "online": True, "fw": "test-fw",
+                "ip": "192.0.2.10"}), recv_ts=1000)
+            self.assertTrue(
+                bridge.snapshot(now=1001)["gateways"][0]["online"])
+
+            bridge.ingest("roztash/gw-retained/status", json.dumps({
+                "gw": "gw-retained", "online": True, "fw": "test-fw",
+                "ip": "192.0.2.10"}), recv_ts=2000, retained=True)
+            gateway = bridge.snapshot(now=2001)["gateways"][0]
+            self.assertFalse(gateway["online"])
+            self.assertEqual(gateway["fw"], "test-fw")
+        finally:
+            if bridge._db is not None:
+                bridge._db.close()
+            bridge._db = old_db
+            bridge.DB_PATH, bridge.PHOTOS_DIR = old_db_path, old_photos_path
 
 
 class DiscoveryTests(unittest.TestCase):

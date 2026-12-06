@@ -14,6 +14,7 @@
 """
 import os
 import sys
+import flet as ft
 
 os.environ["ROZTASH_LIVE"] = "0"
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -132,6 +133,23 @@ assert "map_watch" in app.state
 texts2 = []
 walk(v, texts2)
 assert any("پل زنده در دسترس نیست" in t for t in texts2), "پیام نبود پل نیامد"
+
+
+def controls(c):
+    yield c
+    content = getattr(c, "content", None)
+    if isinstance(content, ft.Control):
+        yield from controls(content)
+    for child in getattr(c, "controls", None) or []:
+        yield from controls(child)
+
+
+button_rows = [
+    c for c in controls(v)
+    if isinstance(c, ft.Row)
+    and sum(isinstance(child, ft.Button) for child in (c.controls or [])) == 2
+]
+assert button_rows and button_rows[0].wrap, "نقشه باید دکمه‌ها را در پنل باریک بشکند"
 
 # Explicit empty live registry must not borrow demo gateway positions.
 assert m._worker_dots(500, 800, doc=doc, rows=[]) == []

@@ -7,6 +7,7 @@
 
 #include "network_config.h"
 #include "scan_policy_json.h"
+#include "gateway_log.h"
 
 static const char* kQueuePath = "/queue.jsonl";
 static const size_t kQueueMaxBytes = 32 * 1024;  // drop oldest wholesale when full
@@ -17,24 +18,30 @@ static void onNetworkEvent(arduino_event_id_t event) {
     case ARDUINO_EVENT_ETH_START:
       ETH.setHostname("roztash-gateway");
       Serial.println("[eth] W5500 started; waiting for link and DHCP");
+      roztash::GatewayLog::record("INFO", "ethernet_started");
       break;
     case ARDUINO_EVENT_ETH_CONNECTED:
       Serial.println("[eth] cable link up; DHCP address pending");
+      roztash::GatewayLog::record("INFO", "ethernet_link_up dhcp=pending");
       break;
     case ARDUINO_EVENT_ETH_GOT_IP:
       Serial.printf("[eth] DHCP IP: %s  mask: %s  gateway: %s\n",
                     ETH.localIP().toString().c_str(),
                     ETH.subnetMask().toString().c_str(),
                     ETH.gatewayIP().toString().c_str());
+      roztash::GatewayLog::record("INFO", "dhcp_address_acquired");
       break;
     case ARDUINO_EVENT_ETH_LOST_IP:
       Serial.println("[eth] DHCP address lost");
+      roztash::GatewayLog::record("WARN", "dhcp_address_lost");
       break;
     case ARDUINO_EVENT_ETH_DISCONNECTED:
       Serial.println("[eth] cable disconnected");
+      roztash::GatewayLog::record("WARN", "ethernet_link_down");
       break;
     case ARDUINO_EVENT_ETH_STOP:
       Serial.println("[eth] stopped");
+      roztash::GatewayLog::record("WARN", "ethernet_stopped");
       break;
     default:
       break;
@@ -244,8 +251,10 @@ void MqttLink::poll() {
     const bool ok = mqtt_.connect(cfg_.gw_id, nullptr, nullptr, will_topic, 1,
                                   true, will_msg);
     if (ok) {
+      connect_failed_ = false;
       Serial.printf("[mqtt] connected to %s:%u\n", cfg_.mqtt_host,
                     (unsigned)cfg_.mqtt_port);
+      roztash::GatewayLog::record("INFO", "mqtt_connected");
       char cmd_topic[48];
       snprintf(cmd_topic, sizeof cmd_topic, "%s/cmd", base_);
       mqtt_.subscribe(cmd_topic);
@@ -254,6 +263,10 @@ void MqttLink::poll() {
       if (!mqtt_.subscribe(policy_topic)) publishEvent("scan_policy_error", "", "subscribe_failed");
       status_pending_ = true;  // discover gateway before waiting for the first policy
       flushQueue();
+    } else {
+      connect_failed_ = true;
+      roztash::GatewayLog::record("WARN", "mqtt_connect_failed state=%d",
+                                  mqtt_.state());
     }
     return;
   }
@@ -386,6 +399,8 @@ bool MqttLink::takeDiagnostic(roztash::DiagnosticCommand& command) {
     diagnostics_.finish(millis());
     return false;
   }
+  roztash::GatewayLog::record("INFO", "diagnostic_started action=%u",
+                              static_cast<unsigned>(command.action));
   return true;
 }
 
@@ -394,7 +409,8 @@ void MqttLink::publishDiagnosticReject(const roztash::DiagnosticCommand& command
   JsonDocument doc;
   doc["gw"] = cfg_.gw_id;
   doc["type"] = command.action == roztash::DiagnosticAction::Probe
-      ? "probe_reject" : "scan_reject";
+      ? "probe_reject" : (command.action == roztash::DiagnosticAction::Logs
+          ? "logs_reject" : "scan_reject");
   doc["request_id"] = command.request_id;
   if (command.action == roztash::DiagnosticAction::Probe) doc["mac"] = command.mac;
   if (detail && detail[0]) doc["detail"] = detail;
@@ -451,6 +467,36 @@ void MqttLink::finishDiagnosticProbe(const BleCentral& ble) {
   char topic[56];
   snprintf(topic, sizeof topic, "%s/diagnostic", base_);
   send(topic, output.c_str(), false, false);
+  diagnostics_.finish(millis());
+}
+
+void MqttLink::finishDiagnosticLogs() {
+  const auto* active = diagnostics_.activeCommand();
+  if (!active || active->action != roztash::DiagnosticAction::Logs) return;
+  const roztash::DiagnosticCommand command = *active;
+  static uint32_t uptime_ms[roztash::GatewayLog::kCapacity];
+  static char lines[roztash::GatewayLog::kCapacity]
+                    [roztash::GatewayLog::kLineBytes];
+  const size_t count = roztash::GatewayLog::copySnapshot(
+      uptime_ms, lines, roztash::GatewayLog::kCapacity);
+
+  JsonDocument doc;
+  doc["gw"] = cfg_.gw_id;
+  doc["type"] = "logs_done";
+  doc["request_id"] = command.request_id;
+  JsonArray entries = doc["entries"].to<JsonArray>();
+  for (size_t i = 0; i < count; ++i) {
+    JsonObject entry = entries.add<JsonObject>();
+    entry["uptime_ms"] = uptime_ms[i];
+    entry["line"] = lines[i];
+  }
+  doc["n"] = count;
+  String output;
+  serializeJson(doc, output);
+  char topic[56];
+  snprintf(topic, sizeof topic, "%s/diagnostic", base_);
+  if (!send(topic, output.c_str(), false, false))
+    publishDiagnosticReject(command, "publish_failed");
   diagnostics_.finish(millis());
 }
 

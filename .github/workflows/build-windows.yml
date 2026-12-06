@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'backend/**'
+      - 'tools/*.py'
       - 'distribution/**'
       - 'pyproject.toml'
       - '.github/workflows/build-windows.yml'
@@ -35,6 +37,15 @@ jobs:
           uv sync
           uv pip install flet
 
+      - name: Stage local runtime modules into the Flet app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ./src/backend, ./src/tools | Out-Null
+          Copy-Item ./backend/*.py ./src/backend/ -Force
+          Copy-Item ./tools/gateway_discovery.py, ./tools/discovery_udp.py ./src/tools/ -Force
+          Set-Content -Path ./src/backend/__init__.py -Value '"""Bundled local service modules."""' -Encoding utf8
+          Set-Content -Path ./src/tools/__init__.py -Value '"""Bundled gateway discovery modules."""' -Encoding utf8
+
       - name: Build Windows executable
         run: |
           $env:PYTHONIOENCODING = "utf-8"
@@ -43,6 +54,14 @@ jobs:
           .\.venv\Scripts\Activate.ps1
           pip install flet-cli
           flet build windows -o ./dist --yes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($module in @(
+            './dist/app/backend/bridge.pyc',
+            './dist/app/tools/gateway_discovery.pyc',
+            './dist/app/tools/discovery_udp.pyc'
+          )) {
+            if (-not (Test-Path $module)) { throw "Required bundled module is missing: $module" }
+          }
 
       - name: Include gateway provisioner bundle
         shell: pwsh

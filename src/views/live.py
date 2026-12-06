@@ -237,7 +237,7 @@ def live_view(app):
         bat_sub)
 
     spo2_value = txt("—", size=30, font=FONT, color=INK)
-    spo2_sub = txt("هر چند پنجره یک‌بار اندازه‌گیری می‌شود…", size=12,
+    spo2_sub = txt("با هر نوبت سلامت اندازه‌گیری می‌شود…", size=12,
                    font=FONT, color=TEXT_MUTED)
     spo2_card = _kpi(
         "اکسیژن خون", ft.Icons.WATER_DROP, INK, "#E9EBEE",
@@ -246,7 +246,8 @@ def live_view(app):
         spo2_sub)
 
     hrv_value = txt("—", size=30, font=FONT, color=INK)
-    hrv_sub = txt("در انتظار پنجرهٔ HRV…", size=12, font=FONT, color=TEXT_MUTED)
+    hrv_sub = txt("هر پنجرهٔ پنجم؛ برای کاهش مصرف باتری", size=12,
+                  font=FONT, color=TEXT_MUTED)
     hrv_card = _kpi("HRV — فشار و بازیابی", ft.Icons.INSIGHTS, INK, "#E9EBEE",
                     hrv_value, hrv_sub)
 
@@ -400,7 +401,10 @@ def live_view(app):
                 bat_value.value = fa_num(bat)
                 bat_value.color = OK if bat >= 30 else (WARN if bat >= 15 else OFFLINE)
                 fw = v.get("dev_fw") or "—"
-                bat_sub.value = (f"دستگاه با نسخهٔ {fw} — خوانده‌شده {_rel(v.get('age_s'))}")
+                bat_sub.value = (
+                    f"خوانده‌شده از مچ‌بند با BLE — نسخهٔ {fw} — "
+                    f"{_rel(v.get('age_s'))}"
+                )
             else:
                 bat_value.value = "—"
                 bat_value.color = OFFLINE
@@ -419,7 +423,7 @@ def live_view(app):
             else:
                 spo2_value.value = "—"
                 spo2_value.color = INK
-                spo2_sub.value = "در انتظار پنجرهٔ اکسیژن — هر چند پنجره یک‌بار"
+                spo2_sub.value = "اندازه‌گیری با هر نوبت سلامت درخواست می‌شود"
 
             hrv_frames = len(v.get("hrv_raw") or [])
             if hrv_frames:
@@ -434,7 +438,7 @@ def live_view(app):
             else:
                 hrv_value.value = "—"
                 hrv_value.color = INK
-                hrv_sub.value = "در انتظار پنجرهٔ HRV…"
+                hrv_sub.value = "HRV هر پنجرهٔ پنجم درخواست می‌شود"
 
             steps = v.get("steps")
             if steps is not None:

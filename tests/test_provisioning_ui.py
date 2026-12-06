@@ -163,10 +163,12 @@ def main():
     # ── ۱) رندر پایه بدون پل ──
     app = FakeApp()
     page = v_prov.provisioning_view(app)
+    assert isinstance(page.controls[0], ft.Row)
+    assert page.controls[0].controls[0].expand
     t = texts_of(page)
     for needle in ("آماده‌سازی گیتوی", "اسکن پورت‌های سریال",
                    "شروع فلش کامل", "dialout",
-                   "CP210x", "فریمور 0.5.5-switch-dhcp",
+                   "CP210x", "فریمور 0.5.6-esp32-diagnostics",
                    "نشانی جایگزین تنظیم نشده", "DHCP", "W5500"):
         assert norm(needle) in t, f"متن پیدا نشد: {needle}\n---\n{t[:1000]}"
     for obsolete in ("SSID", "رمز وای‌فای", "RoztashGw",

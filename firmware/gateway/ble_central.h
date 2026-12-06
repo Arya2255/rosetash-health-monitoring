@@ -71,8 +71,8 @@ class BleCentral {
   bool jobFinished() const;
   // Enqueue one GATT job on the dedicated worker. MQTT/presence never wait
   // for connection/discovery. The worker owns all measurement state until done.
-  bool startHealth(const char* mac, bool vitals = false,
-                  const char* manual_request_id = nullptr);
+  bool startHealth(const char* mac, bool spo2 = false,
+                  const char* manual_request_id = nullptr, bool hrv = false);
   // Connects to a fresh diagnostic sighting, reads only 180F/2A19, disconnects.
   bool startDiagnosticProbe(const char* mac);
   bool wasDiagnosticProbe() const { return diagnostic_probe_mode_; }
@@ -136,9 +136,9 @@ class BleCentral {
   void onNotifyData(const uint8_t* data, size_t len);
   void drainNotifications();
   void enqueueNotify(uint32_t generation, const uint8_t* data, size_t len);
-  bool launchJob(const char* mac, bool vitals, bool vibrate, bool emergency = false,
-                 const char* manual_request_id = nullptr);
-  bool runHealth(const char* mac, bool vitals);
+  bool launchJob(const char* mac, bool spo2, bool hrv, bool vibrate,
+                 bool emergency = false, const char* manual_request_id = nullptr);
+  bool runHealth(const char* mac);
   bool runVibrate(const char* mac);
   bool runDiagnosticProbe(const char* mac);
   bool jobAllowed() const;
@@ -190,10 +190,12 @@ class BleCentral {
   uint32_t measure_timeout_ms_ = 45000;
   uint16_t counter_ = 0;
 
-  // multi-stage vitals job: HR → SpO2 → HRV, one connection per band
+  // Multi-stage health job: HR → optional SpO2 → optional HRV.
   enum class Stage : uint8_t { Hr = 0, Spo2 = 1, Hrv = 2, Done = 3 };
   Stage stage_ = Stage::Hr;
-  bool vitals_enabled_ = false;
+  bool spo2_enabled_ = false;
+  bool hrv_enabled_ = false;
+  char connected_mac_[18] = {0};
   uint32_t stage_started_ms_ = 0;
   uint32_t stage_settle_ms_ = 0;  // 0 = not settling; >0 = waiting before next stage
   uint8_t stage_end_type_ = 0;

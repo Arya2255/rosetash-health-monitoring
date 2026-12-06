@@ -385,7 +385,8 @@ def _band_location(b) -> dict | None:
             "rssi": b["rssi"], "seen_at": _iso(b["seen_at"])}
 
 
-def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
+def ingest(topic: str, payload: str, recv_ts: float | None = None,
+           *, retained: bool = False) -> None:
     """یک پیام MQTT را در پایگاه داده ثبت می‌کند.
 
     recv_ts برای تست قابل تزریق است؛ در اجرای واقعی زمان دریافت پیام است
@@ -456,7 +457,7 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
         elif leaf == "status":
             # پیام LWT (آفلاین) نه فیلدها را بازنویسی می‌کند نه تازگی می‌سازد —
             # وگرنه بازپخش retained بعد از ری‌استارت پل، گیت‌وی را آنلاین جلوه می‌دهد.
-            if doc.get("online") is False:
+            if doc.get("online") is False or (retained and doc.get("online") is True):
                 c.execute(
                     "INSERT INTO gateways(gw,last_seen) VALUES(?,0.0) "
                     "ON CONFLICT(gw) DO UPDATE SET last_seen=0.0", (gw,))
@@ -2054,7 +2055,7 @@ def scan_policy_loop() -> None:
 def subscriber_loop() -> None:
     cmd = [os.environ.get("ROZTASH_MOSQUITTO_SUB") or "mosquitto_sub",
            "-h", MQTT_HOST, "-p", str(MQTT_PORT),
-           "-t", MQTT_TOPIC, "-F", "%t %p"]
+           "-t", MQTT_TOPIC, "-F", "%r %t %p"]
     while True:
         p = None
         try:
@@ -2066,9 +2067,11 @@ def subscriber_loop() -> None:
                 line = line.rstrip("\n")
                 if not line:
                     continue
-                topic, _, payload = line.partition(" ")
+                retained_text, _, rest = line.partition(" ")
+                topic, _, payload = rest.partition(" ")
+                retained = retained_text == "1"
                 try:
-                    ingest(topic, payload)
+                    ingest(topic, payload, retained=retained)
                 except Exception as exc:  # یک پیام بد، بقیه را نخواباند
                     log(f"ingest error on {topic}: {exc!r}")
         except FileNotFoundError:

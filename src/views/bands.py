@@ -28,7 +28,7 @@ DEMO_BANDS = [
     {"mac": "f3:b6:d6:b7:47:d7", "label": "مچ‌بند نمونه ۱", "note": None,
      "registered": True, "in_view": True, "rssi": -68, "gw": "gw-test-1",
      "zone": "سالن تست", "last_seen": None, "last_seen_age_s": 4.0,
-     "employee_name": "حمید نوری"},
+     "employee_name": "حمید نوری", "monitoring_active": True},
     {"mac": "aa:11:bb:22:cc:33", "label": None, "note": None,
      "registered": False, "in_view": True, "rssi": -81, "gw": "gw-test-1",
      "zone": "سالن تست", "last_seen": None, "last_seen_age_s": 9.0,
@@ -331,8 +331,15 @@ def bands_view(app):
             sub_bits.append(f'آخرین دید: {rel_age(b.get("last_seen_age_s"))}')
         if b.get("note"):
             sub_bits.append(b["note"])
-        sub = " — ".join(sub_bits) if sub_bits else "هنوز در دید هیچ گیت‌ویی نبوده"
         emp_name = b.get("employee_name")
+        if emp_name:
+            sub_bits.append(
+                "پایش زمان‌بندی‌شده فعال" if b.get("monitoring_active")
+                else "پایش غیرفعال — برنامهٔ کاری/توقف را بررسی کنید"
+            )
+        elif b.get("registered"):
+            sub_bits.append("فقط در دفتر ثبت شده؛ هنوز به کارکن تخصیص نیافته")
+        sub = " — ".join(sub_bits) if sub_bits else "هنوز در دید هیچ گیت‌ویی نبوده"
         if phone:
             # موبایل: وضعیت دید و کارکن در خط دوم — ستون‌های جدا حذف می‌شوند
             head = "در دید" if b.get("in_view") else "از دید خارج"
@@ -464,6 +471,12 @@ def bands_view(app):
         expand=True,
     )
     list_card(app, table_card, h=460)
+    assignment_hint = txt(
+        "ثبت در دفتر به‌تنهایی اسکن گیت‌وی را فعال نمی‌کند؛ مچ‌بند را به یک کارمند "
+        "وصل کنید و برنامهٔ کاریِ فعال او را بررسی کنید. "
+        "وضعیت پایش هر مچ‌بند در ردیف خودش نمایش داده می‌شود.",
+        size=12, font=FONT, color=TEXT_MUTED,
+    )
 
     async def _loop():
         while state.get("view") == "bands" and state.get("bands_gen") == gen:
@@ -477,4 +490,5 @@ def bands_view(app):
     if hasattr(app.page, "run_task"):
         app.page.run_task(_loop)
 
-    return page_scroll(app, [header, assignment_filter, demo_banner, table_card])
+    return page_scroll(app, [header, assignment_hint, assignment_filter,
+                             demo_banner, table_card])

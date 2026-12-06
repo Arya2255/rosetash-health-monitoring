@@ -8,7 +8,7 @@
 
 namespace roztash {
 
-enum class DiagnosticAction : uint8_t { None, Scan, Probe };
+enum class DiagnosticAction : uint8_t { None, Scan, Probe, Logs };
 
 struct DiagnosticCommand {
   DiagnosticAction action = DiagnosticAction::None;
@@ -69,12 +69,16 @@ inline bool parseDiagnosticCommand(const char* data, size_t size,
   const JsonString action = obj["action"].as<JsonString>();
   static constexpr char scan[] = "diagnostic_scan";
   static constexpr char probe[] = "diagnostic_probe";
+  static constexpr char logs[] = "diagnostic_logs";
   if (action.size() == sizeof(scan) - 1 &&
       std::memcmp(action.c_str(), scan, sizeof(scan) - 1) == 0)
     out.action = DiagnosticAction::Scan;
   else if (action.size() == sizeof(probe) - 1 &&
            std::memcmp(action.c_str(), probe, sizeof(probe) - 1) == 0)
     out.action = DiagnosticAction::Probe;
+  else if (action.size() == sizeof(logs) - 1 &&
+           std::memcmp(action.c_str(), logs, sizeof(logs) - 1) == 0)
+    out.action = DiagnosticAction::Logs;
   else return false;
 
   error = "invalid_request_id";
@@ -119,10 +123,13 @@ inline bool isDiagnosticAction(const char* data, size_t size) {
   const JsonString action = doc["action"].as<JsonString>();
   static constexpr char scan[] = "diagnostic_scan";
   static constexpr char probe[] = "diagnostic_probe";
+  static constexpr char logs[] = "diagnostic_logs";
   return (action.size() == sizeof(scan) - 1 &&
           std::memcmp(action.c_str(), scan, sizeof(scan) - 1) == 0) ||
          (action.size() == sizeof(probe) - 1 &&
-          std::memcmp(action.c_str(), probe, sizeof(probe) - 1) == 0);
+          std::memcmp(action.c_str(), probe, sizeof(probe) - 1) == 0) ||
+         (action.size() == sizeof(logs) - 1 &&
+          std::memcmp(action.c_str(), logs, sizeof(logs) - 1) == 0);
 }
 
 enum class DiagnosticOffer { Accepted, Duplicate, Conflict, Busy };

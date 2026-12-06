@@ -132,7 +132,7 @@ rosetash-health-monitoring/
 | live.db | `backend/state/live.db` | پل بک‌اند | — |
 | mosquitto | `tools/mosquitto/mosquitto.conf` | پل بک‌اند | — |
 | UDP discovery | `tools/discovery_udp.py` | پل بک‌اند | — |
-| gateway.ino | `firmware/gateway/gateway.ino` | فریمور گیت‌وی | ble_central.*، protocol.*، mqtt_link.*، config.*، discovery.*، setup_portal.* |
+| gateway.ino | `firmware/gateway/gateway.ino` | فریمور گیت‌وی | ble_central.*، gateway_log.*، protocol.*، mqtt_link.*، config.*، discovery.*، setup_portal.* |
 | ble_central.* | `firmware/gateway/ble_central.cpp` | فریمور گیت‌وی | protocol.*، مچ‌بند PDMB1062 |
 | protocol.* | `firmware/gateway/protocol.cpp` | فریمور گیت‌وی | مچ‌بند PDMB1062 |
 | mqtt_link.* | `firmware/gateway/mqtt_link.cpp` | فریمور گیت‌وی | mosquitto |

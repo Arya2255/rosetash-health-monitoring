@@ -39,7 +39,7 @@ def band(mac, label=None, registered=False, in_view=False, employee=None, **kw):
 def live_doc():
     return [
         band(MAC1, "مچ‌بند سالن ۲", registered=True, in_view=True,
-             employee="حمید نوری"),
+                 employee="حمید نوری", monitoring_active=True),
         band(MAC2, registered=False, in_view=True),
         band(MAC3, "مچ‌بند رزرو", registered=True, in_view=False, note="یدکی"),
     ]
@@ -138,6 +138,12 @@ check("مک مچ‌بند", MAC1 in vals)
 check("وضعیت در دید", norm("در دید") in vals)
 check("وضعیت خارج از دید", norm("از دید خارج") in vals)
 check("صاحب مچ‌بند", "حمید نوری" in vals)
+check("پایش زمان‌بندی‌شدهٔ مچ‌بند فعال",
+      norm("پایش زمان‌بندی‌شده فعال") in vals)
+check("تخصیص لازم برای مچ‌بند ثبت‌شده",
+      norm("فقط در دفتر ثبت شده؛ هنوز به کارکن تخصیص نیافته") in vals)
+check("راهنمای تخصیص و ساعت کاری",
+      norm("برنامهٔ کاریِ فعال او را بررسی کنید") in vals)
 check("مچ‌بند بی‌صاحب", norm("بی‌صاحب") in vals)
 check("دکمهٔ ثبت کارکن برای بی‌صاحب‌ها",
       vals.count(norm("ثبت کارکن")) == 2)

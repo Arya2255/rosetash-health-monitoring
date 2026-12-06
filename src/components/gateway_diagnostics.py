@@ -5,6 +5,7 @@ import asyncio
 
 import flet as ft
 
+import applog
 import data as gateway_data
 from components.common import card
 from theme import (BORDER, FONT, FONT_B, FONT_MED, INK, OFFLINE, OK, R_BTN,
@@ -17,7 +18,7 @@ def _allowed(app, is_current) -> bool:
                 and app.state.get("admin_email"))
 
 
-def gateway_diagnostics_card(app, rows, is_current):
+def gateway_diagnostics_card(app, rows, is_current, *, probe_label="آزمون اتصال"):
     """Build one bounded scan/probe workflow for the gateways page."""
     if not gateway_data.can_manage_gateways(app.state.get("role", "viewer")):
         return ft.Container(visible=False, data="gateway:diagnostics-owner-only")
@@ -82,7 +83,7 @@ def gateway_diagnostics_card(app, rows, is_current):
                     txt(mac, size=12.5, font=FONT_MED, color=INK),
                     txt(f"قدرت سیگنال {fa_num(rssi)} dBm", size=11, font=FONT, color=TEXT_MUTED),
                 ], spacing=2, expand=True),
-                ft.Button("آزمون اتصال", icon=ft.Icons.LINK,
+                ft.Button(probe_label, icon=ft.Icons.BATTERY_6_BAR,
                           data="gateway:diagnostic-probe:" + mac,
                           style=ft.ButtonStyle(
                               bgcolor=WHITE, color=INK,
@@ -153,6 +154,8 @@ def gateway_diagnostics_card(app, rows, is_current):
             if action == "scan":
                 if info.get("status") == "done":
                     devices = info.get("devices") or []
+                    applog.info("Gateway BLE diagnostic scan completed — devices=%s",
+                                len(devices))
                     show_devices(devices)
                     show(f"{fa_num(len(devices))} دستگاه بلوتوث دیده شد؛ مچ‌بند موردنظر را برای آزمون اتصال انتخاب کنید"
                          if devices else "در این جستجو مچ‌بندی دیده نشد؛ مچ‌بند را روشن و نزدیک گیت‌وی نگه دارید")
@@ -163,6 +166,15 @@ def gateway_diagnostics_card(app, rows, is_current):
                 else:
                     show("جستجوی مچ‌بندها کامل نشد", True)
             else:
+                battery = info.get("battery")
+                if type(battery) is not int or not 0 <= battery <= 100:
+                    battery = None
+                applog.info(
+                    "Gateway BLE battery probe completed — band=%s status=%s connected=%s battery=%s",
+                    applog.mask_mac(mac), info.get("status"),
+                    info.get("connected") is True,
+                    battery if battery is not None else "unavailable",
+                )
                 show_probe(info)
         except Exception:
             if current():

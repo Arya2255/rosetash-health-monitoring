@@ -419,14 +419,20 @@ def settings_view(app):
     if can_view_logs(my_role):
         logs_card = card(ft.Column([
             txt("لاگ برنامه", size=15, font=FONT_B, color=INK),
-            txt("رخدادها و خطاهای خود برنامه برای عیب‌یابی — دادهٔ سلامت در لاگ "
-                "نوشته نمی‌شود.", size=12, font=FONT, color=TEXT_MUTED),
+            txt("ثبت عیب‌یابی، درخواست ضربان دستی، خواندن باتری و ذخیرهٔ گزارش در مسیر دلخواه.",
+                size=12, font=FONT, color=TEXT_MUTED),
             ft.Row([
                 ft.OutlinedButton(
                     "مشاهدهٔ لاگ", icon=ft.Icons.ARTICLE_OUTLINED, height=40,
                     style=ft.ButtonStyle(color=INK,
                                          shape=ft.RoundedRectangleBorder(radius=R_BTN)),
                     on_click=lambda e: app.go("logs"),
+                ),
+                ft.OutlinedButton(
+                    "ثبت و عیب‌یابی", icon=ft.Icons.BUG_REPORT_OUTLINED, height=40,
+                    style=ft.ButtonStyle(color=INK,
+                                         shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+                    on_click=lambda e: app.go("diagnostics"),
                 ),
                 ft.OutlinedButton(
                     "خروجی zip", icon=ft.Icons.DOWNLOAD, height=40,

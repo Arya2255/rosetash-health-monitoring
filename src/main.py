@@ -29,7 +29,7 @@ from theme import (  # noqa: E402
 from data import (  # noqa: E402
     internet_available, live_employees,
     live_status, remote_autostart, send_vibrate, ensure_has_role, get_admin_name,
-    can_view_settings,
+    can_view_logs, can_view_settings,
 )
 import applog  # noqa: E402
 from layout import is_phone  # noqa: E402
@@ -50,6 +50,7 @@ from views.alerts import alerts_view  # noqa: E402
 from views.settings import settings_view  # noqa: E402
 from views.login import login_view  # noqa: E402
 from views.logs import logs_view  # noqa: E402
+from views.diagnostics import diagnostics_view  # noqa: E402
 from views.network_fix import network_fix_view  # noqa: E402
 from views.provisioning import provisioning_view  # noqa: E402
 
@@ -68,6 +69,7 @@ BUILDERS = {
     "alerts": alerts_view,
     "settings": settings_view,
     "logs": logs_view,
+    "diagnostics": diagnostics_view,
     "network_fix": network_fix_view,
 }
 
@@ -273,6 +275,8 @@ class App:
     def go(self, view, emp=None):
         if view == "settings" and not can_view_settings(self._navigation_role()):
             view = "map" if self.state.get("logged_in") else "login"
+        if view in ("logs", "diagnostics") and not can_view_logs(self._navigation_role()):
+            view = "map" if self.state.get("logged_in") else "login"
         if view == "employee":
             current = self.state.get("view")
             if current != "employee":
@@ -319,6 +323,10 @@ class App:
             current_view = "login"
         if current_view == "settings" and not can_view_settings(self._navigation_role()):
             self.state["view"] = "map"
+            current_view = "map"
+        if current_view in ("logs", "diagnostics") and not can_view_logs(self._navigation_role()):
+            self.state["view"] = "map"
+            current_view = "map"
         # اگر عرض صفحه از آخرین رندر عوض شده باشد، پوسته را هماهنگ کن
         mode = self.detect_mode()
         self.mode = mode
@@ -610,7 +618,7 @@ def main(page: ft.Page):
             await asyncio.sleep(3)
             for v in ("map", "gateways", "provisioning", "dashboard", "live",
                       "bands", "employees", "definitions",
-                      "employee", "alerts",
+                      "employee", "alerts", "diagnostics",
                       "settings", "logs"):
                 if v == "employee":
                     app.go("employee", 1)

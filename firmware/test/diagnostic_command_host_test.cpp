@@ -20,6 +20,12 @@ static std::string probe_wire(const std::string& id = ID,
       "\",\"ttl_s\":" + ttl + ",\"mac\":\"" + mac + "\"}";
 }
 
+static std::string logs_wire(const std::string& id = ID,
+                             const std::string& ttl = "20") {
+  return "{\"action\":\"diagnostic_logs\",\"request_id\":\"" + id +
+      "\",\"ttl_s\":" + ttl + "}";
+}
+
 static bool parse(const std::string& text, roztash::DiagnosticCommand& command,
                   const char*& error) {
   return roztash::parseDiagnosticCommand(text.data(), text.size(), command, error);
@@ -35,6 +41,9 @@ static void parser_accepts_only_the_diagnostic_contract() {
   assert(parse(probe_wire(), command, error) && !error);
   assert(command.action == roztash::DiagnosticAction::Probe);
   assert(std::strcmp(command.mac, MAC) == 0);
+  assert(parse(logs_wire(), command, error) && !error);
+  assert(command.action == roztash::DiagnosticAction::Logs);
+  assert(!command.mac[0]);
   assert(parse(scan_wire(ID, "1"), command, error) && command.ttl_ms == 1000);
   assert(parse(scan_wire(ID, "60"), command, error) && command.ttl_ms == 60000);
   assert(parse(scan_wire() + " \n\t", command, error));
@@ -45,6 +54,7 @@ static void parser_accepts_only_the_diagnostic_contract() {
       std::string("{\"action\":\"diagnostic_scan\",\"request_id\":\"") + ID + "\",\"ttl_s\":20,\"mac\":\"" + MAC + "\"}",
       std::string("{\"action\":\"diagnostic_probe\",\"request_id\":\"") + ID + "\",\"ttl_s\":20}",
       std::string("{\"action\":\"diagnostic_scan\",\"request_id\":\"") + ID + "\",\"ttl_s\":20,\"extra\":true}",
+      logs_wire() + ",{}",
       std::string("{\"action\":\"measure\",\"request_id\":\"") + ID + "\",\"ttl_s\":20}",
       std::string("{\"action\":\"diagnostic_scan\",\"request_id\":\"") + ID + "\",\"ttl_s\":0}",
       std::string("{\"action\":\"diagnostic_scan\",\"request_id\":\"") + ID + "\",\"ttl_s\":61}",
@@ -62,6 +72,7 @@ static void parser_accepts_only_the_diagnostic_contract() {
 
   assert(roztash::isDiagnosticAction(scan_wire().data(), scan_wire().size()));
   assert(roztash::isDiagnosticAction(probe_wire().data(), probe_wire().size()));
+  assert(roztash::isDiagnosticAction(logs_wire().data(), logs_wire().size()));
   const std::string measure = "{\"action\":\"measure\"}";
   assert(!roztash::isDiagnosticAction(measure.data(), measure.size()));
 }

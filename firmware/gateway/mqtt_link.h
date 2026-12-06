@@ -45,6 +45,11 @@ class MqttLink {
   void setBroker(const char* host, uint16_t port);
   void poll();  // Ethernet/MQTT reconnect + queue flush; call every loop()
   bool online() { return mqtt_.connected(); }
+  bool takeConnectFailure() {
+    const bool failed = connect_failed_;
+    connect_failed_ = false;
+    return failed;
+  }
   bool networkReady() const;
 
   void publishStatus(const char* fw, const char* ip,
@@ -82,6 +87,7 @@ class MqttLink {
   bool diagnosticActive() const { return diagnostics_.active(); }
   void finishDiagnosticScan(const BleCentral& ble);
   void finishDiagnosticProbe(const BleCentral& ble);
+  void finishDiagnosticLogs();
   void rejectActiveDiagnostic(const char* detail);
 
  private:
@@ -107,6 +113,7 @@ class MqttLink {
   bool status_pending_ = true;
   bool policy_installed_ = false;
   bool buffer_ready_ = false;
+  bool connect_failed_ = false;
   PolicyNetworkClient net_;
   PubSubClient mqtt_{net_};
   GatewayConfig cfg_{};
