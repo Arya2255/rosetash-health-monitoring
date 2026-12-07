@@ -52,7 +52,7 @@ def diagnostics_view(app):
         data="diagnostics:employee",
         value=employees[0]["mac"] if employees else None,
         options=[
-            ft.DropdownOption(
+            ft.dropdown.Option(
                 key=row["mac"],
                 text=f"{row.get('name') or 'کارمند'} — {row['mac'][-5:]}",
             )

@@ -406,7 +406,7 @@ def _step2_card(app, st) -> ft.Control:
             data="provisioning:gateway",
             value=selected,
             disabled=bool(st.get("flashing")),
-            options=[ft.DropdownOption(
+            options=[ft.dropdown.Option(
                 key=str(row["gw"]),
                 text=f"{row['gw']} — {row.get('label') or row['gw']} — {row.get('zone') or 'منطقه ثبت نشده'}",
             ) for row in rows],

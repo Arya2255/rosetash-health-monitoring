@@ -128,10 +128,10 @@ def _cat_field(catalogs, kind, label, value):
                            if p.get("id") == it["parent_id"]), None)
             if parent:
                 text = f"{parent} / {name}"
-        opts.append(ft.DropdownOption(key=name, text=text))
+        opts.append(ft.dropdown.Option(key=name, text=text))
         seen.add(name)
     if value and value not in seen:
-        opts.insert(0, ft.DropdownOption(key=value, text=f"{value} (فعلی)"))
+        opts.insert(0, ft.dropdown.Option(key=value, text=f"{value} (فعلی)"))
     return ft.Dropdown(label=label, value=value or None, text_size=13,
                        options=opts)
 
@@ -188,10 +188,10 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
                 suffix = " (انتخاب‌شده)"
             elif b.get("in_view"):
                 suffix = " (در دید)"
-            opts.append(ft.DropdownOption(key=m, text=f"{label} — {m}{suffix}"))
+            opts.append(ft.dropdown.Option(key=m, text=f"{label} — {m}{suffix}"))
             seen.add(m)
         if fixed_mac and fixed_mac not in seen:
-            opts.insert(0, ft.DropdownOption(
+            opts.insert(0, ft.dropdown.Option(
                 key=fixed_mac, text=f"مچ‌بند — {fixed_mac} (انتخاب‌شده)"))
         band_dd = ft.Dropdown(label="مچ‌بند", value=fixed_mac or None,
                               text_size=13, options=opts,
@@ -222,19 +222,19 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
             cur_birth = None
     birth_dd = ft.Dropdown(
         label="سال تولد", value=cur_birth, text_size=13,
-        options=[ft.DropdownOption(key=k, text=fa_num(k)) for k in year_keys],
+        options=[ft.dropdown.Option(key=k, text=fa_num(k)) for k in year_keys],
         hint_text="انتخاب کن")
     dept_f = _cat_field(catalogs, "unit", "واحد", emp.get("dept"))
     line_f = _cat_field(catalogs, "line", "خط", emp.get("line"))
     role_f = _cat_field(catalogs, "role", "سمت", emp.get("role"))
     shift_f = ft.Dropdown(
         label="شیفت", value=emp.get("shift") or "صبح", text_size=13,
-        options=[ft.DropdownOption(key=s, text=s) for s in SHIFTS],
+        options=[ft.dropdown.Option(key=s, text=s) for s in SHIFTS],
     )
     group_f = ft.Dropdown(
         label="گروه کارکن", value=emp.get("staff_group") or "employee", text_size=13,
         data="employee:staff-group",
-        options=[ft.DropdownOption(key=key, text=label) for key, label in STAFF_GROUPS],
+        options=[ft.dropdown.Option(key=key, text=label) for key, label in STAFF_GROUPS],
     )
     note_f = ft.TextField(label="یادداشت", value=emp.get("note") or "", text_size=13)
     can_monitor = monitoring_admin(app)

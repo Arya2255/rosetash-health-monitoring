@@ -439,9 +439,9 @@ def bands_view(app):
     assignment_filter = ft.Dropdown(
         label="وضعیت تخصیص", width=230, text_size=13,
         data="bands:assignment-filter", value=state["bands_assignment"],
-        options=[ft.DropdownOption(key="all", text="همهٔ مچ‌بندها"),
-                 ft.DropdownOption(key="active", text="فعال — تخصیص به کارکن"),
-                 ft.DropdownOption(key="inactive", text="غیرفعال — بدون کارکن")],
+        options=[ft.dropdown.Option(key="all", text="همهٔ مچ‌بندها"),
+                 ft.dropdown.Option(key="active", text="فعال — تخصیص به کارکن"),
+                 ft.dropdown.Option(key="inactive", text="غیرفعال — بدون کارکن")],
         on_select=_change_assignment,
     )
     _apply(live_bands())

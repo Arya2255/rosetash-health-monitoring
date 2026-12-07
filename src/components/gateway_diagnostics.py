@@ -49,7 +49,7 @@ def gateway_diagnostics_card(app, rows, is_current, *, probe_label="آزمون �
         label="گیت‌وی برای آزمون بلوتوث",
         data="gateway:diagnostic-gateway",
         value=str(choices[0]["gw"]) if choices else None,
-        options=[ft.DropdownOption(
+        options=[ft.dropdown.Option(
             key=str(row["gw"]),
             text=f"{row.get('label') or row['gw']} — {row['gw']}",
         ) for row in choices],

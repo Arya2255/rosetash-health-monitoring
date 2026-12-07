@@ -90,7 +90,7 @@ def open_cat_form(app, kind, item=None, companies=None, on_saved=None):
     if kind == "company":
         tops = [c for c in (companies or [])
                 if not c.get("parent_id") and c.get("id") != item.get("id")]
-        opts = [ft.DropdownOption(key=str(c["id"]), text=c["name"])
+        opts = [ft.dropdown.Option(key=str(c["id"]), text=c["name"])
                 for c in tops]
         parent_dd = ft.Dropdown(
             label="زیرمجموعهٔ شرکت (اختیاری)",

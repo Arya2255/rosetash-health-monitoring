@@ -105,7 +105,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
     cur_kind = row.get("kind") or "proposed"
     kind_dd = ft.Dropdown(
         label="وضعیت", value=cur_kind, text_size=13,
-        options=[ft.DropdownOption(key=k, text=t) for k, t in KINDS],
+        options=[ft.dropdown.Option(key=k, text=t) for k, t in KINDS],
     )
     note_f = ft.TextField(label="یادداشت", value=row.get("note") or "",
                           text_size=13, multiline=True, min_lines=1,

@@ -330,14 +330,14 @@ def employees_view(app):
 
     shift_filter = ft.Dropdown(label="شیفت", width=180, text_size=13,
         data="employees:shift", value=state["emp_shift"],
-        options=[ft.DropdownOption(key="all", text="همهٔ شیفت‌ها"),
-                 *[ft.DropdownOption(key=s, text=s) for s in SHIFTS],
-                 ft.DropdownOption(key="unassigned", text="بدون شیفت")],
+        options=[ft.dropdown.Option(key="all", text="همهٔ شیفت‌ها"),
+                 *[ft.dropdown.Option(key=s, text=s) for s in SHIFTS],
+                 ft.dropdown.Option(key="unassigned", text="بدون شیفت")],
         on_select=lambda e: _change_filter(e, "emp_shift"))
     group_filter = ft.Dropdown(label="گروه کارکن", width=190, text_size=13,
         data="employees:group", value=state["emp_group"],
-        options=[ft.DropdownOption(key="all", text="همهٔ گروه‌ها"),
-                 *[ft.DropdownOption(key=k,text=v) for k,v in STAFF_GROUPS]],
+        options=[ft.dropdown.Option(key="all", text="همهٔ گروه‌ها"),
+                 *[ft.dropdown.Option(key=k,text=v) for k,v in STAFF_GROUPS]],
         on_select=lambda e: _change_filter(e, "emp_group"))
 
     _apply(live_employees())
