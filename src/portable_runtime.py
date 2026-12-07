@@ -73,9 +73,9 @@ def stage_runtime(root):
     """Cache only digest-verified immutable tools, not arbitrary DLLs on PATH."""
     source = resources()/'runtime/windows'
     if not source.is_dir():
-        if os.name != 'nt':
-            return None
-        raise RuntimeError('Bundled Windows runtime is missing')
+        # بدون ابزارهای بسته‌شده (مثلاً ساخت دستی) قابلیت‌های شبکه غیرفعال می‌شوند؛
+        # برنامه خود اجرا می‌شود، crash نمی‌کند.
+        return None
     manifest_path = source/'runtime-manifest.json'
     manifest_bytes = manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes)
@@ -187,6 +187,17 @@ def port_open(host, port):
         return False
 
 
+def _pid_alive(pid):
+    """True if *pid* refers to a live process."""
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
 class LocalServices:
     def __init__(self, root):
         self.root = Path(root)
@@ -198,16 +209,47 @@ class LocalServices:
     def acquire(self):
         self.lock = (self.root/'run'/'services.lock').open('a+b')
         self.lock.seek(0)
-        try:
+
+        def take_lock():
             if os.name == 'nt':
                 import msvcrt
                 msvcrt.locking(self.lock.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
                 fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        try:
+            take_lock()
         except OSError:
-            self.lock.close(); self.lock = None
-            raise RuntimeError('Roztash is already running. Use its existing window.')
+            # قفلِ فایل توسط یک processus دیگر نگهداری می‌شود. اگر مالک قفل مرده است
+            # (قفل ناکارآمد/ستا)، آن را Editions می‌گیریم؛ در غیر این صورتinstance فعال است.
+            owner = None
+            self.lock.seek(0)
+            try:
+                owner = int(self.lock.read().strip())
+            except ValueError:
+                owner = None
+            if owner and _pid_alive(owner):
+                self.lock.close()
+                self.lock = None
+                raise RuntimeError(
+                    'Roztash is already running (PID %d). Use its existing window.' % owner)
+            # مالک مرده یا نامشخص است: فایل را با PID خود بنویسیم و قفل را Editions می‌گیریم.
+            self.lock.seek(0)
+            self.lock.truncate()
+            self.lock.write(str(os.getpid()).encode())
+            self.lock.flush()
+            try:
+                take_lock()
+            except OSError:
+                self.lock.close()
+                self.lock = None
+                raise RuntimeError('Roztash is already running. Use its existing window.')
+        # مالکیت خود را برای تشخیص‌های بعدی ثبت می‌کنیم.
+        self.lock.seek(0)
+        self.lock.truncate()
+        self.lock.write(str(os.getpid()).encode())
+        self.lock.flush()
 
     def spawn(self, args, name):
         log = (self.root/'logs'/('service-'+name+'.log')).open('ab', buffering=0)
@@ -245,7 +287,8 @@ class LocalServices:
             return
         tool = tool_path('mosquitto')
         if not tool:
-            raise RuntimeError('Bundled MQTT broker not found')
+            # برکر بسته‌شده نیست: قابلیت‌های broker/tunnel غیرفعال می‌شوند
+            return
         cfg = self.root/'run/mosquitto.conf'
         # Gateway firmware currently uses the trusted local LAN without login.
         # Windows firewall access should be allowed only on private networks.
@@ -255,6 +298,9 @@ class LocalServices:
 
     def start_bridge(self):
         if bridge_healthy():
+            return
+        if not tool_path('mosquitto'):
+            # بدون برکر بسته‌شده، پل داده‌ها راه‌اندازی نمی‌شود
             return
         self.start_broker()
         proc = self.spawn(worker_command('bridge'),'bridge')

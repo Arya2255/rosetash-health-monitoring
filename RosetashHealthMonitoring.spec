@@ -35,4 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    version='C:/Users/ADMINI~1/AppData/Local/Temp/1/bfe1973e-d5ce-4190-8532-dd53264c81d9',
 )

@@ -51,14 +51,19 @@ from views.settings import settings_view  # noqa: E402
 from views.login import login_view  # noqa: E402
 from views.logs import logs_view  # noqa: E402
 from views.diagnostics import diagnostics_view  # noqa: E402
+from views.changelog import changelog_view  # noqa: E402
 from views.network_fix import network_fix_view  # noqa: E402
 from views.provisioning import provisioning_view  # noqa: E402
+from views.esp32_live import esp32_live_view  # noqa: E402
+from views.ble_bands import ble_bands_view  # noqa: E402
 
 BUILDERS = {
     "login": login_view,
     "map": map_view,
     "gateways": gateways_view,
     "provisioning": provisioning_view,
+    "esp32_live": esp32_live_view,
+    "ble_bands": ble_bands_view,
     "dashboard": dashboard_view,
     "live": live_view,
     "employees": employees_view,
@@ -70,6 +75,7 @@ BUILDERS = {
     "settings": settings_view,
     "logs": logs_view,
     "diagnostics": diagnostics_view,
+    "changelog": changelog_view,
     "network_fix": network_fix_view,
 }
 

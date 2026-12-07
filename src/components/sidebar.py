@@ -25,6 +25,9 @@ NAV_ITEMS = [
     ("definitions", "تعاریف پایه", ft.Icons.CATEGORY),
     ("alerts", "هشدارها", ft.Icons.NOTIFICATIONS_ACTIVE),
     ("diagnostics", "ثبت و عیب‌یابی", ft.Icons.BUG_REPORT_OUTLINED),
+    ("esp32_live", "اتصال ESP32", ft.Icons.LAN),
+    ("ble_bands", "مچ‌بندهای بلوتوث", ft.Icons.BLUETOOTH),
+    ("changelog", "تغییرات نسخه", ft.Icons.HISTORY),
     ("settings", "تنظیمات", ft.Icons.SETTINGS),
 ]
 
