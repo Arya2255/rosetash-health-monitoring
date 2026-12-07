@@ -302,7 +302,7 @@ def network_fix_view(app):
         result_text,
         ft.Container(
             content=log_output,
-            border=ft.border.all(1, BORDER),
+            border=ft.border.Border.all(1, BORDER),
             border_radius=8,
             padding=10,
             expand=True,

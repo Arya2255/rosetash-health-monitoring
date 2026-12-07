@@ -224,7 +224,7 @@ def esp32_live_view(app):
             txt("لاگ زنده ESP32", size=14, font=FONT_B, color=INK),
         ], spacing=8),
         log_status,
-        ft.Container(content=log_entries, border=ft.border.all(1, BORDER),
+        ft.Container(content=log_entries, border=ft.border.Border.all(1, BORDER),
                      border_radius=6, padding=8, bgcolor="#FAFBFC"),
     ], spacing=8), pad=14)
 
