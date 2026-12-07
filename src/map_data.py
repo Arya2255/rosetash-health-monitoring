@@ -13,9 +13,9 @@
 
 import os
 
-MAP_IMAGE = "factory-map.jpg"
-MAP_IMAGE_W = 714      # پیکسل تصویر اصلی
-MAP_IMAGE_H = 1280
+MAP_IMAGE = "factory-map.png"
+MAP_IMAGE_W = 1679     # پیکسل تصویر اصلی (افقی)
+MAP_IMAGE_H = 937
 
 # ── گیت‌وی‌های نقشه — نصب‌شده و پیشنهادی ──
 # گیت‌وی نصب‌شده (kind="installed" همراه شناسهٔ واقعی gw) به پل زنده وصل است و

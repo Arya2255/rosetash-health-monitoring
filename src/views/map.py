@@ -22,6 +22,12 @@ from datetime import datetime
 
 import flet as ft
 
+try:
+    import mss
+    _HAS_MSS = True
+except Exception:
+    _HAS_MSS = False
+
 from theme import (
     BORDER, BRAND_RED, FONT, FONT_B, FONT_MED, INK, OK, TEXT_MAIN, TEXT_MUTED,
     WARN, WHITE, fa_clock, fa_num, txt,
@@ -560,6 +566,21 @@ def map_view(app):
     def _toggle_fullscreen(e):
         state["map_fullscreen"] = not bool(state.get("map_fullscreen"))
         app.render()
+        # گرفتن تصویر کل صفحه نمایش ویندوز وقتی کاربر دکمهٔ تمام‌صفحه را می‌زند
+        try:
+            if _HAS_MSS:
+                from datetime import datetime as _dt
+                with mss.mss() as sct:
+                    monitor = sct.monitors[0]  # کل صفحه نمایش
+                    shot = sct.grab(monitor)
+                    ts = _dt.now().strftime("%Y%m%d_%H%M%S")
+                    fname = f"screen_{ts}.png"
+                    mss.tools.to_png(shot.rgb, shot.size, output=fname)
+                app.snack(f"تصویر کل صفحه ذخیره شد: {fname}")
+            else:
+                app.snack("کتابخانه mss نصب نشده است — pip install mss")
+        except Exception as ex:
+            app.snack(f"گرفتن تصویر صفحه ناموفق بود: {ex}")
 
     # نقش کاربر
     my_role = app.state.get("role", "viewer")
