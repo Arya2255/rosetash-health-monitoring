@@ -5,8 +5,8 @@ a = Analysis(
     ['src/main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
-    hiddenimports=[],
+    datas=[('C:/Users/Administrator/OpenBot/Shared/rosetash-health-monitoring/.venv/Lib/site-packages/flet_web/web', 'flet_web/web')],
+    hiddenimports=['flet_web'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -35,5 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    version='C:/Users/ADMINI~1/AppData/Local/Temp/1/a560c748-2051-4ad1-98bd-4bc92e8fb064',
+    version='C:/Users/ADMINI~1/AppData/Local/Temp/2/b8504320-144d-4e21-8b13-65feea829580',
 )
