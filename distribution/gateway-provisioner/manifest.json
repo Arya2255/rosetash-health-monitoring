@@ -1,7 +1,7 @@
 {
   "schema": "roztash-gateway-bundle/v1",
   "built_at": "2026-11-19T11:24:15+03:30",
-  "fw_version": "0.5.4-diagnostics",
+  "fw_version": "0.5.6-esp32-diagnostics",
   "fqbn": "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=min_spiffs,CDCOnBoot=cdc",
   "core": "esp32:esp32 3.3.12",
   "flash": {
