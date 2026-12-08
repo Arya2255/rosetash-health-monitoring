@@ -223,6 +223,42 @@ def send_measure(mac: str, *, actor: str, vitals_type: str = "hr"):
     return ok, message
 
 
+def send_gateway_measure(gw: str, *, actor: str) -> tuple[bool, str]:
+    """درخواست اندازه‌گیری دما و رطوبت از یک گیت‌وی خاص (DHT11).
+
+    پل دستور اندازه‌گیری دما/رطوبت را به گیت‌وی می‌فرستد؛ نتیجه real-time
+    در اسنaphot gateway라운드 می‌آید و روی نقشه نمایش داده می‌شود.
+    """
+    if MODE == "0":
+        return False, "حالت زنده خاموش است"
+    gw = str(gw or "").strip().lower()
+    if not gw:
+        return False, "شناسهٔ گیت‌وی خالی است"
+    path = "/api/gateways/measure"
+    actor = str(actor or "").strip().lower()
+    body = json.dumps({"actor": actor, "gw": gw, "vitals_type": "temp_humidity"},
+                      ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json", **sign_request("POST", path, body, actor)}
+    try:
+        req = urllib.request.Request(BRIDGE + path, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=8.0) as response:
+            doc = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            doc = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, OSError):
+            return False, "پل درخواست را رد کرد"
+    except Exception as exc:
+        applog.error("گیت‌وی اندازه‌گیری دما/رطوبت ناموفق — %s: %s", gw,
+                     type(exc).__name__, exc)
+        return False, "پل پاسخ نداد"
+    if doc.get("ok"):
+        _cache["t"] = 0.0
+        return True, "درخواست اندازه‌گیری دما و رطوبت به گیت‌وی ارسال شد"
+    error = str(doc.get("error") or "")
+    return False, _ERROR_FA.get(error, error or "اندازه‌گیری دما و رطوبت پذیرفته نشد")
+
+
 # ─────────────────────── دفتر کارکنان — روی پل ───────────────────────
 
 # ترجمهٔ خطاهای پل به پیام فارسی برای نمایش
@@ -258,6 +294,9 @@ _ERROR_FA = {
     "emergency vibration is only for HSE": "لرزش اضطراری فقط برای مچ‌بند گروه ایمنی مجاز است",
     "diagnostic busy": "یک آزمون دیگر روی این گیت‌وی در حال اجراست",
     "publish failed": "فرمان آزمون به گیت‌وی ارسال نشد؛ اتصال پیام‌رسان را بررسی کنید",
+    "gateway no temp sensor": "این گیت‌وی سنسور دما و رطوبت (DHT11) فعال ندارد",
+    "gateway measure busy": "گیت‌وی قبلاً در حال اندازه‌گیری دما و رطوبت است",
+    "gateway temp timeout": "مهلت اندازه‌گیری دما و رطوبت به پایان رسید؛ دوباره تلاش کنید",
 
 }
 

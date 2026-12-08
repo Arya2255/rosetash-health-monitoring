@@ -23,7 +23,7 @@ from theme import (
     TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_num, txt,
 )
 import data as gateway_data
-from data import live_gateways, can_manage_gateways
+from data import live_gateways, can_manage_gateways, send_gateway_measure
 from components.common import SHADOW, card, rel_age, section_header
 from components.gateway_form import (
     open_gateway_delete, open_gateway_form,
@@ -139,7 +139,7 @@ def _placed_chip(item):
 
 
 def _gw_card_row(item, on_edit=None, on_delete=None, on_map=None, actions=True,
-                 can_edit=True, on_define=None):
+                 can_edit=True, on_define=None, on_measure_temp=None):
     """کارت یک گیت‌وی — چیپ‌های وضعیت، زیرنویس و دکمه‌های اقدام."""
     gid = str(item.get("gw") or "—")
     label = item.get("label") or gid
@@ -154,6 +154,11 @@ def _gw_card_row(item, on_edit=None, on_delete=None, on_map=None, actions=True,
         subs.append(str(item["zone"]))
     if item.get("age_s") is not None:
         subs.append(f"آخرین تماس {rel_age(item['age_s'])}")
+    # دما و رطوبت اگر سنسور DHT11 فعال باشد
+    temp = item.get("temperature")
+    humidity = item.get("humidity")
+    if temp is not None and humidity is not None:
+        subs.append(f"دما {fa_num(round(temp, 1))}℃ — رطوبت {fa_num(round(humidity))}٪")
     buttons = []
     if actions:
         buttons = [
@@ -166,6 +171,12 @@ def _gw_card_row(item, on_edit=None, on_delete=None, on_map=None, actions=True,
                           icon_size=18, icon_color=OFFLINE if can_edit else TEXT_MUTED,
                           on_click=on_delete if can_edit else None, disabled=not can_edit),
         ]
+        if item.get("has_dht") and on_measure_temp:
+            buttons.append(ft.IconButton(
+                ft.Icons.THERMOSTAT, tooltip="اندازه‌گیری دستی دما و رطوبت",
+                icon_size=18, icon_color=INK,
+                on_click=lambda e, gw=gid: on_measure_temp(gw),
+            ))
     elif on_define is not None and can_edit:
         buttons.append(ft.Button(
             "تعریف", icon=ft.Icons.ADD, data="gateway:define:" + gid,
@@ -449,8 +460,18 @@ def gateways_view(app):
             def on_delete(e, item=item):
                 open_gateway_delete(app, item, on_done=_refresh)
 
+            async def _measure_temp(gw):
+                actor = str(app.state.get("admin_email") or "").strip().lower()
+                if not actor:
+                    app.snack("ابتدا وارد سیستم شوید")
+                    return
+                ok, msg = await asyncio.to_thread(
+                    send_gateway_measure, gw, actor=actor)
+                app.snack(msg)
+
             list_col.controls.append(
-                _gw_card_row(item, on_edit, on_delete, on_map, can_edit=can_edit))
+                _gw_card_row(item, on_edit, on_delete, on_map, can_edit=can_edit,
+                             on_measure_temp=_measure_temp))
     elif bridge_up:
         list_col.controls.append(txt(
             "هنوز گیت‌ویی تعریف نشده — با «گیت‌وی جدید» شروع کن. برای هر "
