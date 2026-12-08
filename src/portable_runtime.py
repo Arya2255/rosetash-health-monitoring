@@ -86,6 +86,10 @@ def stage_runtime(root):
         if Path(name).is_absolute() or '..' in parts:
             raise ValueError('Invalid runtime file path')
         original, dest = source/name, target/name
+        # Missing bundled binaries are skipped gracefully — they can be
+        # added to runtime/windows/ later without breaking source runs.
+        if not original.is_file():
+            continue
         if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == expected['sha256']:
             continue
         data = original.read_bytes()
@@ -193,6 +197,7 @@ class LocalServices:
         self.children = []
         self.files = []
         self.broker = None
+        self.tunnel = None
         self.lock = None
 
     def acquire(self):
@@ -245,13 +250,58 @@ class LocalServices:
             return
         tool = tool_path('mosquitto')
         if not tool:
-            raise RuntimeError('Bundled MQTT broker not found')
+            # Broker missing is not fatal — user may run their own MQTT broker.
+            applog = None
+            try:
+                import applog as _applog
+                _applog.info('MQTT broker binary not found — continuing without embedded broker')
+            except Exception:
+                pass
+            return
         cfg = self.root/'run/mosquitto.conf'
         # Gateway firmware currently uses the trusted local LAN without login.
         # Windows firewall access should be allowed only on private networks.
         cfg.write_text(f'listener {port} 0.0.0.0\nallow_anonymous true\npersistence false\n',encoding='utf-8')
         self.broker = self.spawn([tool,'-c',str(cfg)],'mqtt')
         self.wait(lambda:port_open(host,port),self.broker,'MQTT broker')
+
+    def start_tunnel(self):
+        """Balā āvardan-e tūnel cloudflared hamrāh bā barnameh."""
+        tool = tool_path('cloudflared') or shutil.which('cloudflared')
+        if not tool:
+            return
+        tok = os.environ.get('TUNNEL_TOKEN') or os.environ.get('ROZTASH_CF_API_TOKEN')
+        if not tok:
+            return
+        # Tūnel hālā jāy-e digar chāl shode ast — dobāre āghāz nakonim.
+        pid_path = self.root/'run'/'cloudflared.pid'
+        try:
+            old_pid = int(pid_path.read_text() or "0")
+            if old_pid > 0:
+                import subprocess as _sp
+                out = _sp.run(['tasklist','/FI','PID eq %d'%old_pid],
+                              capture_output=True, text=True, timeout=8).stdout
+                if str(old_pid) in out:
+                    return
+        except Exception:
+            pass
+        log = (self.root/'logs'/'service-tunnel.log').open('ab', buffering=0)
+        self.files.append(log)
+        env = dict(os.environ)
+        env['TUNNEL_TOKEN'] = tok
+        kwargs = {}
+        if os.name == 'nt':
+            kwargs['creationflags'] = subprocess.CREATE_NO_WINDOW
+        else:
+            kwargs['start_new_session'] = True
+        proc = subprocess.Popen(
+            [tool,'--no-autoupdate','tunnel','run','--protocol','http2'],
+            stdout=log, stderr=subprocess.STDOUT, env=env, **kwargs)
+        self.children.append(proc)
+        try:
+            pid_path.write_text(str(proc.pid), encoding='utf-8')
+        except Exception:
+            pass
 
     def start_bridge(self):
         if bridge_healthy():
@@ -291,15 +341,21 @@ class LocalServices:
 
 def start_services(web=False):
     global _OWNER
-    if not should_bootstrap():
-        return None
     root = initialize()
     services = LocalServices(root)
     try:
         services.acquire()
-        services.start_bridge()
-        if not web:
-            services.start_web()
+        # Mosquitto broker + cloudflared tunnel run in every mode —
+        # portable (ROZTASH_PORTABLE=1), frozen EXE, and plain
+        # `python src/main.py`. They start together with the program
+        # and stop when the program stops.
+        services.start_broker()
+        services.start_tunnel()
+        # Bridge + web workers only in portable/frozen mode.
+        if should_bootstrap():
+            services.start_bridge()
+            if not web:
+                services.start_web()
     except Exception:
         services.close()
         raise
