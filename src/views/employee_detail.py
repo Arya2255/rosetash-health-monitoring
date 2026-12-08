@@ -707,7 +707,7 @@ def employee_detail_view(app):
                 size=12, font=FONT, color=TEXT_MUTED),
             ft.Row([
                 mini_caption(ft.Icons.WATCH, emp["band"]),
-                mini_caption(ft.Icons.BATTERY_FULL, f'{fa_num(emp["battery"])}٪ باتری'),
+                mini_caption(ft.Icons.BATTERY_FULL, f'{fa_num(emp["battery"])}٪ باتری' if emp["battery"] is not None else "باتری —"),
                 mini_caption(ft.Icons.WIFI, f'سیگنال {emp["signal"]}'),
             ], spacing=14, wrap=True, run_spacing=6),
         ], spacing=3, expand=True),
@@ -756,7 +756,7 @@ def employee_detail_view(app):
             "دمای بدن", fa_num(emp["temp"]) if emp["temp"] else "—", "درجه",
             "محدودهٔ نرمال: ۳۶٫۲ تا ۳۷٫۲", ft.Icons.THERMOSTAT, INK, "#E9EBEE")),
         ft.Container(expand=True, content=_vital_card(
-            "مچ‌بند", fa_num(emp["battery"]) + "٪", "باتری",
+            "مچ‌بند", f'{fa_num(emp["battery"])}٪' if emp["battery"] is not None else "—", "باتری",
             f'آخرین ارتباط: {fa_num(emp["last_seen"])} ثانیه پیش', ft.Icons.WATCH,
             INK, "#E9EBEE")),
     ], spacing=14)

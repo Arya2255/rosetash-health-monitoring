@@ -116,7 +116,7 @@ for _i, (_n, _d, _l, _s, _st, _loc, _hr, _sp, _pr, _note) in enumerate(_ROWS, st
         "hr": _hr,
         "spo2": _sp,
         "temp": round(random.uniform(36.4, 37.0), 1) if _st != "off" else None,
-        "battery": random.choice([64, 71, 78, 82, 86, 91, 23, 96, 88, 74]),
+        "battery": None,
         "signal": random.choice(["عالی", "خوب", "خوب", "متوسط"]),
         "location": _loc,
         "last_seen": random.randint(4, 90) if _st != "off" else random.randint(300, 900),
