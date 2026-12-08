@@ -48,6 +48,9 @@ _MEASUREMENT_ERRORS = {
     "publish failed": "فرمان به پیام‌رسان محلی نرسید",
 }
 
+# وارد دستی اکسیژن خون — مقدار تایپ‌شده توسط مدیر (یا وقتی مچ‌بند در دسترس نباشد)
+_manual_spo2: dict[str, int | None] = {}
+
 
 def _find(emp_id):
     return next((e for e in EMPLOYEES if e["id"] == emp_id), None)
@@ -243,12 +246,13 @@ def _live_detail(app, mac):
         btn_measure.disabled = not allowed or measurement_busy or bool(awaiting_until) or status in pending_statuses
         btn_measure_spo2.disabled = not allowed or measurement_busy or bool(awaiting_until) or status in pending_statuses
 
-    async def _send_measurement(actor, vitals_type="hr"):
+    async def _send_measurement(actor, vitals_type="hr", next_vitals_type=None):
         nonlocal measurement_busy, awaiting_until
         if not _measurement_active() or state.get("admin_email") != actor:
             return
         from data import send_measure
 
+        type_label = "اکسیژن خون" if vitals_type == "spo2" else "ضربان قلب"
         try:
             ok, message = await asyncio.to_thread(send_measure, mac, actor=actor, vitals_type=vitals_type)
         except Exception:
@@ -256,11 +260,32 @@ def _live_detail(app, mac):
         if not _measurement_active() or state.get("admin_email") != actor:
             return
         measure_feedback.value = message or (
-            "درخواست اندازه‌گیری پذیرفته شد؛ منتظر دریافت داده هستیم"
-            if ok else "درخواست اندازه‌گیری رد شد")
+            f"درخواست اندازه‌گیری {type_label} پذیرفته شد؛ منتظر دریافت داده هستیم"
+            if ok else f"درخواست اندازه‌گیری {type_label} رد شد")
         measure_feedback.color = TEXT_MUTED if ok else DANGER
+        try:
+            app.page.update()
+        except RuntimeError:
+            return
+
+        if next_vitals_type:
+            # با هر بار پایش ضربان قلب، اکسیژن خون هم پایش شود
+            if not ok:
+                measurement_busy = False
+                btn_measure.disabled = False
+                btn_measure_spo2.disabled = False
+                _apply_measurement(current_emp["value"])
+                try:
+                    app.page.update()
+                except RuntimeError:
+                    return
+            await _send_measurement(actor, next_vitals_type)
+            return
+
         awaiting_until = time.monotonic() + 125 if ok else 0.0
         measurement_busy = False
+        btn_measure.disabled = False
+        btn_measure_spo2.disabled = False
         _apply_measurement(current_emp["value"])
         try:
             app.page.update()
@@ -286,11 +311,12 @@ def _live_detail(app, mac):
             return
         measurement_busy = True
         btn_measure.disabled = True
-        measure_feedback.value = "درخواست اندازه‌گیری در حال ارسال…"
+        btn_measure_spo2.disabled = True
+        measure_feedback.value = "درخواست اندازه‌گیری ضربان قلب و اکسیژن خون در حال ارسال…"
         measure_feedback.color = TEXT_MUTED
         app.page.update()
         if hasattr(app.page, "run_task"):
-            app.page.run_task(_send_measurement, state["admin_email"], "hr")
+            app.page.run_task(_send_measurement, state["admin_email"], "hr", "spo2")
         else:
             measurement_busy = False
             btn_measure.disabled = False
@@ -365,11 +391,59 @@ def _live_detail(app, mac):
         style=ft.ButtonStyle(bgcolor="#1A5FB4", color=WHITE,
                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),
     )
+    # ── ورود دستی اکسیژن خون — مقدارỉ تایپ‌شده توسط مدیر ──
+    spo2_manual_input = ft.TextField(
+        label="اكسيژن خون (٪)",
+        hint_text="مقدار ۷۰ تا ۱۰۰",
+        width=140,
+        input_filter=ft.InputFilter(
+            allow=True,
+            regex_string=r"[0-9]*",
+            replacement_string=""
+        ),
+        on_submit=lambda e: _on_manual_spo2(),
+    )
+
+    def _on_manual_spo2():
+        """ذخیرهٔ مقدار دستی اکسیژن خون و نمایش فوری."""
+        raw = (spo2_manual_input.value or "").strip()
+        if not raw:
+            return
+        try:
+            val = int(raw)
+        except ValueError:
+            measure_feedback.value = "مقدار معتبر نیست (عدد ۷۰–۱۰۰)"
+            measure_feedback.color = DANGER
+            app.page.update()
+            return
+        if val < 70 or val > 100:
+            measure_feedback.value = "مقدار خارج از بازهٔ ۷۰–۱۰۰٪ است"
+            measure_feedback.color = DANGER
+            app.page.update()
+            return
+        _manual_spo2[mac] = val
+        spo2_manual_input.value = ""
+        measure_feedback.value = f"اکسیژن خون دستی ثبت شد: {fa_num(val)}٪"
+        measure_feedback.color = OK
+        try:
+            app.page.update()
+        except RuntimeError:
+            pass
+
+    btn_manual_spo2 = ft.Button(
+        "ثبت دستی", icon=ft.Icons.SAVE, height=40,
+        on_click=lambda e: _on_manual_spo2(),
+        style=ft.ButtonStyle(bgcolor="#2E7D32", color=WHITE,
+                             shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+    )
+
     if is_phone(app):
         # موبایل: دکمه‌ها زیر هم — چیپ اتصال در ردیف خودش
         actions = card(ft.Column([
             ft.Row([conn_chip], alignment=ft.MainAxisAlignment.END),
             ft.Row([btn_vib, btn_measure, btn_measure_spo2, edit_btn, del_btn], spacing=10,
+                   wrap=True, run_spacing=8),
+            ft.Row([spo2_manual_input, btn_manual_spo2], spacing=10,
                    wrap=True, run_spacing=8),
             measure_feedback,
         ], spacing=10), pad=12)
@@ -379,6 +453,8 @@ def _live_detail(app, mac):
                 btn_vib,
                 btn_measure,
                 btn_measure_spo2,
+                spo2_manual_input,
+                btn_manual_spo2,
                 edit_btn,
                 del_btn,
                 ft.Container(expand=True),
@@ -595,7 +671,12 @@ def _live_detail(app, mac):
             hr_sub.value = "در انتظار پنجرهٔ سلامت…"
 
         sp = v.get("spo2")
-        if sp is not None:
+        manual_sp = _manual_spo2.get(mac)
+        if manual_sp is not None:
+            spo2_value.value = fa_num(manual_sp)
+            spo2_value.color = OK if manual_sp >= 95 else WARN
+            spo2_sub.value = f"ورود دستی — {fa_num(manual_sp)}٪"
+        elif sp is not None:
             spo2_value.value = fa_num(sp)
             spo2_value.color = OK if sp >= 95 else WARN
             spo2_sub.value = f'خوانده‌شده {rel_age(v.get("readings_age_s"))}'
