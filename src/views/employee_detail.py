@@ -195,7 +195,7 @@ def _live_detail(app, mac):
                 and state.get("empd_gen") == gen)
 
     def _measurement_allowed(employee):
-        return bool(employee and employee.get("registered") and employee.get("scan_allowed")
+        return bool(employee and employee.get("registered")
                     and not employee.get("scan_paused") and state.get("logged_in")
                     and state.get("admin_email"))
 
@@ -302,7 +302,7 @@ def _live_detail(app, mac):
             measure_feedback.color = DANGER
             app.page.update()
             return
-        if not employee.get("scan_allowed") or employee.get("scan_paused"):
+        if employee.get("scan_paused"):
             measure_feedback.value = monitoring_reason_text(employee) or "پایش در حال حاضر مجاز نیست"
             measure_feedback.color = TEXT_MUTED
             app.page.update()
@@ -333,7 +333,7 @@ def _live_detail(app, mac):
             measure_feedback.color = DANGER
             app.page.update()
             return
-        if not employee.get("scan_allowed") or employee.get("scan_paused"):
+        if employee.get("scan_paused"):
             measure_feedback.value = monitoring_reason_text(employee) or "پایش در حال حاضر مجاز نیست"
             measure_feedback.color = TEXT_MUTED
             app.page.update()
@@ -377,16 +377,14 @@ def _live_detail(app, mac):
                                              shape=ft.RoundedRectangleBorder(radius=R_BTN)))
     btn_measure = ft.Button(
         "اندازه‌گیری دستی ضربان", icon=ft.Icons.MONITOR_HEART, height=40,
-        disabled=not bool(emp0.get("registered") and emp0.get("scan_allowed")
-                          and not emp0.get("scan_paused")),
+        disabled=not bool(emp0.get("registered") and not emp0.get("scan_paused")),
         on_click=_on_measure, data="employee:measure_hr",
         style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),
     )
     btn_measure_spo2 = ft.Button(
         "اندازه‌گیری دستی اکسیژن خون", icon=ft.Icons.WATER_DROP, height=40,
-        disabled=not bool(emp0.get("registered") and emp0.get("scan_allowed")
-                          and not emp0.get("scan_paused")),
+        disabled=not bool(emp0.get("registered") and not emp0.get("scan_paused")),
         on_click=_on_measure_spo2, data="employee:measure_spo2",
         style=ft.ButtonStyle(bgcolor="#1A5FB4", color=WHITE,
                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),
