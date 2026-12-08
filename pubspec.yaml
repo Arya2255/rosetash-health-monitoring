@@ -1,0 +1,29 @@
+name: rosetash_health_monitoring
+description: Roztash employee health monitoring — Flet (Flutter) desktop app.
+publish_to: "none"
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+  flutter: ">=3.19.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+
+  # Assets — factory map and other bundled resources
+  assets:
+    - assets/factory-map.png
+    - assets/mosquitto.conf
+    - assets/logo-colored.png
+    - assets/logo-white.png
+
+  # Flutter fonts (used by Flet theme)
+  fonts:
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn-Regular.ttf
+        - asset: assets/fonts/Vazirmatn-Bold.ttf
+          weight: 700
