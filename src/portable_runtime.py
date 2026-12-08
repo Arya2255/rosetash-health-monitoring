@@ -73,9 +73,9 @@ def stage_runtime(root):
     """Cache only digest-verified immutable tools, not arbitrary DLLs on PATH."""
     source = resources()/'runtime/windows'
     if not source.is_dir():
-        if os.name != 'nt':
-            return None
-        raise RuntimeError('Bundled Windows runtime is missing')
+        # فöldر runtime در اجرای سورس (بر خلاف 빌د فROZEEN) وجود
+        # نداشته باشد — خطا نده؛ سرویس‌ها بدون باینری همراه اجرا می‌شوند.
+        return None
     manifest_path = source/'runtime-manifest.json'
     manifest_bytes = manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes)
