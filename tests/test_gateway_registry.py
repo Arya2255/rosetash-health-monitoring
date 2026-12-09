@@ -23,18 +23,21 @@ def main() -> None:
     # ── ثبت گیت‌وی با شناسهٔ دستی + موقعیت ──
     ok, err = bridge.upsert_gateway({
         "gw": "gw-filter-2", "label": "سالن فیلتر ۲", "zone": "فیلتر",
-        "kind": "proposed", "x": 0.3, "y": 0.4})
+        "kind": "installed", "x": 0.3, "y": 0.4})
     assert ok and err == "", (ok, err)
     row = bridge.gateways_registry_list()[0]
     assert row["gw"] == "gw-filter-2" and row["label"] == "سالن فیلتر ۲"
-    assert abs(row["x"] - 0.3) < 1e-9 and row["kind"] == "proposed"
+    assert abs(row["x"] - 0.3) < 1e-9 and row["kind"] == "installed"
 
     # ── ویرایش جزئی: فقط y عوض شود، بقیه بماند ──
     ok, _ = bridge.upsert_gateway({"gw": "gw-filter-2", "y": 0.5})
     assert ok
     row = [r for r in bridge.gateways_registry_list() if r["gw"] == "gw-filter-2"][0]
     assert row["label"] == "سالن فیلتر ۲" and abs(row["x"] - 0.3) < 1e-9
-    assert abs(row["y"] - 0.5) < 1e-9 and row["kind"] == "proposed"
+    assert abs(row["y"] - 0.5) < 1e-9 and row["kind"] == "installed"
+
+    # ── گیت‌وی «پیشنهادی» دیگر پذیرفته نمی‌شود ──
+    assert bridge.upsert_gateway({"gw": "gw-prop", "kind": "proposed"}) == (False, "invalid kind")
 
     # ── اعتبارسنجی‌ها ──
     assert bridge.upsert_gateway({"gw": "bad gw!", "label": "x"}) == (False, "invalid gw")

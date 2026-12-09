@@ -35,7 +35,7 @@ from components.common import card, section_header
 from components.gateway_form import open_gateway_form
 
 _RATIO = MAP_IMAGE_W / MAP_IMAGE_H
-_COLOR = {"proposed": WARN, "installed": OK}
+_COLOR = {"installed": OK}
 _DISCOVERED = "#9AA0A6"   # گیت‌وی کشف‌شده از شبکه که هنوز تعریف نشده
 _ENTRY_COLOR = "#5B6B7B"
 _BAND_COLOR = "#1A5FB4"
@@ -258,7 +258,7 @@ def _worker_dots(W, H, doc=None, rows=None):
 def _gw_row(n, item):
     """ردیف فهرست گیت‌وی — هم‌شماره با نشانگر روی نقشه.
 
-    ردیف دفتر پل: وضعیت زنده، جنس (نصب‌شده/پیشنهادی) و چیده‌شدن روی نقشه.
+    ردیف دفتر پل: وضعیت زنده و چیده‌شدن روی نقشه.
     """
     kind = item.get("kind")
     registered = item.get("registered")
@@ -270,8 +270,6 @@ def _gw_row(n, item):
         sub = f"نصب‌شده — {item.get('gw') or '—'}"
         if item.get("testing"):
             sub += " — در حال تست فاصله"
-    else:
-        sub = "پیشنهادی — در انتظار تست میدانی"
     if item.get("gw") and registered is not False:
         if item.get("online"):
             sub += " — آنلاین"
@@ -313,7 +311,6 @@ def _legend_card():
 
     return card(ft.Column([
         txt("راهنمای نقشه", size=14, font=FONT_B, color=INK),
-        item(WARN, "نقطهٔ پیشنهادی نصب گیت‌وی — غیرقطعی"),
         item(OK, "گیت‌وی نصب‌شده — دادهٔ زنده"),
         item(_DISCOVERED, "گیت‌وی کشف‌شده — هنوز تعریف نشده"),
         item(_BAND_COLOR, "مچ‌بند در دید — برچسب ≈ فاصلهٔ تخمینی"),

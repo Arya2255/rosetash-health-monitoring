@@ -58,8 +58,12 @@ class IsolatedBridge(unittest.TestCase):
         bridge.db().commit()
 
     def gateway(self, gw, x, y, zone=None, kind="installed"):
-        self.assertEqual(bridge.upsert_gateway({"gw": gw, "kind": kind, "x": x, "y": y,
+        self.assertEqual(bridge.upsert_gateway({"gw": gw, "kind": "installed", "x": x, "y": y,
                                                "zone": zone or gw}), (True, ""))
+        if kind != "installed":
+            # ردیف قدیمی «پیشنهادی» — دیگر از API ساخته نمی‌شود، فقط مستقیم برای تست
+            bridge.db().execute("UPDATE gateway_registry SET kind=? WHERE gw=?", (kind, gw))
+            bridge.db().commit()
 
     def presence(self, gw, rssi, at=NOW, mac=MAC):
         bridge.ingest(f"roztash/{gw}/presence", json.dumps({"bands": [{"mac": mac, "rssi": rssi}]}), at)
