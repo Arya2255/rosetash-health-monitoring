@@ -1,0 +1,26 @@
+{
+  "mosquitto/mosquitto.exe": {
+    "sha256": "26d7cdc5037bb4370cd93ad60c6225c200bd433deb56e720f2d7301ac7a8fcff",
+    "size": 345088
+  },
+  "mosquitto/mosquitto.dll": {
+    "sha256": "61ceebec10c4f9d8df41fa76e761ab18bd0013050f025dba1542e9c257cfa28a",
+    "size": 84480
+  },
+  "mosquitto/libcrypto-3-x64.dll": {
+    "sha256": "d3305d56f91a57e452150ea4efe9f121564ec9e5ef4e5a2c13ad451fc72d94e3",
+    "size": 5326848
+  },
+  "mosquitto/libssl-3-x64.dll": {
+    "sha256": "1f1a226fabd4f6078dba24186a73714944a396ebac8ba4f10f14eb9e8e790d90",
+    "size": 871424
+  },
+  "mosquitto/cjson.dll": {
+    "sha256": "03e5fc7812741175b9220dc6a85ad787401293fb4af69c264918a6f84d6f6f04",
+    "size": 35328
+  },
+  "mosquitto/libmicrohttpd-dll.dll": {
+    "sha256": "058e424fe672c996beaaf9554e264f913edfd1aba089ff079adef763a818d73f",
+    "size": 214016
+  }
+}
