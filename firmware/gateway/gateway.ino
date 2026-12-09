@@ -150,6 +150,8 @@ static void pickNextBand() {
   const bool vitals = (health_schedule.generation() % kVitalsEveryN) == 0;
   if (!ble.startHealth(mac.data(), vitals))
     mqtt.publishEvent("measure_fail", mac.data(), "job could not start");
+  else
+    mqtt.publishEvent("scan_started", mac.data(), "");
 }
 
 // خواندن سنسور DHT11.
@@ -374,8 +376,10 @@ void loop() {
                                  sizeof request_id)) {
         if (!ble.startHealth(cmac, vitals, request_id))
           mqtt.finishManualMeasure("measure_fail", "job_could_not_start");
-        else
+        else {
           mqtt.manualMeasureStarted();
+          mqtt.publishEvent("scan_started", cmac, "");
+        }
       } else if (mqtt.takeCommand(act, sizeof act, cmac, sizeof cmac, &emergency,
                            &repeats, &completed_pulses)) {
         if (strcmp(act, "vibrate") == 0) {
