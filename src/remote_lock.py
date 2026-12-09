@@ -2,7 +2,7 @@
 """قفل از راه دور با متغیر ابری.
 
 - آدرس وضعیت: LOCK_URL، JSON با کلید ``locked`` (true = قفل، false = کار می‌کند).
-- وضعیت یک‌بار در ماه گرفته می‌شود (وقتی اینترنت هست).
+- وقتی اینترنت هست، وضعیت هر ۱۰ دقیقه گرفته می‌شود.
 - وقتی اینترنت نیست: آخرین وضعیت معلوم نگه داشته می‌شود و هر ۱ ساعت دوباره امتحان
   می‌شود تا به محض وصل شدن، وضعیت تازه گرفته شود.
 - مهلت یک‌ماهه: اگر ۳۰ روز پیاپی وضعیت گرفته نشد، برنامه قفل می‌شود تا وقتی
@@ -21,7 +21,7 @@ from state_paths import config_file
 
 LOCK_URL = os.environ.get("ROZTASH_LOCK_URL") or "https://roztash-lock.bbcd3146.workers.dev/lock"
 USER_AGENT = "RoztashHealthMonitoring/0.5 (remote-lock)"
-ONLINE_EVERY = 30 * 24 * 3600   # یک‌بار در ماه
+ONLINE_EVERY = 10 * 60           # وقتی اینترنت هست: هر ۱۰ دقیقه (تا قفل سریع اعمال شود)
 OFFLINE_EVERY = 3600            # وقتی اینترنت نیست: هر ساعت تا وصل شدن
 GRACE_SECONDS = 30 * 24 * 3600
 STATE_FILE = str(config_file("remote_lock_state.json"))
