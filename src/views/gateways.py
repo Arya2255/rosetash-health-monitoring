@@ -138,6 +138,12 @@ def _placed_chip(item):
     return _chip("چیده‌نشده", TEXT_MUTED, _BG_GRAY)
 
 
+def _pct_text(value) -> str:
+    """درصد: بدون اعشار وقتی صحیح است، با یک رقم وقتی اصلاح نیم‌درصدی دارد (۵۲٫۵ ولی ۵۵)."""
+    val = float(value)
+    return fa_num(f"{val:.0f}" if val.is_integer() else f"{val:.1f}")
+
+
 def _gw_card_row(item, on_edit=None, on_delete=None, on_map=None, actions=True,
                  can_edit=True, on_define=None, on_measure_temp=None):
     """کارت یک گیت‌وی — چیپ‌های وضعیت، زیرنویس و دکمه‌های اقدام."""
@@ -158,7 +164,15 @@ def _gw_card_row(item, on_edit=None, on_delete=None, on_map=None, actions=True,
     temp = item.get("temperature")
     humidity = item.get("humidity")
     if temp is not None and humidity is not None:
-        subs.append(f"دما {fa_num(round(temp, 1))}℃ — رطوبت {fa_num(round(humidity))}٪")
+        line = f"دما {fa_num(round(temp, 1))}℃ — رطوبت {_pct_text(humidity)}٪"
+        raw_t, raw_h = item.get("temperature_raw"), item.get("humidity_raw")
+        if raw_t is not None and raw_h is not None:
+            # خام و افست کنار هم: کاربر می‌بیند چه تنظیمی روی خوانش اعمال شده
+            off_t = float(item.get("temp_offset") or 0.0)
+            off_h = float(item.get("humidity_offset") or 0.0)
+            line += (f" (خام {fa_num(round(raw_t, 1))}℃ / {_pct_text(raw_h)}٪ ،"
+                     f" افست {fa_num(f'{off_t:+.1f}')}℃ / {fa_num(f'{off_h:+.1f}')}٪)")
+        subs.append(line)
     buttons = []
     if actions:
         buttons = [
