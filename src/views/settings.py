@@ -19,6 +19,7 @@ from data import (
     get_admin_name, set_admin_name,
 )
 from admin_roles import DEFAULT_OWNER, set_admin_login
+from app_info import APP_VERSION, latest_changes
 
 
 def _perm_chip(label):
@@ -458,10 +459,15 @@ def settings_view(app):
     # ═══════════ دربارهٔ سامانه — همه ═══════════
     about_card = card(ft.Column([
         txt("دربارهٔ سامانه", size=15, font=FONT_B, color=INK),
-        kv_row("نسخه", "۰٫۱ — نمونهٔ اولیهٔ رابط کاربری"),
+        kv_row("نسخه", f"{APP_VERSION} — {latest_changes(1)[0]['date']}"),
         kv_row("برند", "موتوسل — کارخانه رزتاش"),
         kv_row("فناوری", "Flet — دسکتاپ اتاق HSE"),
         kv_row("وضعیت داده‌ها", "نمایشی — اتصال به بک‌اند در فاز ۲"),
+        txt("لیست تغییرات", size=13, font=FONT_B, color=INK),
+        *[ft.Column([
+            txt(f"نسخهٔ {entry['version']} — {entry['date']}", size=12, font=FONT_MED, color=INK),
+            *[txt(f"• {change}", size=11, font=FONT, color=TEXT_MUTED) for change in entry["changes"]],
+        ], spacing=3) for entry in latest_changes(3)],
         txt("مستندات کامل طراحی در فایل DESIGN.md مخزن پروژه", size=11,
             font=FONT, color=TEXT_MUTED),
     ], spacing=8), pad=18)

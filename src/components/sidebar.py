@@ -7,6 +7,7 @@
 
 import flet as ft
 from data import can_view_settings
+from app_info import APP_VERSION
 
 from theme import (
     BRAND_RED, FONT, FONT_B, FONT_MED, SIDE_ACTIVE, SIDE_BG, SIDE_MUTED,
@@ -94,7 +95,7 @@ def _nav_column(active, on_nav, alert_count=0, *, role=""):
             *items,
             ft.Container(expand=True),
             ft.Container(
-                content=txt("نسخهٔ ۰٫۱ — نمونهٔ اولیه", size=10, font=FONT, color="#5A5E62"),
+                content=txt(f"نسخهٔ {APP_VERSION}", size=10, font=FONT, color="#5A5E62"),
                 alignment=ft.alignment.Alignment(0, 0),
                 padding=ft.Padding.only(top=6),
             ),
