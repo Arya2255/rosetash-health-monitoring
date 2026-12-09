@@ -48,6 +48,16 @@ def main() -> None:
     assert ok, err
     assert json.loads(sent[-1][1]) == {"action": "alarm", "state": "off"}, sent[-1]
 
+    manual = []
+    bridge._start_manual_bale = lambda label, state, actor: manual.append((label, state, actor))
+    bridge.publish = lambda topic, payload, retained=False: (sent.append((topic, payload, retained)) or (True, ""))
+    ok, err, _ = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-alarm", "state": "on"})
+    assert ok and manual == [], (ok, manual)
+    ok, err, _ = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-alarm", "state": "on", "notify": True})
+    assert ok and manual == [("سالن آژیر", "on", OWNER)], manual
+    ok, err, _ = bridge.gateway_alarm({"actor": VIEWER, "gw": "gw-alarm", "state": "on", "notify": True})
+    assert (ok, err) == (False, "forbidden") and len(manual) == 1, (ok, err, manual)
+
     bridge.publish = lambda *a, **k: (False, "broker down")
     ok, err, _ = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-alarm", "state": "on"})
     assert (ok, err) == (False, "publish failed"), (ok, err)
