@@ -17,9 +17,10 @@ from live import set_gateway_alarm
 def _relay_button(app, gw, label, state, enabled):
     def _on_click(e):
         actor = app.state.get("admin_email", "")
+        notify = bool(app.state.get("manual_alarm_notify", False))
 
         def _run():
-            ok, msg = set_gateway_alarm(gw, state, actor=actor)
+            ok, msg = set_gateway_alarm(gw, state, actor=actor, notify=notify)
             app.snack(("آژیر " + ("روشن" if state == "on" else "خاموش")
                        + " شد — فرمان به گیت‌وی رسید")
                       if ok else f"فرمان آژیر نرسید: {msg}")
@@ -67,6 +68,14 @@ def manual_alarm_card(app, gateways, can_control: bool):
                                   can_control and online),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER))
                 body.append(ft.Divider(height=1, color=BORDER))
+    if can_control:
+        def _on_notify(e):
+            app.state["manual_alarm_notify"] = bool(e.control.value)
+
+        body.append(ft.Checkbox(
+            label="همراه با آژیر، پیام بله هم برای ادمین‌ها برود",
+            value=bool(app.state.get("manual_alarm_notify", False)),
+            on_change=_on_notify, label_style=ft.TextStyle(font_family=FONT, size=12)))
     if not can_control:
         body.append(txt("فقط ادمین اصلی می‌تواند آژیر را روشن یا خاموش کند.",
                         size=11, font=FONT, color=TEXT_MUTED))

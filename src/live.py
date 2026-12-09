@@ -608,16 +608,18 @@ def gateway_diagnostic(*, actor: str, action: str, gw: str = "", mac: str = "",
     return False, _ERROR_FA.get(error if isinstance(error, str) else "", "آزمون گیت‌وی پذیرفته نشد")
 
 
-def set_gateway_alarm(gw: str, state: str, *, actor: str) -> tuple[bool, str]:
+def set_gateway_alarm(gw: str, state: str, *, actor: str, notify: bool = False) -> tuple[bool, str]:
     """روشن/خاموش کردن رلهٔ آژیر گیت‌وی (دستی، بدون نیاز به هشدار).
 
+    notify=True یعنی همراه با فرمان، پیام بله هم برای ادمین‌ها برود.
     پل فقط فرمان را منتشر می‌کند؛ تأیید واقعی از رویداد alarm_on/alarm_off گیت‌وی می‌آید.
     """
     state = str(state or "").strip().lower()
     if state not in ("on", "off"):
         return False, "وضعیت آژیر باید روشن یا خاموش باشد"
     return _post_json("/api/gateways/alarm",
-                      {"gw": str(gw or "").strip().lower(), "state": state}, actor=actor)
+                      {"gw": str(gw or "").strip().lower(), "state": state,
+                       "notify": bool(notify)}, actor=actor)
 
 
 def save_gateway(doc: dict) -> tuple[bool, str]:

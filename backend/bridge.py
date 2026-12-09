@@ -2543,13 +2543,29 @@ def gateway_alarm(doc: dict) -> tuple[bool, str, dict]:
     if state not in ("on", "off"):
         return False, "invalid state", {}
     with _lock:
-        row = db().execute("SELECT gw FROM gateway_registry WHERE gw=?", (gw,)).fetchone()
+        row = db().execute("SELECT gw, label FROM gateway_registry WHERE gw=?", (gw,)).fetchone()
     if row is None:
         return False, "not found", {}
     ok, err = _publish_alarm(gw, state, actor)
     if not ok:
         return False, err, {"gw": gw}
+    if (doc or {}).get("notify") is True:
+        _start_manual_bale(row[1] or gw, state, actor)
     return True, "", {"gw": gw, "state": state}
+
+
+def _start_manual_bale(label: str, state: str, actor: str) -> None:
+    """پیام اختیاری بله برای فرمان دستی آژیر (فقط وقتی کاربر تیک زده باشد)."""
+    word = "روشن" if state == "on" else "خاموش"
+    text = f"آژیر دستی {word} شد — {label}\nفرمان توسط {actor} داده شد."
+
+    def _run():
+        try:
+            sent = bale_alerts.notify_text(text, kind="آژیر دستی")
+            log(f"manual siren {state} Bale notice sent to {sent} admin(s)")
+        except Exception:
+            applog.warning("ارسال پیام آژیر دستی به بله ناموفق بود")
+    threading.Thread(target=_run, name="bale-manual", daemon=True).start()
 
 
 # گیت‌وی‌هایی که برای تشخیص گاز فعلی آژیرشان را روشن کرده‌ایم (فقط در حافظه).
