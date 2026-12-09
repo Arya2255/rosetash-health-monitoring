@@ -13,6 +13,9 @@ from data import live_status, live_employees, send_vibrate
 from layout import flow, is_phone
 from components.common import card, status_chip
 from components.battery_alerts import battery_alert_panel
+from components.gas_alarm import manual_alarm_card
+from data import live_gateways
+from admin_roles import can_manage_gateways
 from components.common import ISSUE_LABELS
 from alert_contacts import resolve_alert_contact
 
@@ -43,7 +46,8 @@ def _contact_responsible(app, alert):
 
 def _alert_title(alert):
     raw = alert.get("title") or alert.get("type") or "هشدار"
-    return {"gateway_offline": "گیت‌وی آفلاین"}.get(raw, ISSUE_LABELS.get(raw, raw))
+    return {"gateway_offline": "گیت‌وی آفلاین",
+            "gas_detected": "نشت گاز"}.get(raw, ISSUE_LABELS.get(raw, raw))
 
 
 def _alert_time(alert):
@@ -132,6 +136,7 @@ def alerts_view(app):
     app.state["alerts_gen"] = generation
     holder = ft.Column([], spacing=14)
     battery_holder = ft.Container()
+    alarm_holder = ft.Container()
 
     def snapshot():
         doc = live_status()
@@ -149,6 +154,12 @@ def alerts_view(app):
         if history is None:
             history = []
         battery_holder.content = battery_alert_panel(batteries or [])
+        try:
+            gateways = live_gateways()
+        except Exception:
+            gateways = None
+        alarm_holder.content = manual_alarm_card(
+            app, gateways, can_manage_gateways(app.state.get("role", "")))
         cards = [_alert_card(app, a) for a in active
                  if a.get("status", "open") in ("open", "acknowledged")]
         if not cards:
@@ -167,7 +178,7 @@ def alerts_view(app):
                     txt(fa_num(len(active)), size=13, font=FONT_MED, color=TEXT_MUTED)], spacing=8),
             *cards,
         ], spacing=12, expand=True)
-        holder.controls = [battery_holder, flow(app, [active_col], spacing=14),
+        holder.controls = [battery_holder, alarm_holder, flow(app, [active_col], spacing=14),
                            _history_card(history)]
 
     active, history, batteries = snapshot()

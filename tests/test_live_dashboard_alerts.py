@@ -157,7 +157,10 @@ class AlertsTests(unittest.TestCase):
         self.assertIn("gw-synthetic", rendered)
         self.assertIn("HISTORY-SYNTHETIC", rendered)
         self.assertNotIn("SAMPLE", rendered)
-        self.assertNotIn("آژیر", rendered)
+        # کارت آژیر دستی فقط وضعیت واقعی پل را نشان می‌دهد؛ بدون پل، ادعای روشن‌شدن نیست
+        self.assertIn("پل در دسترس نیست", rendered)
+        self.assertNotIn("آژیر روشن شد", rendered)
+        self.assertNotIn("آژیر خاموش شد", rendered)
         self.assertNotIn("اعزام", rendered)
         self.assertIn("گیت‌وی آفلاین", rendered)
         self.assertIn("بسته‌شده", rendered)
