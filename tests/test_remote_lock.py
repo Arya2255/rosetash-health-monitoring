@@ -29,24 +29,39 @@ def main() -> None:
     t0 = 1_000_000.0
     # ۱) وضعیت false از ابر: برنامه کار می‌کند
     assert rl.refresh(t0, lambda: False)["locked"] is False
-    # ۲) true از ابر: قفل
-    s = rl.refresh(t0 + 60, lambda: True)
+    # ۲) یک‌بار در ماه: قبل از ۳۰ روز ابر پرسیده نمی‌شود
+    def no_fetch():
+        raise AssertionError("نباید پرسیده شود")
+    assert rl.refresh(t0 + 5 * DAY, no_fetch)["locked"] is False
+    # ۳) بعد از ۳۰ روز پرسیده می‌شود؛ true از ابر: قفل
+    month = 30 * DAY
+    s = rl.refresh(t0 + month, lambda: True)
     assert s == {"locked": True, "reason": "cloud"}, s
-    # ۳) آفلاین با آخرین وضعیت قفل: قفل می‌ماند
-    assert rl.refresh(t0 + 2 * DAY, lambda: None)["locked"] is True
-    # ۴) وصل شد و false شد: باز
-    assert rl.refresh(t0 + 3 * DAY, lambda: False)["locked"] is False
-    # ۵) آفلاین کمتر از ۳۰ روز: باز می‌ماند
-    last = t0 + 3 * DAY
-    assert rl.refresh(last + 29 * DAY, lambda: None)["locked"] is False
-    # ۶) آفلاین ۳۰ روز کامل: مهلت تمام، قفل با دلیل grace
-    s = rl.refresh(last + 30 * DAY, lambda: None)
+    # ۴) آفلاین با آخرین وضعیت قفل: قفل می‌ماند
+    assert rl.refresh(t0 + month + 3600, lambda: None, force=True)["locked"] is True
+    # ۵) وصل شد و false شد: باز
+    t_back = t0 + month + 2 * 3600
+    assert rl.refresh(t_back, lambda: False, force=True)["locked"] is False
+    # ۶) آفلاین کمتر از ۳۰ روز: باز می‌ماند
+    last = t_back
+    assert rl.refresh(last + 29 * DAY, lambda: None, force=True)["locked"] is False
+    # ۷) آفلاین ۳۰ روز کامل بدون وضعیت موفق: قفل با دلیل grace
+    s = rl.refresh(last + 30 * DAY, lambda: None, force=True)
     assert s == {"locked": True, "reason": "grace"}, s
-    # ۷) وصل شد و false: باز می‌شود
-    assert rl.refresh(last + 31 * DAY, lambda: False)["locked"] is False
-    # ۸) فاصلهٔ بررسی: آنلاین ۱۰ دقیقه، آفلاین ۱ ساعت
-    assert rl.interval({"offline": False}) == rl.ONLINE_EVERY
-    assert rl.interval({"offline": True}) == rl.OFFLINE_EVERY
+    # ۸) وصل شد و false: باز می‌شود
+    assert rl.refresh(last + 31 * DAY, lambda: False, force=True)["locked"] is False
+    # ۹) فاصلهٔ بررسی: آنلاین یک ماه، آفلاین ۱ ساعت (تا وصل شدن)
+    assert rl.interval({"offline": False}) == rl.ONLINE_EVERY == 30 * DAY
+    assert rl.interval({"offline": True}) == rl.OFFLINE_EVERY == 3600
+    # ۹ب) آفلاین: یک ساعت بعد دوباره امتحان می‌شود
+    _fresh()
+    rl.refresh(t0, lambda: False)
+    assert rl.refresh(t0 + 30 * DAY, lambda: None)["locked"] is True  # ۳۰ روز بدون وضعیت موفق
+    calls = []
+    rl.refresh(t0 + 30 * DAY + 3599, lambda: calls.append(1) or None)
+    assert not calls
+    rl.refresh(t0 + 30 * DAY + 3600, lambda: calls.append(1) or False)
+    assert calls == [1]
     # ۹) پاسخ نامعتبر از ابر یعنی آفلاین، نه قفل
     _fresh()
     assert rl.refresh(t0, lambda: None)["locked"] is False
@@ -71,7 +86,7 @@ def main() -> None:
     assert sent.get_header("User-agent") == rl.USER_AGENT and "Python" not in sent.get_header("User-agent")
 
     # ۱۲) فایل وضعیت هیچ رمزی ندارد
-    assert set(rl._load()) <= {"first_seen", "last_ok", "locked", "offline"}
+    assert set(rl._load()) <= {"first_seen", "last_ok", "locked", "offline", "checked_at"}
     _fresh()
     print("OK - remote lock checks passed")
 
