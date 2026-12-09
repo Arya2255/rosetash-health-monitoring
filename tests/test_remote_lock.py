@@ -52,7 +52,25 @@ def main() -> None:
     assert rl.refresh(t0, lambda: None)["locked"] is False
     # ۱۰) fetch_lock_flag با آدرس خراب: None، بدون استثنا
     assert rl.fetch_lock_flag("http://127.0.0.1:9/nope", timeout=1) is None
-    # ۱۱) فایل وضعیت هیچ رمزی ندارد
+    # ۱۱) درخواست با user agent خودمان می‌رود (Cloudflare پیش‌فرض پایتون را 403 می‌کند)
+    from unittest import mock
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, *a):
+            return b'{"locked": true}'
+
+    with mock.patch("remote_lock.urllib.request.urlopen", return_value=_Resp()) as up:
+        assert rl.fetch_lock_flag() is True
+    sent = up.call_args[0][0]
+    assert sent.get_header("User-agent") == rl.USER_AGENT and "Python" not in sent.get_header("User-agent")
+
+    # ۱۲) فایل وضعیت هیچ رمزی ندارد
     assert set(rl._load()) <= {"first_seen", "last_ok", "locked", "offline"}
     _fresh()
     print("OK - remote lock checks passed")

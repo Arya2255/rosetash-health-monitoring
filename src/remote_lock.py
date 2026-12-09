@@ -23,12 +23,15 @@ ONLINE_EVERY = 600        # ثانیه
 OFFLINE_EVERY = 3600      # ثانیه
 GRACE_SECONDS = 30 * 24 * 3600
 STATE_FILE = str(config_file("remote_lock_state.json"))
+USER_AGENT = "RoztashHealthMonitoring/0.5 (remote-lock)"
 
 
 def fetch_lock_flag(url: str = LOCK_URL, timeout: float = 5) -> bool | None:
     """True/False از سرویس؛ None اگر نرسید یا پاسخ معتبر نبود."""
     try:
-        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        # Cloudflare blocks the default Python user agent with 403; send our own.
+        req = urllib.request.Request(url, headers={"Accept": "application/json",
+                                                   "User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             doc = json.loads(resp.read(4096).decode("utf-8"))
     except (urllib.error.URLError, OSError, ValueError):
