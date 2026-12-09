@@ -73,7 +73,7 @@ class BleCentral {
   // for connection/discovery. The worker owns all measurement state until done.
   bool startHealth(const char* mac, bool vitals = false,
                   const char* manual_request_id = nullptr);
-  // Connects to a fresh diagnostic sighting, reads only 180F/2A19, disconnects.
+  // Connects to a fresh diagnostic sighting, connects and disconnects, no reads.
   bool startDiagnosticProbe(const char* mac);
   bool wasDiagnosticProbe() const { return diagnostic_probe_mode_; }
   // Connects, sends (05,50) and disconnects: makes the band vibrate (find-device).
@@ -210,9 +210,14 @@ class BleCentral {
   bool vibrate_write_pending_ = false;
   uint32_t vibrate_write_at_ = 0;
 
+  // battery over the band's own protocol: 0 = send handshake, 1 = wait, 2 = done/idle
+  uint8_t battery_step_ = 2;
+  uint32_t battery_at_ = 0;
+
   bool sendMeasureStart(uint8_t type);
   bool beginJob(const char* mac);   // shared connect+subscribe preamble
   void readDeviceInfo();
+  void driveBatteryRequest(uint32_t now);
   void advanceStage();
   static void addRaw(RawFrame* arr, uint8_t& count, const fundo::Parsed& p);
 

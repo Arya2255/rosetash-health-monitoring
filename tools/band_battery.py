@@ -1,45 +1,36 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-band_battery.py — خواندن درصد واقعی باتری مچ‌بند PDMB1062 (Porodo Fit).
+band_battery.py - read the real battery percent of the PDMB1062 (Porodo Fit) band.
 
-چرا این اسکریپت بازنویسی شد؟
------------------------------
-خواندن کاراکتریستیک استاندارد GATT (0x2A19) روی این مچ‌بند همیشه ۹۰٪
-برمی‌گرداند و عدد واقعی نیست. اپلیکیشن رسمی Porodo Fit (ورژن ۱.۲.۷) هم
-از 0x2A19 استفاده نمی‌کند؛ از پروتکل اختصاصی FunDo/KCT استفاده می‌کند.
+Why not GATT 0x180F/0x2A19?
+---------------------------
+The app never reads 0x2A19. It uses the vendor protocol of the li/pi BLE stack
+(service 4cdabaa0, write 4cdabaa1, notify 4cdabaa2). On this band 0x2A19 always
+returns 90, which is not the battery level (the phone app shows 47).
 
-مسیر خواندن باتری در اپ (برگرفته از decompile با jadx):
-    com.oplayer.orunningplus.manager.g6.queryPower()
-        → oi.b.A((byte)4, (byte)64)              # درخواست: feature = 0x40
-        → pi.a.a(counter, payload)                # ساخت فریم
-        → pi.f.u(payload)                         # CRC16 روی payload
-    پاسخ دستگاه:
-        mi.b.h(byte[], d5)  →  payload[0]==0x04, payload[2]==0x41
-                              DATA_BATTERY       = payload[5]  (offset 13 در فریم)
-                              DATA_BATTERY_STATE = payload[6]  (offset 14 در فریم)
-    سپس g6.w درصد را به ۱۰۰ clamp می‌کند.
+Traced path in the app (decompiled, out_simple/sources):
+  request:  com/oplayer/orunningplus/manager/g6.java  queryPower()
+              Y(ef.a.f().A((byte)4, (byte)64))   -> oi/b.java A(main, feature)
+              payload = {04, 00, 40, 00, 00}     (main 0x04, feature 0x40)
+            pi/a.java  a(seq, payload)           -> 8-byte header + payload
+  reply:    mi/b.java  h(): r2 = payload, r2[0]==4 and r2[2]==0x41 (65)
+              DATA_BATTERY       = r2[5]         (percent, unsigned byte)
+              DATA_BATTERY_STATE = r2[6]
+            g6.java    w(): DATA_BATTERY clamped to max 100
+  frame check: mi/b.java g(): frames with a bad CRC are dropped.
 
-نکتهٔ کلیدی: 0x40 «درخواست» است و 0x41 «پاسخ». اگر 0x41 را به‌عنوان
-feature بفرستید، دستگاه جواب نمی‌دهد (و دقیقاً همان اشتباهی بود که
-کاوشگر قبلی ما مرتکب شده بود).
+Frame layout (verified against captured frames, see tests/test_band_battery.py):
+  HEADER (8 bytes): BA | 20|v | len_hi len_lo | crc_hi crc_lo | seq_hi seq_lo
+  PAYLOAD:          main | 00 | feature | dlen_hi dlen_lo | data...
+  v = low nibble of byte[1] of the band's own notifications (app: pi.a.f32839d).
+      v == 0 -> CRC-8 (pi/f.java t()), v != 0 -> CRC-16 (pi/f.java u(), init 0xFFFF).
+  Captured band frames use v = 1 (BA 21 ... / BA 31 ...), so v = 1 is the default.
 
-قالب فریم (تأییدشده با CRC روی فریم‌های واقعی ثبت‌شده):
-    OUTER:  BA | 21 | len_hi len_lo | crc_hi crc_lo | seq0 seq1 | INNER
-    INNER:  cmd1 | 00 | cmd2 | dlen_hi dlen_lo | data...
-    len    = طول INNER
-    crc16  = pi.f.u(payload) : init 0xFFFF، الگوریتم زیر:
-              x  = ((i << 8) | (i >> 8)) & 0xFFFF  ^  byte
-              x ^= (x & 0xFF) >> 4
-              x ^= (x << 12) & 0xFFFF
-              i  = (x ^ ((x & 0xFF) << 5)) & 0xFFFF
-
-نحوهٔ اجرا:
+Usage:
     python tools/band_battery.py --address EC:A4:CF:A5:47:D7
     python tools/band_battery.py --address EC:A4:CF:A5:47:D7 --json
-
-نیازمندی:
-    pip install bleak
+Requires: pip install bleak
 """
 
 from __future__ import annotations
@@ -53,10 +44,11 @@ from typing import Optional
 
 try:
     from bleak import BleakClient, BleakScanner
-except ImportError:  # pragma: no cover
-    sys.exit("bleak در این محیط نصب نیست — pip install bleak")
+except ImportError:  # pragma: no cover - the offline tests do not need bleak
+    BleakClient = None
+    BleakScanner = None
 
-# کنسول ویندوز پیش‌فرض cp1252 است و متن فارسی را نمی‌پذیرد
+# Windows console defaults to cp1252; make Persian output safe.
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -65,81 +57,88 @@ for _stream in (sys.stdout, sys.stderr):
 
 
 # --------------------------------------------------------------------------
-# UUIDها (li.e در APK اپ)
+# UUIDs (li/e.java in the app)
 # --------------------------------------------------------------------------
 SERVICE_UUID = "4cdabaa0-2cea-c0c1-b38d-a0481ae60a97"
-WRITE_UUID = "4cdabaa1-2cea-c0c1-b38d-a0481ae60a97"   # write-without-response
-NOTIFY_UUID = "4cdabaa2-2cea-c0c1-b38d-a0481ae60a97"  # notify
+WRITE_UUID = "4cdabaa1-2cea-c0c1-b38d-a0481ae60a97"
+NOTIFY_UUID = "4cdabaa2-2cea-c0c1-b38d-a0481ae60a97"
 
-# سرویس استاندارد — فقط به‌عنوان sanity-check / fallback
-BATTERY_SERVICE_UUID = "0000180f-0000-1000-8000-00805f9b34fb"
+# Standard GATT battery. Diagnostic only: NEVER returned as the battery level.
 BATTERY_CHAR_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
 
-DEVICE_INFO_SERVICE_UUID = "0000180a-0000-1000-8000-00805f9b34fb"
-DEV_FW_UUID = "00002a28-0000-1000-8000-00805f9b34fb"   # نسخهٔ نرم‌افزار
-DEV_HW_UUID = "00002a27-0000-1000-8000-00805f9b34fb"   # نسخهٔ سخت‌افزار
-DEV_MAKER_UUID = "00002a29-0000-1000-8000-00805f9b34fb"  # سازنده
-
-# فرمان‌های پروتکل
-CMD_BATTERY = 0x40          # درخواست باتری (پاسخ دستگاه: 0x41)
-CMD_HANDSHAKE = (0xA7, 0x1F)  # دست‌دادنی که اپ بعد از اتصال می‌فرستد
-
+# Protocol values (see module docstring)
+MAIN_DEVICE = 0x04           # main type 4
+FEATURE_BATTERY_REQ = 0x40   # app sends 04,40
+FEATURE_BATTERY_RSP = 0x41   # band replies 04,41
+HANDSHAKE = (0xA7, 0x1F)     # sent by the app after connect in the probe; not traced in app code
 HEADER_SIZE = 8
 INNER_HEADER_SIZE = 5
 
 
 # --------------------------------------------------------------------------
-# کمک‌تابع‌های پروتکل
+# Checksums (pi/f.java)
 # --------------------------------------------------------------------------
+def crc8(payload: bytes) -> int:
+    """pi/f.java t(): init 0xFF, reflected poly 0xB8. Result fits one byte."""
+    crc = 0xFF
+    for byte in payload:
+        crc ^= byte
+        for _ in range(8):
+            crc = ((crc >> 1) ^ 0xB8) if (crc & 1) else (crc >> 1)
+    return crc & 0xFF
+
+
 def crc16(payload: bytes) -> int:
-    """همان pi.f.u در SDK اپ (CRC16 با init=0xFFFF)."""
+    """pi/f.java u(): init 0xFFFF, byte-swap + xor/shift steps."""
     i = 0xFFFF
     for b in payload:
-        x = ((((i << 8) & 0xFFFF) | ((i >> 8) & 0xFF)) ^ (b & 0xFF)) & 0xFFFF
-        x ^= (((x & 0xFF) >> 4) & 0xFFFF)
-        x ^= ((x << 12) & 0xFFFF)
+        x = ((((i << 8) & 0xFFFF) | ((i >> 8) & 0xFF)) ^ b) & 0xFFFF
+        x ^= ((x & 0xFF) >> 4) & 0xFFFF
+        x ^= (x << 12) & 0xFFFF
         i = (x ^ (((x & 0xFF) << 5) & 0xFFFF)) & 0xFFFF
     return i
 
 
-def encode_seq(counter: int) -> bytes:
-    """ترتیب بایت‌های شمارندهٔ توالی، دقیقاً مثل pi.a.a در اپ.
+def checksum(use_crc16: bool, payload: bytes) -> int:
+    return crc16(payload) if use_crc16 else crc8(payload)
 
-    اپ شمارنده را به هگز تبدیل می‌کند و با f.y به بایت می‌خواند؛
-    اگر یک بایت باشد [0, b] و اگر دو بایت باشد [b1, b0].
-    """
+
+# --------------------------------------------------------------------------
+# Frame build / parse
+# --------------------------------------------------------------------------
+def encode_seq(counter: int) -> bytes:
+    """Sequence bytes as pi/a.java a() writes them (hex string -> bytes)."""
     h = f"{counter:x}"
     if len(h) % 2:
         h = "0" + h
-    raw = bytes.fromhex(h) if h else b""
+    raw = bytes.fromhex(h)
     if len(raw) == 1:
         return bytes([0x00, raw[0]])
     if len(raw) == 2:
         return bytes([raw[1], raw[0]])
-    return raw[-2:] if raw else bytes([0x00, 0x00])
+    return raw[-2:]
 
 
-def build_frame(counter: int, cmd1: int, cmd2: int, data: bytes = b"") -> bytes:
-    """ساخت فریم FunDo دقیقاً مثل pi.a.a + pi.a.b در اپ.
-
-    counter شمارندهٔ توالی است؛ همان مقداری که اپ در oi.b نگه می‌دارد.
-    """
-    inner = bytes([
-        cmd1 & 0xFF,
-        0x00,
-        cmd2 & 0xFF,
-        (len(data) >> 8) & 0xFF,
-        len(data) & 0xFF,
-    ]) + data
-    crc = crc16(inner)
-    return bytes([
+def build_frame(counter: int, main: int, feature: int,
+                data: bytes = b"", use_crc16: bool = True) -> bytes:
+    """Build a frame exactly as oi/b.A() + pi/a.a() do."""
+    inner = bytes([main & 0xFF, 0x00, feature & 0xFF,
+                   (len(data) >> 8) & 0xFF, len(data) & 0xFF]) + data
+    crc = checksum(use_crc16, inner)
+    header = bytes([
         0xBA,
-        0x21,                                   # 0x21 ⇐ f32839d == 1 (فریم‌های دستگاه)
+        0x21 if use_crc16 else 0x20,
         (len(inner) >> 8) & 0xFF,
         len(inner) & 0xFF,
         (crc >> 8) & 0xFF,
         crc & 0xFF,
-    ]) + encode_seq(counter) + inner
+    ])
+    return header + encode_seq(counter) + inner
+
+
+def battery_request(counter: int, use_crc16: bool = True) -> bytes:
+    """Request 04,40 (the app's queryPower)."""
+    return build_frame(counter, MAIN_DEVICE, FEATURE_BATTERY_REQ, use_crc16=use_crc16)
 
 
 def hexs(data: bytes) -> str:
@@ -147,7 +146,7 @@ def hexs(data: bytes) -> str:
 
 
 class FrameAssembler:
-    """تجمیع فریم‌های ناقص BLE (همان کاری که mi.b.g انجام می‌دهد)."""
+    """Collects BLE notifications into whole frames (length from header bytes 2-3)."""
 
     def __init__(self) -> None:
         self._buf = bytearray()
@@ -156,7 +155,6 @@ class FrameAssembler:
         out: list[bytes] = []
         self._buf.extend(chunk)
         while True:
-            # پیدا کردن شروع فریم
             start = self._buf.find(b"\xBA")
             if start < 0:
                 self._buf.clear()
@@ -165,66 +163,79 @@ class FrameAssembler:
                 del self._buf[:start]
             if len(self._buf) < HEADER_SIZE:
                 break
-            body_len = (self._buf[2] << 8) | self._buf[3]
-            total = HEADER_SIZE + body_len
+            total = HEADER_SIZE + ((self._buf[2] << 8) | self._buf[3])
             if len(self._buf) < total:
                 break
-            frame = bytes(self._buf[:total])
+            out.append(bytes(self._buf[:total]))
             del self._buf[:total]
-            out.append(frame)
         return out
 
 
-def parse_battery_frame(frame: bytes) -> Optional[dict]:
-    """پارس فریم پاسخ باتری (0x04,0x41). اگر فریم باتری نبود None برمی‌گرداند."""
+def parse_frame(frame: bytes) -> Optional[dict]:
+    """Parse one whole frame. Returns None when the frame is malformed or the CRC is bad."""
     if len(frame) < HEADER_SIZE + INNER_HEADER_SIZE or frame[0] != 0xBA:
         return None
     body_len = (frame[2] << 8) | frame[3]
-    inner = frame[HEADER_SIZE:HEADER_SIZE + body_len]
-    if len(inner) < INNER_HEADER_SIZE:
+    if len(frame) != HEADER_SIZE + body_len:
         return None
-    crc_expected = (frame[4] << 8) | frame[5]
-    crc_ok = crc16(inner) == crc_expected
-    cmd1, cmd2 = inner[0], inner[2]
+    inner = frame[HEADER_SIZE:]
+    use_crc16 = (frame[1] & 0x0F) != 0
+    crc_rx = (frame[4] << 8) | frame[5]
+    if checksum(use_crc16, inner) != crc_rx:
+        return None  # app drops these frames (mi/b.java g())
     data_len = (inner[3] << 8) | inner[4]
-    data = inner[INNER_HEADER_SIZE:INNER_HEADER_SIZE + data_len]
-    info = {
-        "cmd1": cmd1,
-        "cmd2": cmd2,
-        "data": data.hex(" "),
-        "crc_ok": crc_ok,
-        "raw": frame.hex(" "),
+    return {
+        "main": inner[0],
+        "feature": inner[2],
+        "data": inner[INNER_HEADER_SIZE:INNER_HEADER_SIZE + data_len],
+        "inner": inner,
+        "use_crc16": use_crc16,
+        "raw": frame,
     }
-    if cmd1 == 0x04 and cmd2 == 0x41 and len(data) >= 2:
-        info["battery_percent"] = data[0]
-        info["battery_state"] = data[1]
-    return info
+
+
+def parse_battery(frame: bytes) -> Optional[dict]:
+    """Battery reply 04,41 -> percent and state (mi/b.java h(), g6.java w())."""
+    info = parse_frame(frame)
+    if info is None or info["main"] != MAIN_DEVICE or info["feature"] != FEATURE_BATTERY_RSP:
+        return None
+    inner = info["inner"]
+    if len(inner) < 6:  # app reads r2[5]
+        return None
+    raw_percent = inner[5]           # DATA_BATTERY, unsigned here
+    state = inner[6] if len(inner) > 6 else None  # DATA_BATTERY_STATE (r2[6])
+    return {
+        "raw_percent": raw_percent,
+        "percent": min(raw_percent, 100),  # clamp as g6.w() does
+        "state": state,
+        "use_crc16": info["use_crc16"],
+        "frame": frame.hex(" "),
+    }
 
 
 # --------------------------------------------------------------------------
-# ارتباط BLE
+# BLE
 # --------------------------------------------------------------------------
 def log(msg: str) -> None:
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-async def connect(address: str, scan_secs: float, retries: int) -> Optional[BleakClient]:
-    """اسکن + اتصال با تلاش مجدد (مچ‌بند فقط وقتی آگهی می‌دهد که آزاد باشد)."""
+async def connect(address: str, scan_secs: float, retries: int):
     client = BleakClient(address, timeout=30.0)
     for attempt in range(1, retries + 1):
         if scan_secs > 0:
-            log(f"اسکن {scan_secs:.0f} ثانیه‌ای برای {address} (تلاش {attempt}/{retries})…")
+            log(f"scan {scan_secs:.0f}s for {address} (try {attempt}/{retries})")
             try:
                 await BleakScanner.find_device_by_address(address, timeout=scan_secs)
             except Exception as exc:  # noqa: BLE001
-                log(f"خطای اسکن: {exc}")
-        log(f"اتصال (تلاش {attempt}/{retries})…")
+                log(f"scan error: {exc}")
+        log(f"connect (try {attempt}/{retries})")
         try:
             await client.connect()
-            log(f"✓ متصل: {client.address}")
+            log(f"connected: {client.address}")
             return client
         except Exception as exc:  # noqa: BLE001
-            log(f"اتصال ناموفق: {exc}")
+            log(f"connect failed: {exc}")
             try:
                 await client.disconnect()
             except Exception:  # noqa: BLE001
@@ -233,102 +244,68 @@ async def connect(address: str, scan_secs: float, retries: int) -> Optional[Blea
     return None
 
 
-async def read_device_info(client: BleakClient, result: dict) -> None:
-    """خواندن اطلاعات اختیاری دستگاه (۰x180A)."""
-    for label, uuid in [
-        ("maker", DEV_MAKER_UUID),
-        ("hardware", DEV_HW_UUID),
-        ("firmware", DEV_FW_UUID),
-    ]:
-        try:
-            raw = await client.read_gatt_char(uuid)
-            if raw:
-                text = raw.decode("utf-8", errors="replace").strip("\x00").strip()
-                if text:
-                    result[label] = text
-        except Exception:  # noqa: BLE001
-            pass
-
-
-async def read_standard_battery(client: BleakClient) -> Optional[int]:
-    """خواندن 0x2A19 — فقط برای مقایسه/کنترل صحت (روی این دستگاه ۹۰٪ ثابت)."""
+async def read_gatt_2a19(client) -> Optional[int]:
+    """Diagnostic only. The value is not used as the battery level."""
     try:
         raw = await client.read_gatt_char(BATTERY_CHAR_UUID)
-        if raw:
-            return raw[0]
+        return raw[0] if raw else None
     except Exception:  # noqa: BLE001
-        pass
-    return None
+        return None
 
 
-async def query_battery(client: BleakClient, timeout: float, retries: int) -> dict:
-    """ارسال درخواست 0x40 و انتظار برای پاسخ 0x41."""
-    result: dict = {
-        "battery_percent": None,
-        "battery_state": None,
-        "source": None,
-        "frames": [],
-        "error": None,
-    }
-
+async def query_battery(client, timeout: float, retries: int,
+                        handshake: bool) -> dict:
+    result: dict = {"battery": None, "frames": [], "error": None}
     assembler = FrameAssembler()
+    state = {"use_crc16": True}  # default variant seen on captured band frames
     found: list[dict] = []
 
     def on_notify(_char, data: bytearray) -> None:
         raw = bytes(data)
         log(f"RX {hexs(raw)}")
+        if len(raw) > 1:  # app: pi.a.f32839d = byte[1] & 15
+            state["use_crc16"] = (raw[1] & 0x0F) != 0
         for frame in assembler.feed(raw):
-            info = parse_battery_frame(frame)
-            if info is None:
-                continue
-            result["frames"].append(info)
-            tag = ""
-            if "battery_percent" in info:
+            info = parse_battery(frame)
+            if info is not None:
                 found.append(info)
-                tag = (f"  ★ باتری = {info['battery_percent']}٪ "
-                       f"(حالت شارژ = {info['battery_state']})")
-            else:
-                tag = f"  cmd=({info['cmd1']:02X},{info['cmd2']:02X}) data={info['data']}"
-            log(f"   {tag}  crc={'OK' if info['crc_ok'] else 'BAD'}")
+                log(f"  battery frame: {info['frame']}  percent={info['percent']} "
+                    f"state={info['state']}")
+            elif parse_frame(frame) is not None:
+                result["frames"].append(frame.hex(" "))
 
     await client.start_notify(NOTIFY_UUID, on_notify)
-    log(f"✓ اشتراک فعال: {NOTIFY_UUID}")
+    log(f"notify on {NOTIFY_UUID}")
 
     counter = 1
-
-    # دست‌دادن: اپ بعد از اتصال این را می‌فرستد و بدون آن دستگاه ممکن است
-    # به درخواست‌های بعدی پاسخ ندهد.
-    hs = build_frame(counter, *CMD_HANDSHAKE)
-    counter += 1
-    log(f"TX {hexs(hs)}   <= دست‌دادن (A7,1F)")
-    await client.write_gatt_char(WRITE_UUID, hs, response=False)
-    await asyncio.sleep(1.0)
+    if handshake:
+        hs = build_frame(counter, *HANDSHAKE, use_crc16=state["use_crc16"])
+        counter += 1
+        log(f"TX {hexs(hs)}  (handshake A7,1F)")
+        await client.write_gatt_char(WRITE_UUID, hs, response=False)
+        await asyncio.sleep(1.0)
 
     for attempt in range(1, retries + 1):
-        frame = build_frame(counter, 0x04, CMD_BATTERY)
+        frame = battery_request(counter, use_crc16=state["use_crc16"])
         counter += 1
-        log(f"TX {hexs(frame)}   <= درخواست باتری (04,40)  [تلاش {attempt}/{retries}]")
+        log(f"TX {hexs(frame)}  (battery request 04,40) try {attempt}/{retries}")
         await client.write_gatt_char(WRITE_UUID, frame, response=False)
-
         deadline = asyncio.get_event_loop().time() + timeout
         while not found and asyncio.get_event_loop().time() < deadline:
             await asyncio.sleep(0.25)
-
         if found:
             break
-        if attempt < retries:
-            await asyncio.sleep(1.0)
 
     if found:
         best = found[0]
-        percent = best["battery_percent"]
-        if isinstance(percent, int):
-            percent = max(0, min(100, percent))  # همان clamp اپ در g6.w
-        result["battery_percent"] = percent
-        result["battery_state"] = best["battery_state"]
-        result["source"] = "fundo-0x41"
+        result["battery"] = {
+            "percent": best["percent"],
+            "raw_percent": best["raw_percent"],
+            "state": best["state"],
+            "source": "li/pi protocol 04,41",
+        }
     else:
-        result["error"] = "پاسخ 0x41 (باتری) دریافت نشد."
+        result["error"] = "no battery reply (04,41) with a valid CRC"
 
     try:
         await client.stop_notify(NOTIFY_UUID)
@@ -343,86 +320,70 @@ async def run(args) -> dict:
         "battery_percent": None,
         "battery_state": None,
         "source": None,
-        "gatt_2a19_percent": None,
-        "firmware": None,
-        "hardware": None,
-        "maker": None,
+        "gatt_2a19_diagnostic": None,
         "error": None,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
     }
-
     client = await connect(args.address, args.scan, args.retries)
     if client is None:
-        result["error"] = "اتصال برقرار نشد — مچ‌بند در دسترس نبود."
+        result["error"] = "not connected: band not reachable"
         return result
-
     try:
-        await read_device_info(client, result)
-        result["gatt_2a19_percent"] = await read_standard_battery(client)
-        if result["gatt_2a19_percent"] is not None:
-            log(f"• 0x2A19 (استاندارد GATT): {result['gatt_2a19_percent']}٪ "
-                f"— روی این دستگاه مقدار ثابت/غیرواقعی است")
-
-        battery = await query_battery(client, args.timeout, args.query_retries)
-        result["battery_percent"] = battery["battery_percent"]
-        result["battery_state"] = battery["battery_state"]
-        result["source"] = battery["source"]
-        if battery["error"]:
-            result["error"] = battery["error"]
-        result["frames"] = battery["frames"]
+        result["gatt_2a19_diagnostic"] = await read_gatt_2a19(client)
+        q = await query_battery(client, args.timeout, args.query_retries,
+                                handshake=not args.no_handshake)
+        if q["battery"]:
+            result["battery_percent"] = q["battery"]["percent"]
+            result["battery_state"] = q["battery"]["state"]
+            result["source"] = q["battery"]["source"]
+        else:
+            result["error"] = q["error"]
     finally:
         try:
             await client.disconnect()
         except Exception:  # noqa: BLE001
             pass
-
     return result
 
 
 def print_human(result: dict) -> None:
-    print("\n=== نتیجهٔ خواندن باتری ===")
+    print("\n=== battery result ===")
     if result.get("battery_percent") is not None:
-        print(f"✓ باتری: {result['battery_percent']}٪ "
-              f"(روش: {result.get('source')}, حالت شارژ: {result.get('battery_state')})")
+        print(f"battery: {result['battery_percent']}% "
+              f"(source: {result.get('source')}, state: {result.get('battery_state')})")
     else:
-        print("✗ درصد باتری از مسیر FunDo دریافت نشد.")
-    if result.get("gatt_2a19_percent") is not None:
-        print(f"• 0x2A19 استاندارد: {result['gatt_2a19_percent']}٪ (برای این دستگاه معتبر نیست)")
-    extra = [f"{k}: {result[k]}" for k in ("maker", "hardware", "firmware") if result.get(k)]
-    if extra:
-        print(" | ".join(extra))
+        print("battery: not read via the li/pi protocol")
+    if result.get("gatt_2a19_diagnostic") is not None:
+        print(f"diagnostic only, GATT 2A19: {result['gatt_2a19_diagnostic']} (not the battery level)")
     if result.get("error"):
-        print(f"⚠ {result['error']}")
+        print(f"error: {result['error']}")
 
 
 def main() -> int:
+    if BleakClient is None:
+        sys.exit("bleak is not installed: pip install bleak")
     ap = argparse.ArgumentParser(
-        description="خواندن باتری واقعی مچ‌بند PDMB1062 از طریق پروتکل FunDo",
+        description="Read the real battery percent of the PDMB1062 band (li/pi protocol 04,40 -> 04,41)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("--address", default="EC:A4:CF:A5:47:D7",
-                    help="آدرس BLE مچ‌بند (پیش‌فرض: EC:A4:CF:A5:47:D7)")
-    ap.add_argument("--scan", type=float, default=15.0,
-                    help="مدت اسکن قبل از هر تلاش اتصال (ثانیه)")
-    ap.add_argument("--retries", type=int, default=3, help="تعداد تلاش اتصال")
-    ap.add_argument("--query-retries", type=int, default=3,
-                    help="تعداد تلاش برای درخواست باتری")
-    ap.add_argument("--timeout", type=float, default=8.0,
-                    help="مهلت انتظار برای پاسخ هر درخواست (ثانیه)")
-    ap.add_argument("--json", action="store_true", help="خروجی JSON")
+    ap.add_argument("--address", default="EC:A4:CF:A5:47:D7")
+    ap.add_argument("--scan", type=float, default=15.0, help="scan seconds before each connect try")
+    ap.add_argument("--retries", type=int, default=3, help="connect tries")
+    ap.add_argument("--query-retries", type=int, default=3, help="battery request tries")
+    ap.add_argument("--timeout", type=float, default=8.0, help="wait per request (seconds)")
+    ap.add_argument("--no-handshake", action="store_true", help="skip the A7,1F handshake")
+    ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
     try:
         result = asyncio.run(run(args))
     except KeyboardInterrupt:
-        print("\nلغو شد.")
+        print("\ncancelled")
         return 130
-
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         print_human(result)
-
     return 0 if result.get("battery_percent") is not None else 1
 
 
