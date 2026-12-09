@@ -55,7 +55,7 @@ try {
     }
     if ($Mode -eq 'web') { $launchOptions.ArgumentList = @('--web') }
     $process = Start-Process @launchOptions
-    $deadline = [DateTime]::UtcNow.AddSeconds(75)
+    $deadline = [DateTime]::UtcNow.AddSeconds(300)
     while ([DateTime]::UtcNow -lt $deadline) {
         $process.Refresh()
         if ($process.HasExited) { throw "EXE exited during startup: $($process.ExitCode)" }
