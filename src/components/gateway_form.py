@@ -70,8 +70,8 @@ def suggest_gw_id(rows) -> str:
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٫،−", "0123456789.,-")
 
 
-def _parse_offset(text) -> float | None:
-    """افست وارد‌شده (با ارقام فارسی هم) ⇒ عدد در ±۱۰؛ خالی = ۰؛ نامعتبر = None."""
+def _parse_offset(text, limit: float = 10.0) -> float | None:
+    """افست وارد‌شده (با ارقام فارسی هم) ⇒ عدد در ±limit؛ خالی = ۰؛ نامعتبر = None."""
     raw = str(text or "").strip().translate(_DIGITS).replace(",", ".").replace(" ", "").replace("%", "").replace("٪", "")
     if raw in ("", "+"):
         return 0.0
@@ -79,7 +79,7 @@ def _parse_offset(text) -> float | None:
         val = float(raw)
     except ValueError:
         return None
-    if val != val or not (-10.0 <= val <= 10.0):
+    if val != val or not (-limit <= val <= limit):
         return None
     return round(val, 1)
 
@@ -162,14 +162,14 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
         data="gateway:has-dht",
     )
 
-    # ── افست کالیبراسیون: خوانش اصلاح‌شده = خام + افست (بازهٔ ±۱۰) ──
+    # ── افست کالیبراسیون: خوانش اصلاح‌شده = خام + افست (دما ±۷۰، رطوبت ±۱۰) ──
     def _offset_text(value) -> str:
         return str(round(float(value or 0.0), 1))
 
     temp_off_f = ft.TextField(
         label="افست دما (℃)", value=_offset_text(row.get("temp_offset")), width=150,
         text_size=13, keyboard_type=ft.KeyboardType.NUMBER,
-        hint_text="بین ۱۰- و ۱۰+", data="gateway:temp-offset")
+        hint_text="بین ۷۰- و ۷۰+", data="gateway:temp-offset")
     hum_off_f = ft.TextField(
         label="افست رطوبت (٪)", value=_offset_text(row.get("humidity_offset")), width=150,
         text_size=13, keyboard_type=ft.KeyboardType.NUMBER,
@@ -187,10 +187,11 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
             _err("نام نمایشی لازم است")
             return
         offsets = {}
-        for key, field in (("temp_offset", temp_off_f), ("humidity_offset", hum_off_f)):
-            parsed = _parse_offset(field.value)
+        for key, field, limit in (("temp_offset", temp_off_f, 70.0),
+                                  ("humidity_offset", hum_off_f, 10.0)):
+            parsed = _parse_offset(field.value, limit)
             if parsed is None:
-                _err("افست باید عددی بین ۱۰- و ۱۰+ باشد")
+                _err(f"افست {'دما' if key == 'temp_offset' else 'رطوبت'} باید عددی بین -{limit:g} و +{limit:g} باشد")
                 return
             offsets[key] = parsed
 
