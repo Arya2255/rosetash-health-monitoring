@@ -49,6 +49,8 @@ _MEASUREMENT_ERRORS = {
 }
 
 
+
+
 def _find(emp_id):
     return next((e for e in EMPLOYEES if e["id"] == emp_id), None)
 
@@ -192,7 +194,7 @@ def _live_detail(app, mac):
                 and state.get("empd_gen") == gen)
 
     def _measurement_allowed(employee):
-        return bool(employee and employee.get("registered") and employee.get("scan_allowed")
+        return bool(employee and employee.get("registered")
                     and not employee.get("scan_paused") and state.get("logged_in")
                     and state.get("admin_email"))
 
@@ -219,11 +221,12 @@ def _live_detail(app, mac):
                     _MEASUREMENT_PENDING.get("started_spo2" if vt == "spo2" else "started"))
                 measure_feedback.color = TEXT_MUTED
             elif status == "done":
-                if vt == "spo2" and type(spo2) in (int, float) and 70 <= spo2 <= 100:
-                    measure_feedback.value = f"نتیجهٔ اندازه‌گیری دستی: اکسیژن خون {fa_num(spo2)}٪"
-                    measure_feedback.color = OK
-                elif type(bpm) in (int, float) and 30 <= bpm <= 240:
-                    measure_feedback.value = f"نتیجهٔ اندازه‌گیری دستی: {fa_num(round(bpm))} ضربه در دقیقه"
+                hr_ok = type(bpm) in (int, float) and 30 <= bpm <= 240
+                sp_ok = type(spo2) in (int, float) and 70 <= spo2 <= 100
+                if hr_ok or sp_ok:
+                    hr_txt = f"{fa_num(int(round(bpm)))} ضربه در دقیقه" if hr_ok else "—"
+                    sp_txt = f"{fa_num(int(round(spo2)))}٪" if sp_ok else "—"
+                    measure_feedback.value = f"نتیجهٔ اندازه‌گیری دستی — ضربان: {hr_txt} · اکسیژن خون: {sp_txt}"
                     measure_feedback.color = OK
                 else:
                     measure_feedback.value = (
@@ -243,24 +246,27 @@ def _live_detail(app, mac):
         btn_measure.disabled = not allowed or measurement_busy or bool(awaiting_until) or status in pending_statuses
         btn_measure_spo2.disabled = not allowed or measurement_busy or bool(awaiting_until) or status in pending_statuses
 
-    async def _send_measurement(actor, vitals_type="hr"):
+    async def _send_measurement(actor):
         nonlocal measurement_busy, awaiting_until
         if not _measurement_active() or state.get("admin_email") != actor:
             return
         from data import send_measure
 
+        # یک جلسه روی مچ‌بند: ضربان قلب و سپس اکسیژن خون، هر دو از همان گیت‌وی.
         try:
-            ok, message = await asyncio.to_thread(send_measure, mac, actor=actor, vitals_type=vitals_type)
+            ok, message = await asyncio.to_thread(send_measure, mac, actor=actor, vitals_type="hr")
         except Exception:
             ok, message = False, "پل به درخواست اندازه‌گیری پاسخ نداد"
         if not _measurement_active() or state.get("admin_email") != actor:
             return
         measure_feedback.value = message or (
-            "درخواست اندازه‌گیری پذیرفته شد؛ منتظر دریافت داده هستیم"
-            if ok else "درخواست اندازه‌گیری رد شد")
+            "درخواست اندازه‌گیری ضربان و اکسیژن خون پذیرفته شد؛ منتظر دریافت داده هستیم"
+            if ok else "درخواست اندازه‌گیری ضربان و اکسیژن خون رد شد")
         measure_feedback.color = TEXT_MUTED if ok else DANGER
         awaiting_until = time.monotonic() + 125 if ok else 0.0
         measurement_busy = False
+        btn_measure.disabled = False
+        btn_measure_spo2.disabled = False
         _apply_measurement(current_emp["value"])
         try:
             app.page.update()
@@ -277,7 +283,7 @@ def _live_detail(app, mac):
             measure_feedback.color = DANGER
             app.page.update()
             return
-        if not employee.get("scan_allowed") or employee.get("scan_paused"):
+        if employee.get("scan_paused"):
             measure_feedback.value = monitoring_reason_text(employee) or "پایش در حال حاضر مجاز نیست"
             measure_feedback.color = TEXT_MUTED
             app.page.update()
@@ -286,46 +292,22 @@ def _live_detail(app, mac):
             return
         measurement_busy = True
         btn_measure.disabled = True
-        measure_feedback.value = "درخواست اندازه‌گیری در حال ارسال…"
+        btn_measure_spo2.disabled = True
+        measure_feedback.value = "درخواست اندازه‌گیری ضربان و اکسیژن خون در حال ارسال…"
         measure_feedback.color = TEXT_MUTED
         app.page.update()
         if hasattr(app.page, "run_task"):
-            app.page.run_task(_send_measurement, state["admin_email"], "hr")
+            app.page.run_task(_send_measurement, state["admin_email"])
         else:
             measurement_busy = False
             btn_measure.disabled = False
+            btn_measure_spo2.disabled = False
             measure_feedback.value = "ارسال غیرهم‌زمان در این نما در دسترس نیست"
             app.page.update()
 
     def _on_measure_spo2(e):
-        nonlocal measurement_busy
-        if not _measurement_active() or measurement_busy or awaiting_until:
-            return
-        employee = current_emp["value"] or {}
-        if not employee.get("registered"):
-            measure_feedback.value = "این مچ‌بند به کارکن ثبت‌شده‌ای تخصیص ندارد"
-            measure_feedback.color = DANGER
-            app.page.update()
-            return
-        if not employee.get("scan_allowed") or employee.get("scan_paused"):
-            measure_feedback.value = monitoring_reason_text(employee) or "پایش در حال حاضر مجاز نیست"
-            measure_feedback.color = TEXT_MUTED
-            app.page.update()
-            return
-        if not _measurement_allowed(employee) or (employee.get("manual_measurement") or {}).get("status") in _MEASUREMENT_PENDING:
-            return
-        measurement_busy = True
-        btn_measure_spo2.disabled = True
-        measure_feedback.value = "درخواست اندازه‌گیری اکسیژن خون در حال ارسال…"
-        measure_feedback.color = TEXT_MUTED
-        app.page.update()
-        if hasattr(app.page, "run_task"):
-            app.page.run_task(_send_measurement, state["admin_email"], "spo2")
-        else:
-            measurement_busy = False
-            btn_measure_spo2.disabled = False
-            measure_feedback.value = "ارسال غیرهم‌زمان در این نما در دسترس نیست"
-            app.page.update()
+        # همان جلسه: اکسیژن خون در کنار ضربان قلب اندازه‌گیری می‌شود.
+        _on_measure(e)
 
     def _open_edit(e):
         cur = _find_emp(live_employees()) or emp0
@@ -351,16 +333,14 @@ def _live_detail(app, mac):
                                              shape=ft.RoundedRectangleBorder(radius=R_BTN)))
     btn_measure = ft.Button(
         "اندازه‌گیری دستی ضربان", icon=ft.Icons.MONITOR_HEART, height=40,
-        disabled=not bool(emp0.get("registered") and emp0.get("scan_allowed")
-                          and not emp0.get("scan_paused")),
+        disabled=not bool(emp0.get("registered") and not emp0.get("scan_paused")),
         on_click=_on_measure, data="employee:measure_hr",
         style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),
     )
     btn_measure_spo2 = ft.Button(
         "اندازه‌گیری دستی اکسیژن خون", icon=ft.Icons.WATER_DROP, height=40,
-        disabled=not bool(emp0.get("registered") and emp0.get("scan_allowed")
-                          and not emp0.get("scan_paused")),
+        disabled=not bool(emp0.get("registered") and not emp0.get("scan_paused")),
         on_click=_on_measure_spo2, data="employee:measure_spo2",
         style=ft.ButtonStyle(bgcolor="#1A5FB4", color=WHITE,
                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),

@@ -171,13 +171,14 @@ def request_manual_measurement(mac: str, *, actor: str, timeout: float = 8.0,
                                vitals_type: str = "hr"):
     """Request a real measurement from the currently observing installed gateway.
 
-    ``vitals_type`` is ``"hr"`` for heart rate or ``"spo2"`` for blood oxygen.
+    ``vitals_type`` is only a label: one band session always measures heart rate and
+    then SpO2 (the gateway runs both stages in the same job).
     """
     if MODE == "0":
         return False, "حالت زنده خاموش است", None
     path = "/api/measurements"
     payload = {"mac": str(mac or "").strip().lower(), "actor": str(actor or "").strip().lower(),
-               "vitals": vitals_type == "spo2",
+               "vitals": True,
                "vitals_type": vitals_type}
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = {"Content-Type": "application/json"}
@@ -200,7 +201,7 @@ def request_manual_measurement(mac: str, *, actor: str, timeout: float = 8.0,
             "forbidden": "این حساب اجازهٔ اندازه‌گیری ندارد",
             "invalid mac": _ERROR_FA["invalid mac"],
             "not found": "کارکن در دفتر ثبت نشده است",
-            "employee monitoring is paused or outside scheduled hours": "پایش این کارکن متوقف است یا اکنون خارج از شیفت است",
+            "employee monitoring is paused": "پایش این کارکن به‌صورت دستی متوقف است",
             "band unavailable": "مچ‌بند در بازهٔ اخیر در دید هیچ گیت‌وی نصب‌شده‌ای نبوده است",
             "gateway unavailable": "گیت‌وی‌ای که مچ‌بند را دیده اکنون آنلاین نیست",
             "gateway update required": "برای این قابلیت باید فریم‌ور جدید گیت‌وی نصب شود",

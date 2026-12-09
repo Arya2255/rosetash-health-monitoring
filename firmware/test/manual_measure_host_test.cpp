@@ -10,13 +10,19 @@ static const std::string valid =
     "{\"action\":\"measure\",\"mac\":\"aa:bb:cc:dd:ee:01\","
     "\"request_id\":\"measure-a1b2c3\",\"ttl_s\":60,\"vitals\":false}";
 
-static void parser_accepts_only_the_manual_hr_contract() {
+static void parser_accepts_the_manual_hr_and_spo2_contract() {
   roztash::ManualMeasureCommand cmd{};
   const char* error = nullptr;
   assert(roztash::parseManualMeasureCommand(valid.data(), valid.size(), cmd, error));
   assert(!error && std::strcmp(cmd.mac, MAC) == 0);
   assert(std::strcmp(cmd.request_id, "measure-a1b2c3") == 0);
   assert(cmd.ttl_ms == 60000 && !cmd.vitals);
+  const std::string with_spo2 =
+      "{\"action\":\"measure\",\"mac\":\"aa:bb:cc:dd:ee:01\","
+      "\"request_id\":\"measure-a1b2c3\",\"ttl_s\":60,\"vitals\":true}";
+  cmd = roztash::ManualMeasureCommand{};
+  assert(roztash::parseManualMeasureCommand(with_spo2.data(), with_spo2.size(), cmd, error));
+  assert(cmd.vitals);
 
   for (const std::string& bad : {
       std::string("{}"),
@@ -28,7 +34,6 @@ static void parser_accepts_only_the_manual_hr_contract() {
       std::string("{\"action\":\"measure\",\"mac\":\"aa:bb:cc:dd:ee:01\",\"request_id\":\"measure-g1\",\"ttl_s\":60,\"vitals\":false}"),
       std::string("{\"action\":\"measure\",\"mac\":\"aa:bb:cc:dd:ee:01\",\"request_id\":\"measure-aa\",\"ttl_s\":0,\"vitals\":false}"),
       std::string("{\"action\":\"measure\",\"mac\":\"aa:bb:cc:dd:ee:01\",\"request_id\":\"measure-aa\",\"ttl_s\":61,\"vitals\":false}"),
-      std::string("{\"action\":\"measure\",\"mac\":\"aa:bb:cc:dd:ee:01\",\"request_id\":\"measure-aa\",\"ttl_s\":60,\"vitals\":true}"),
       std::string("{\"action\":\"measure\",\"mac\":\"aa:bb:cc:dd:ee:01\",\"request_id\":\"measure-aa\",\"ttl_s\":60,\"vitals\":0}"),
       std::string("{\"action\":\"measure\",\"mac\":\"aa:bb:cc:dd:ee:01\",\"request_id\":\"measure-aa\",\"ttl_s\":60,\"vitals\":false,\"extra\":1}")}) {
     cmd = roztash::ManualMeasureCommand{};
@@ -101,7 +106,7 @@ static void mixed_hr_samples_publish_only_valid_values() {
 }
 
 int main() {
-  parser_accepts_only_the_manual_hr_contract();
+  parser_accepts_the_manual_hr_and_spo2_contract();
   queue_is_bounded_idempotent_and_expires_without_interrupting_work();
   manual_measure_requires_health_policy_and_fresh_sighting();
   manual_success_requires_a_valid_hr_sample();

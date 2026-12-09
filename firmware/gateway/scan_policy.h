@@ -8,6 +8,8 @@
 
 namespace roztash {
 constexpr size_t kMaxPolicyMacs = 256;
+// Operator-requested measurements (no shift). Subset of active; small on purpose.
+constexpr size_t kMaxManualPolicyMacs = 16;
 constexpr uint32_t kDefaultHealthIntervalS = 600;
 constexpr uint32_t kMaxHealthIntervalS = 86400;
 constexpr uint32_t kSightingFreshMs = 60000;
@@ -17,9 +19,11 @@ struct ScanPolicy {
   std::array<PolicyMac, kMaxPolicyMacs> active{};
   std::array<PolicyMac, kMaxPolicyMacs> health{};
   std::array<PolicyMac, kMaxPolicyMacs> emergency{};
+  std::array<PolicyMac, kMaxManualPolicyMacs> manual{};
   size_t active_count = 0;
   size_t health_count = 0;
   size_t emergency_count = 0;
+  size_t manual_count = 0;
   uint32_t health_interval_s = kDefaultHealthIntervalS;
   uint32_t lease_s = 0;
 };
@@ -52,7 +56,9 @@ class PolicyState {
     for (auto& mac : policy_.active) mac.fill(0);
     for (auto& mac : policy_.health) mac.fill(0);
     for (auto& mac : policy_.emergency) mac.fill(0);
+    for (auto& mac : policy_.manual) mac.fill(0);
     policy_.active_count = policy_.health_count = policy_.emergency_count = 0;
+    policy_.manual_count = 0;
     policy_.lease_s = 0;
   }
   bool ready(uint32_t now) const {
@@ -64,8 +70,10 @@ class PolicyState {
   bool allows(const char* mac, uint32_t now) const {
     return ready(now) && containsMac(policy_.active.data(), policy_.active_count, mac);
   }
+  // A manual request is allowed for an active band even when it is off-shift.
   bool allowsHealth(const char* mac, uint32_t now) const {
-    return allows(mac, now) && containsMac(policy_.health.data(), policy_.health_count, mac);
+    return allows(mac, now) && (containsMac(policy_.health.data(), policy_.health_count, mac) ||
+                                containsMac(policy_.manual.data(), policy_.manual_count, mac));
   }
   bool allowsEmergency(const char* mac, uint32_t now) const {
     return ready(now) && containsMac(policy_.emergency.data(), policy_.emergency_count, mac);

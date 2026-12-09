@@ -173,7 +173,7 @@ class ManualMeasurementTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(employee_detail, "live_employees", return_value=[self.employee]):
             self.view = employee_detail.employee_detail_view(self.app)
         self.initial_task_count = len(self.app.tasks)
-        return tagged(self.view, "employee:measure")
+        return tagged(self.view, "employee:measure_hr")
 
     async def test_registered_profile_manual_measurement_sends_actor_and_shows_pending_response(self):
         button = self.build()
@@ -186,7 +186,7 @@ class ManualMeasurementTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(self.app.tasks), task_count)
             handler, args = self.app.tasks[-1]
             await handler(*args)
-        send.assert_called_once_with(MAC, actor="admin@example.test")
+        send.assert_called_once_with(MAC, actor="admin@example.test", vitals_type="hr")
         feedback = tagged(self.view, "employee:measure-feedback")
         self.assertIn("در صف", feedback.value)
         self.assertTrue(button.disabled)
@@ -207,7 +207,7 @@ class ManualMeasurementTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(button.disabled)
             handler, args = self.app.tasks[-1]
             await handler(*args)
-        send.assert_called_once_with(MAC, actor="admin@example.test")
+        send.assert_called_once_with(MAC, actor="admin@example.test", vitals_type="hr")
         feedback = tagged(self.view, "employee:measure-feedback")
         self.assertEqual(feedback.value, "paused")
 
@@ -245,7 +245,7 @@ class ManualMeasurementTests(unittest.IsolatedAsyncioTestCase):
             self.app.state["empd_gen"] += 1
             gate.set()
             await task
-        send.assert_called_once_with(MAC, actor="admin@example.test")
+        send.assert_called_once_with(MAC, actor="admin@example.test", vitals_type="hr")
         self.assertEqual(self.app.messages, [])
         self.assertTrue(button.disabled)
 

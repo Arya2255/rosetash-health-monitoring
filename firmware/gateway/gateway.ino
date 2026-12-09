@@ -43,10 +43,11 @@ const char* kFwVersion = "0.5.6-dht11";
 
 static DHT dht(DHT_PIN, DHT_TYPE);
 
-// SpO2 + HRV stages run only every Nth health window: three PPG measurements
-// back to back on every window would drain the band's battery. Battery and
-// device information are read on every connect (cheap GATT reads).
-static const uint16_t kVitalsEveryN = 5;
+// SpO2 (+ HRV) runs in every health window, as required: every heart-rate
+// window also reports blood oxygen. Raising this N throttles it to every Nth
+// window if battery use becomes a problem. Battery and device information are
+// read on every connect (cheap GATT reads).
+static const uint16_t kVitalsEveryN = 1;
 
 static GatewayConfig cfg;
 static BleCentral ble;

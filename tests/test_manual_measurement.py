@@ -33,7 +33,8 @@ class ManualMeasurementTests(IsolatedBridge):
             second = bridge.request_measurement({"mac": MAC, "actor": ACTOR}, NOW+1)
             self.assertFalse(second[0])
             self.assertEqual(second[1], "measurement already pending")
-            self.assertEqual(publish.call_count, 1)
+            commands = [c for c in publish.call_args_list if str(c.args[0]).endswith("/cmd")]
+            self.assertEqual(len(commands), 1)
         row = bridge.snapshot(NOW+1)["manual_measurements"][0]
         self.assertEqual((row["request_id"], row["status"]), (info["request_id"], "pending"))
 
@@ -48,7 +49,7 @@ class ManualMeasurementTests(IsolatedBridge):
         bridge.db().execute("UPDATE employees SET scan_paused=1 WHERE mac=?", (MAC,))
         bridge.db().commit()
         self.assertEqual(bridge.request_measurement({"mac": MAC, "actor": ACTOR}, NOW)[1],
-                         "employee monitoring is paused or outside scheduled hours")
+                         "employee monitoring is paused")
         bridge.db().execute("UPDATE employees SET scan_paused=0 WHERE mac=?", (MAC,))
         bridge.db().commit()
         with patch.object(bridge, "publish") as pub:
