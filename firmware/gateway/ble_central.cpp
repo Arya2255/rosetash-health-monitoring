@@ -11,10 +11,12 @@ static const uint32_t kConnectTimeoutMs = 10000;
 static const uint32_t kStageSettleMs = 1500;  // wait for late result frames
 static const uint32_t kVibrationGapMs = 250;
 
-// Standard GATT services the band also exposes (verified live 2026-10-11):
-//   180F/2A19 battery percent (read+notify), 180A/2A27-2A29 device information.
-static const NimBLEUUID kBatterySvc((uint16_t)0x180F);
-static const NimBLEUUID kBatteryChr((uint16_t)0x2A19);
+// Battery is NOT read from GATT 0x180F/2A19: on every band tested it returned a
+// fixed 90. The percent comes from the band's own protocol, see driveBatteryRequest().
+static const uint32_t kBatteryGapMs = 1000;  // handshake -> battery request gap (live run)
+static const uint8_t kHandshakeCmd1 = 0xA7;  // (A7,1F) is sent before the request
+static const uint8_t kHandshakeCmd2 = 0x1F;
+// Standard GATT device information the band exposes (verified live 2026-10-11).
 static const NimBLEUUID kDevInfoSvc((uint16_t)0x180A);
 static const NimBLEUUID kDevFwChr((uint16_t)0x2A28);
 static const NimBLEUUID kDevHwChr((uint16_t)0x2A27);
@@ -609,7 +611,9 @@ bool BleCentral::runHealth(const char* mac, bool vitals) {
 
   if (!beginJob(mac)) return false;
 
-  readDeviceInfo();  // battery + device information — cheap, right after connect
+  battery_step_ = 0;  // handshake + battery request are sent from pollMeasurement()
+  battery_at_ = millis();
+  readDeviceInfo();   // device information, cheap, right after connect
 
   if (!sendMeasureStart(fundo::MEASURE_TYPE_HR)) {
     finishJob(JobState::Failed, Fail::Write);
@@ -682,14 +686,7 @@ bool BleCentral::runDiagnosticProbe(const char* mac) {
   }
   clients_[warm_idx_].discovered = true;
 
-  if (NimBLERemoteService* svc = c->getService(kBatterySvc))
-    if (NimBLERemoteCharacteristic* ch = svc->getCharacteristic(kBatteryChr)) {
-      const std::string value = ch->readValue();
-      if (value.size() == 1 && static_cast<uint8_t>(value[0]) <= 100) {
-        vitals_.battery = static_cast<uint8_t>(value[0]);
-        vitals_.battery_ok = true;
-      }
-    }
+  // No battery read here: the probe has no vendor subscription, so battery stays unknown.
   finishJob(JobState::Done, Fail::None);
   Serial.printf("[ble] diagnostic probe done: %s battery=%d\n", mac,
                 vitals_.battery_ok ? static_cast<int>(vitals_.battery) : -1);
@@ -708,23 +705,9 @@ bool BleCentral::sendMeasureStart(uint8_t type) {
   return true;
 }
 
-// Battery (180F/2A19) and device information (180A/*) — present on the band as
-// ordinary GATT services; reading them costs one round trip each.
+// Device information (180A/*) — ordinary GATT services, one round trip each.
 void BleCentral::readDeviceInfo() {
   if (!jobAllowed() || !job_client_ || !job_client_->isConnected()) return;
-
-  if (NimBLERemoteService* svc = job_client_->getService(kBatterySvc)) {
-    if (!jobAllowed()) return;
-    if (NimBLERemoteCharacteristic* ch = svc->getCharacteristic(kBatteryChr)) {
-      if (!jobAllowed()) return;
-      const std::string v = ch->readValue();
-      if (!jobAllowed()) return;
-      if (!v.empty()) {
-        vitals_.battery = (uint8_t)v[0];
-        vitals_.battery_ok = true;
-      }
-    }
-  }
 
   if (!jobAllowed()) return;
   if (NimBLERemoteService* svc = job_client_->getService(kDevInfoSvc)) {
@@ -797,6 +780,7 @@ void BleCentral::pollMeasurement() {
     return;
   }
   const uint32_t now = millis();
+  driveBatteryRequest(now);
 
   // Only one write may be awaiting an ACK; the callback's queued ACK sets
   // the next due time. A timeout reports the number already acknowledged.
@@ -850,10 +834,39 @@ void BleCentral::pollMeasurement() {
   if ((now - stage_settle_ms_) >= kStageSettleMs) advanceStage();
 }
 
+// Battery over the band's own protocol (not GATT 0x2A19). Health jobs only.
+// Sends the handshake (A7,1F), then the battery request (04,40) kBatteryGapMs later,
+// the same order and gap as the live run. The (04,41) reply is handled in
+// onNotifyData; without a reply the battery stays unknown (nothing is published).
+void BleCentral::driveBatteryRequest(uint32_t now) {
+  if (battery_step_ >= 2 || vibrate_mode_) return;
+  if (static_cast<int32_t>(now - battery_at_) < 0) return;
+  if (!jobAllowed() || !write_char_) {
+    battery_step_ = 2;
+    return;
+  }
+  const bool handshake = (battery_step_ == 0);
+  uint8_t frame[16];
+  size_t n = 0;
+  if (handshake) {
+    n = fundo::buildFrame(counter_++, kHandshakeCmd1, kHandshakeCmd2, nullptr, 0, frame);
+    battery_step_ = 1;
+    battery_at_ = now + kBatteryGapMs;
+  } else {
+    n = fundo::buildFrame(counter_++, fundo::CMD_BATTERY, fundo::SUB_BATTERY_REQ,
+                          nullptr, 0, frame);
+    battery_step_ = 2;
+  }
+  const bool ok = n && write_char_->writeValue(frame, n, false);
+  Serial.printf("[ble] battery %s %s\n", handshake ? "handshake" : "request 04,40",
+                ok ? "sent" : "write failed");
+}
+
 void BleCentral::clearJob() {
   if (worker_active_.load()) return;
   portENTER_CRITICAL(&mux_);
   state_ = JobState::Idle;
+  battery_step_ = 2;
   fail_ = Fail::None;
   job_client_ = nullptr;
   write_char_ = nullptr;
@@ -915,11 +928,13 @@ void BleCentral::onNotifyData(const uint8_t* data, size_t len) {
     return;
   }
 
-  // --- battery pushed by the band (04,41) ------------------------------------
-  if (p.cmd1 == fundo::CMD_BATTERY && p.cmd2 == fundo::SUB_BATTERY &&
-      p.data_len >= 1) {
-    vitals_.battery = p.data[0];
-    vitals_.battery_ok = true;
+  // --- battery reply (04,41) to our (04,40) request --------------------------
+  if (p.cmd1 == fundo::CMD_BATTERY && p.cmd2 == fundo::SUB_BATTERY) {
+    uint8_t percent = 0;
+    if (fundo::batteryFromReply(p, percent)) {
+      vitals_.battery = percent;
+      vitals_.battery_ok = true;
+    }
     return;
   }
 

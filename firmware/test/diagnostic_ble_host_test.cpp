@@ -125,7 +125,7 @@ static void run_one_job() {
   NimBLERemoteCharacteristic::on_write = nullptr;
 }
 
-static void diagnostic_probe_connects_and_reads_only_standard_battery() {
+static void diagnostic_probe_connects_without_any_battery_read() {
   reset_fake_scan();
   BleCentral ble;
   ble.begin(160, 80, 45000);
@@ -158,9 +158,9 @@ static void diagnostic_probe_connects_and_reads_only_standard_battery() {
 
   assert(ble.jobFinished() && ble.state() == BleCentral::JobState::Done);
   assert(ble.wasDiagnosticProbe() && !ble.wasVibrate() && !ble.wasManualMeasure());
-  assert(ble.vitals().battery_ok && ble.vitals().battery == 77);
+  assert(!ble.vitals().battery_ok);  // GATT 0x2A19 is never read: battery stays unknown
   assert(NimBLEClient::connect_calls == 1);
-  assert(NimBLERemoteCharacteristic::read_calls == 1);
+  assert(NimBLERemoteCharacteristic::read_calls == 0);
   assert(NimBLERemoteCharacteristic::subscribe_calls == 0);
   assert(writes == 0 && ble.sampleCount() == 0 && ble.vibrateAcks() == 0);
   assert(!ble.jobRevoked() && ble.sightingCount() == 0 && ble.advCount() == 0);
@@ -168,7 +168,7 @@ static void diagnostic_probe_connects_and_reads_only_standard_battery() {
   assert(!ble.wasDiagnosticProbe());
 }
 
-static void diagnostic_probe_battery_is_optional_and_validated() {
+static void diagnostic_probe_never_reports_gatt_battery() {
   reset_fake_scan();
   BleCentral ble;
   ble.begin(160, 80, 45000);
@@ -189,7 +189,7 @@ static void diagnostic_probe_battery_is_optional_and_validated() {
   assert(ble.startDiagnosticProbe(X));
   run_one_job();
   assert(ble.state() == BleCentral::JobState::Done && !ble.vitals().battery_ok);
-  assert(NimBLERemoteCharacteristic::read_calls == 2);
+  assert(NimBLERemoteCharacteristic::read_calls == 0);
   ble.clearJob();
 }
 
@@ -231,9 +231,9 @@ static void diagnostic_scan_needs_its_bounded_control_task() {
 int main() {
   diagnostic_scan_is_bounded_and_policy_independent();
   diagnostic_and_employee_sightings_stay_separate_on_revocation();
-  diagnostic_probe_connects_and_reads_only_standard_battery();
-  diagnostic_probe_battery_is_optional_and_validated();
+  diagnostic_probe_connects_without_any_battery_read();
+  diagnostic_probe_never_reports_gatt_battery();
   diagnostic_probe_reports_connect_failure_and_rejects_stale_targets();
   diagnostic_scan_needs_its_bounded_control_task();
-  std::puts("diagnostic_ble_host_test: scan, policy separation and battery-only probe PASS");
+  std::puts("diagnostic_ble_host_test: scan, policy separation and no-battery probe PASS");
 }

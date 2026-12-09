@@ -29,7 +29,8 @@ constexpr uint8_t SUB_REALTIME_SPO2 = 0xB2;  // SpO2 result frame, payload 7 byt
                                              //  fully decoded yet — raw is forwarded)
 
 constexpr uint8_t CMD_BATTERY       = 0x04;
-constexpr uint8_t SUB_BATTERY       = 0x41;  // data = [percent, state]
+constexpr uint8_t SUB_BATTERY       = 0x41;  // reply: data = [percent, state]
+constexpr uint8_t SUB_BATTERY_REQ   = 0x40;  // request: (04,40), no payload (app queryPower)
 
 // find-device (vibration) — verified live 2026-10-11: sends (05,50) with an
 // empty payload, the band answers (05,50,[00]) and vibrates
@@ -69,5 +70,9 @@ struct Parsed {
 // Parses a full outer frame (must start with 0xBA).
 // Returns false when too short / bad magic / bad inner length.
 bool parseFrame(const uint8_t* raw, size_t len, Parsed& out);
+
+// Battery percent from a (04,41) reply: data[0], clamped to 100 (app g6.w).
+// Returns false unless the frame has a valid CRC, the right command, and data.
+bool batteryFromReply(const Parsed& p, uint8_t& percent);
 
 }  // namespace fundo

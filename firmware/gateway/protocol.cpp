@@ -88,4 +88,13 @@ bool parseFrame(const uint8_t* raw, size_t len, Parsed& out) {
   return true;
 }
 
+bool batteryFromReply(const Parsed& p, uint8_t& percent) {
+  if (!p.valid || !p.crc_ok || !p.data) return false;
+  if (p.cmd1 != CMD_BATTERY || p.cmd2 != SUB_BATTERY) return false;
+  if (p.data_len < 1) return false;
+  const uint8_t raw = p.data[0];
+  percent = raw > 100 ? 100 : raw;
+  return true;
+}
+
 }  // namespace fundo
