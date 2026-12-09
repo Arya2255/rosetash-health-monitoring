@@ -8,8 +8,7 @@
     پس از نصب برد با همان شناسه، دادهٔ زنده خودکار به همین ردیف می‌چسبد.
   - در ثبت تازه، شناسهٔ پیشنهادی خودکار (gw-۱، gw-۲…) پیش‌فرض می‌شود و
     قابل تغییر است؛ خالی گذاشتنش هم یعنی ساخت خودکار در سرور.
-  - در ویرایش، شناسه فقط برای نقاط پیشنهادی (بدون برد) قابل تغییر است؛
-    نقاط نصب‌شده قفل‌اند تا با config.json برد یکی بمانند — تغییر شناسهٔ
+  - در ویرایش، شناسه قفل است تا با config.json برد یکی بماند — تغییر شناسهٔ
     نصب‌شده فقط با حذف و تعریف مجدد منطقی است.
   - موقعیت روی نقشه این‌جا فقط نمایش داده می‌شود؛ جابه‌جایی با «چیدن روی
     نقشه» در صفحهٔ نقشه انجام می‌شود. «برداشتن از نقشه» پین را برمی‌دارد.
@@ -23,8 +22,8 @@ from theme import (
 )
 from data import delete_gateway, save_gateway
 
-KINDS = (("installed", "نصب‌شده — برد روی برق و شبکه است"),
-         ("proposed", "پیشنهادی — هنوز نصب نشده"))
+# گیت‌وی‌های «پیشنهادی» حذف شدند: هر گیت‌وی تعریف‌شده، نصب‌شده است.
+KIND = "installed"
 
 
 def _pop(app):
@@ -88,8 +87,8 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
                       rows=None, on_saved=None):
     """دیالوگ تعریف/ویرایش گیت‌وی.
 
-    row ردیف موجود برای ویرایش است (شناسهٔ نصب‌شده‌ها قفل است، پیشنهادی‌ها
-    قابل تغییر)؛ در ثبت تازه شناسهٔ پیشنهادی از rows حساب می‌شود.
+    row ردیف موجود برای ویرایش است (شناسه قفل است)؛ در ثبت تازه شناسهٔ
+    خودکار از rows حساب می‌شود.
     """
     row = row or {}
     editing = bool(row.get("gw"))
@@ -108,7 +107,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
                            hint_text="مثلاً سالن فیلتر ۲")
     zone_f = ft.TextField(label="منطقه / سالن", value=row.get("zone") or "",
                           text_size=13, hint_text="مثلاً سالن فیلتر")
-    lock_id = editing and (row.get("kind") or "proposed") != "proposed"
+    lock_id = editing
     if editing:
         gw_f = ft.TextField(label="شناسهٔ گیت‌وی", value=row.get("gw") or "",
                             text_size=13, read_only=lock_id,
@@ -119,11 +118,6 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
                             value=(gw or "").strip() or suggest_gw_id(rows),
                             text_size=13,
                             hint_text="خالی = خودکار؛ نمونه: gw-filter-2")
-    cur_kind = row.get("kind") or "proposed"
-    kind_dd = ft.Dropdown(
-        label="وضعیت", value=cur_kind, text_size=13,
-        options=[ft.DropdownOption(key=k, text=t) for k, t in KINDS],
-    )
     note_f = ft.TextField(label="یادداشت", value=row.get("note") or "",
                           text_size=13, multiline=True, min_lines=1,
                           max_lines=2)
@@ -176,7 +170,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
         hint_text="بین ۱۰- و ۱۰+", data="gateway:humidity-offset")
     offset_row = ft.Row([temp_off_f, hum_off_f], spacing=10, wrap=True)
 
-    controls = [label_f, gw_f, zone_f, kind_dd,
+    controls = [label_f, gw_f, zone_f,
                 ft.Divider(height=1, color=BORDER), note_f, dht_cb, offset_row, pos_lbl]
     if pos_btn is not None:
         controls.append(pos_btn)
@@ -210,7 +204,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
             "gw": gw_val,
             "label": label,
             "zone": (zone_f.value or "").strip(),
-            "kind": kind_dd.value or "proposed",
+            "kind": KIND,
             "note": (note_f.value or "").strip(),
             "has_dht": bool(dht_cb.value),
             **offsets,

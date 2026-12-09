@@ -1244,13 +1244,12 @@ def catalogs_list() -> dict:
 
 # ─────────────── دفتر گیت‌وی‌ها — تعریف، منطقه و چیدمان روی نقشه ───────────────
 # نگاشت گیت‌وی فیزیکی ↔ نقطهٔ نقشه: کلید = شناسهٔ گیت‌وی (همان که در
-# config.json برد می‌آید و در موضوع MQTT می‌نشیند؛ نمونه: gw-test-1). نقاط
-# پیشنهادی هنوز برد ندارند ولی از الان شناسه و موقعیت می‌گیرند تا بعد از نصب،
-# دادهٔ زنده خودکار به همان نقطه بچسبد. موقعیت x/y نسبی است — ۰..۱ از
-# چپ/بالا؛ نبودشان یعنی «هنوز روی نقشه چیده نشده».
+# config.json برد می‌آید و در موضوع MQTT می‌نشیند؛ نمونه: gw-test-1). گیت‌وی
+# پیشنهادی دیگر نداریم؛ هر گیت‌وی تعریف‌شده نصب‌شده است. موقعیت x/y نسبی است —
+# ۰..۱ از چپ/بالا؛ نبودشان یعنی «هنوز روی نقشه چیده نشده».
 
 _GW_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
-GW_KINDS = ("proposed", "installed")
+GW_KINDS = ("installed",)
 _POS_UNSET = object()  # نگهبان «دست نزن» برای x/y
 
 
@@ -1298,7 +1297,7 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
         return False, "invalid position"
     kind_new = None  # None یعنی دست نزن
     if "kind" in doc:
-        kind_new = str(doc.get("kind") or "").strip() or "proposed"
+        kind_new = str(doc.get("kind") or "").strip() or "installed"
         if kind_new not in GW_KINDS:
             return False, "invalid kind"
 
@@ -1321,7 +1320,8 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
             return str((row[key] if row is not None else "") or "").strip()
 
         label = pick("label") or gw  # نام خالی = خود شناسه
-        kind = kind_new or str((row["kind"] if row is not None else "") or "") or "proposed"
+        # ردیف قدیمی «پیشنهادی» بدون تغییر نوع، همان نوع قبلی را نگه می‌دارد (روی نقشه نمی‌آید)
+        kind = kind_new or str((row["kind"] if row is not None else "") or "") or "installed"
         x_val = (row["x"] if row is not None else None) if x_new is _POS_UNSET else x_new
         y_val = (row["y"] if row is not None else None) if y_new is _POS_UNSET else y_new
         mac = pick("mac").lower()

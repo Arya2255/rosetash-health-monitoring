@@ -4,7 +4,7 @@
 دفتر گیت‌وی‌ها روی پل است (backend/bridge.py — /api/gateways)؛ این صفحه
 فهرست ادغام‌شده با وضعیت زندهٔ شبکه را نشان می‌دهد:
 
-  - تعریف‌شده‌ها: نام، شناسه، منطقه، نصب‌شده/پیشنهادی، آنلاین/آفلاین و
+  - تعریف‌شده‌ها: نام، شناسه، منطقه، آنلاین/آفلاین و
     چیده‌شدن روی نقشه — با ویرایش، حذف و میان‌بر «روی نقشه».
   - کشف‌شده‌ها: گیت‌وی‌هایی که در شبکه دیده شده‌اند ولی هنوز تعریف نشده‌اند
     — با دکمهٔ «تعریف» با همان شناسهٔ موجود در شبکه.
@@ -30,7 +30,6 @@ from components.gateway_form import (
 )
 from components.gateway_diagnostics import gateway_diagnostics_card
 
-_KIND_FA = {"installed": "نصب‌شده", "proposed": "پیشنهادی"}
 _DISCOVERED = "#9AA0A6"
 _BG_OK = "#E6F4EB"
 _BG_WARN = "#FCF0DC"
@@ -104,9 +103,7 @@ def _chip(text, fg, bg):
 def _kind_chip(item):
     if item.get("registered") is False:
         return _chip("کشف‌شده", TEXT_MUTED, _BG_GRAY)
-    if item.get("kind") == "installed":
-        return _chip("نصب‌شده", OK, _BG_OK)
-    return _chip("پیشنهادی", WARN, _BG_WARN)
+    return _chip("نصب‌شده", OK, _BG_OK)
 
 
 def _status_chip(item):
@@ -448,12 +445,6 @@ def gateways_view(app):
     online_count = sum(1 for r in rows if r.get("online"))
     counters = card(ft.Row([
         _counter(len(registered), "تعریف‌شده"),
-        ft.Container(width=1, height=34, bgcolor=BORDER),
-        _counter(sum(1 for r in registered if r.get("kind") == "installed"),
-                 "نصب‌شده"),
-        ft.Container(width=1, height=34, bgcolor=BORDER),
-        _counter(sum(1 for r in registered if r.get("kind") != "installed"),
-                 "پیشنهادی"),
         ft.Container(width=1, height=34, bgcolor=BORDER),
         _counter(online_count, "آنلاین", OK),
         ft.Container(width=1, height=34, bgcolor=BORDER),
