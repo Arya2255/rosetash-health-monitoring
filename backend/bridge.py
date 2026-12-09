@@ -58,6 +58,7 @@ import applog
 from tools import gateway_discovery
 from tools.discovery_udp import DISCOVERY_PORT, DiscoveryServer
 if __package__:
+    from .band_lease import LeaseTable
     from . import battery_alerts as battery_policy
     from . import staff_alerts as staff_alert_policy
     from . import manual_measurements as measurement_policy
@@ -65,6 +66,7 @@ if __package__:
     from . import gateway_diagnostics as diagnostic_policy
     from . import gateway_temp_measure as temp_measure_policy
 else:  # Direct script execution and legacy ``import bridge`` callers.
+    from band_lease import LeaseTable
     import battery_alerts as battery_policy
     import staff_alerts as staff_alert_policy
     import manual_measurements as measurement_policy
@@ -173,6 +175,8 @@ CREATE TABLE IF NOT EXISTS network_gateway_observations(
 """
 
 _lock = threading.Lock()
+# قفل موقت مچ‌بند روی گیت‌وی (فقط در حافظه؛ ری‌استارت پل از نو می‌سازد)
+_band_leases = LeaseTable()
 _db: sqlite3.Connection | None = None
 _started_at = time.time()
 
@@ -881,6 +885,31 @@ def employee_scan_policy(now: float | None = None) -> dict:
             "SELECT gw FROM gateway_registry WHERE kind='installed' ORDER BY gw")]
         health_by_gateway = {gw: [] for gw in installed}
         winners = _fresh_bands(c, now, installed_only=True)
+        # Health candidates: fresh, online, installed receivers. A band seen by any
+        # manual-capable receiver goes only to capable ones (same rule as before).
+        health_candidates: dict[str, list] = {}
+        health_capable: dict[str, bool] = {}
+        for row in c.execute(
+                "SELECT b.mac,b.gw,b.rssi,b.seen_at,g.payload FROM band_observations b "
+                "JOIN gateway_registry r ON r.gw=b.gw AND r.kind='installed' "
+                "JOIN gateways g ON g.gw=b.gw "
+                "WHERE b.seen_at BETWEEN ? AND ? AND g.last_seen BETWEEN ? AND ?",
+                (now - PRESENCE_TTL, now, now - GATEWAY_ONLINE_TTL, now)):
+            if not (_valid_rssi(row["rssi"]) and _mac_data_visible(
+                    c, row["mac"], row["seen_at"], now, presence=True)):
+                continue
+            try:
+                caps = json.loads(row["payload"] or "{}")
+            except (TypeError, ValueError):
+                caps = {}
+            capable = isinstance(caps, dict) and caps.get("manual_measurement") is True
+            health_candidates.setdefault(row["mac"], []).append(
+                (row["gw"], row["rssi"], row["seen_at"], capable))
+            health_capable[row["mac"]] = health_capable.get(row["mac"], False) or capable
+        for mac, rows in health_candidates.items():
+            if health_capable.get(mac):
+                rows = [r for r in rows if r[3]]
+            health_candidates[mac] = [r[:3] for r in rows]
         capable_fresh = {}
         for observation in c.execute(
                 "SELECT b.mac,b.gw,g.last_seen,g.payload,b.rssi FROM band_observations b "
@@ -903,14 +932,12 @@ def employee_scan_policy(now: float | None = None) -> dict:
                 "WHERE g.kind='installed' AND b.seen_at<=? ORDER BY b.seen_at DESC,b.rssi DESC,b.gw", (now,)):
             last_seen.setdefault(row["mac"], row["gw"])
         manual_by_gateway = {gw: [] for gw in installed}
-        def lease_gateway(mac):
-            gw = (capable_fresh.get(mac) or winners.get(mac, {}).get("gw")
-                  or last_seen.get(mac))
-            if gw is None and installed:
-                gw = installed[0]
-            return gw
+        leased = _band_leases.assign(now, {mac: health_candidates[mac] for mac in health_active
+                                           if mac in health_candidates})
         for mac in health_active:
-            gw = lease_gateway(mac)
+            # Bands with no fresh sighting keep the old fallback: last known receiver,
+            # else the first installed one, so an absent expected scan is still routed.
+            gw = leased.get(mac) or last_seen.get(mac) or (installed[0] if installed else None)
             if gw in health_by_gateway:
                 health_by_gateway[gw].append(mac)
         for mac in manual_macs:
