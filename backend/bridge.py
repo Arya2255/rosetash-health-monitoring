@@ -82,6 +82,7 @@ from admin_roles import (can_manage_employee_scanning, can_manage_gateways,
                          can_manage_employee_schedules, can_delete_employees, get_role)
 from personnel import STAFF_GROUP_LABELS
 from alert_contacts import alert_recipients
+import bale_alerts
 from employee_schedule import (DAY_KEYS, MAX_ACTIVE_MACS, TEHRAN, active_employee_macs,
                                eligible_employee, is_scheduled,
                                next_schedule_transition, normalize_schedule)
@@ -2162,6 +2163,16 @@ def _vibration_limit(capabilities: dict) -> int:
     return 0
 
 
+def _start_bale_notify(episodes: dict, names: dict) -> None:
+    """هشدار بله در رشتهٔ جدا؛ حلقهٔ هشدار منتظر شبکه نمی‌ماند."""
+    def _run():
+        try:
+            bale_alerts.notify_new_episodes(episodes, names)
+        except Exception:
+            applog.warning("ارسال هشدار به بله ناموفق بود")
+    threading.Thread(target=_run, name="bale-notify", daemon=True).start()
+
+
 def dispatch_alert_notifications(now: float | None = None) -> dict:
     """Deliver current alert episodes through durable, correlated gateway commands."""
     moment = time.time() if now is None else now
@@ -2174,6 +2185,9 @@ def dispatch_alert_notifications(now: float | None = None) -> dict:
             # Keep alert episodes and request expiry current with no UI open.
             _sync_operational_alerts(c, employees, _gateways_view(c, moment), moment)
             episodes = staff_alert_policy.sync_episodes(c, employees, moment)
+            _start_bale_notify({k: dict(v) for k, v in episodes.items()}, {
+                str(e.get("mac") or "").lower(): str(e.get("name") or "")
+                for e in employees if e.get("name")})
             by_mac = {str(row.get("mac") or "").lower(): row for row in employees}
             for episode in episodes.values():
                 source = by_mac.get(episode["source_mac"])

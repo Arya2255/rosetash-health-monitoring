@@ -18,7 +18,7 @@ from data import (
     remove_admin, set_role, set_allowed_emails,
     get_admin_name, set_admin_name,
 )
-from admin_roles import DEFAULT_OWNER, set_admin_login
+from admin_roles import DEFAULT_OWNER, set_admin_bale, set_admin_login
 from app_info import APP_VERSION, latest_changes
 
 
@@ -114,12 +114,22 @@ def settings_view(app):
                 label="پسورد ورود (حداقل ۸ نویسه)", text_size=13, expand=True,
                 password=True, can_reveal_password=True,
             )
+            bale_phone_field = ft.TextField(
+                label="شماره تماس", hint_text="09121234567", text_size=13,
+                expand=True, keyboard_type=ft.KeyboardType.PHONE,
+            )
+            bale_id_field = ft.TextField(
+                label="آیدی عددی بله", hint_text="فقط عدد", text_size=13,
+                expand=True, keyboard_type=ft.KeyboardType.NUMBER,
+            )
             add_dlg = ft.AlertDialog(
                 title=txt("افزودن ادمین فرعی", size=16, font=FONT_B, color=INK),
                 content=ft.Column([
                     ft.Row([email_field]),
                     ft.Row([login_user_field]),
                     ft.Row([login_pass_field]),
+                    ft.Row([bale_phone_field]),
+                    ft.Row([bale_id_field]),
                     txt("ادمین فرعی: دسترسی محدود — پشتیبان‌گیری، لاگ، دسترسی اینترنت و چیدن نقشه ندارد", 
                         size=11, font=FONT, color=TEXT_MUTED),
                 ], spacing=12, tight=True),
@@ -134,7 +144,8 @@ def settings_view(app):
                             bgcolor=INK, color=WHITE, shape=ft.RoundedRectangleBorder(radius=R_BTN),
                         ),
                         on_click=lambda e: _add_admin(e, email_field, login_user_field,
-                                                      login_pass_field, add_dlg),
+                                                      login_pass_field, add_dlg,
+                                                      bale_phone_field, bale_id_field),
                     ),
                 ],
                 actions_alignment=ft.MainAxisAlignment.END,
@@ -143,10 +154,15 @@ def settings_view(app):
             add_dlg.open = True
             app.page.update()
 
-        def _add_admin(e, email_field, user_field, pass_field, dlg):
+        def _add_admin(e, email_field, user_field, pass_field, dlg, phone_field, bale_field):
             email = (email_field.value or "").strip().lower()
             if not email or "@" not in email:
                 app.snack("ایمیل معتبر نیست")
+                return
+            # شماره و آیدی بله اول بررسی می‌شوند تا ادمین نیمه‌کاره ساخته نشود
+            ok, msg = set_admin_bale(email, phone_field.value or "", bale_field.value or "")
+            if not ok:
+                app.snack(msg)
                 return
             # یوزرنیم و پسورد قبل از ثبت نقش بررسی و ذخیره می‌شوند
             ok, msg = set_admin_login(email, user_field.value or "", pass_field.value or "")
@@ -258,6 +274,52 @@ def settings_view(app):
             ]),
         ], spacing=8), pad=18)
         sections.append(admins_card)
+
+        # ── پیام‌رسان بله: توکن ربات و گزارش ارسال — فقط ادمین اصلی ──
+        from secret_store import bale_token_status, clear_bale_token, save_bale_token
+        import bale as bale_api
+        token_field = ft.TextField(
+            label="توکن ربات بله", hint_text="در این فیلد می‌ماند و نمایش داده نمی‌شود",
+            text_size=13, password=True, can_reveal_password=False,
+            autocorrect=False, enable_suggestions=False, expand=True,
+        )
+
+        def _save_token(e):
+            ok, msg = save_bale_token(token_field.value or "")
+            token_field.value = ""
+            app.snack(msg)
+            app.render()
+
+        def _clear_token(e):
+            ok, msg = clear_bale_token()
+            app.snack(msg)
+            app.render()
+
+        log_rows = []
+        for row in bale_api.read_log(20):
+            ok_row = row.get("status") == "ok"
+            log_rows.append(txt(
+                f"{row.get('at', '')} — {row.get('kind', '')} — "
+                f"{'موفق' if ok_row else 'ناموفق'}"
+                + ("" if ok_row else f" ({row.get('detail', '')})"),
+                size=11, font=FONT, color=TEXT_MUTED))
+        bale_card = card(ft.Column([
+            txt("پیام‌رسان بله", size=15, font=FONT_B, color=INK),
+            txt(f"وضعیت توکن: {bale_token_status()}", size=12, font=FONT, color=TEXT_MUTED),
+            token_field,
+            ft.Row([
+                ft.Button("ذخیرهٔ توکن", height=40, on_click=_save_token,
+                          style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
+                                               shape=ft.RoundedRectangleBorder(radius=R_BTN))),
+                ft.OutlinedButton("حذف توکن", height=40, on_click=_clear_token,
+                                  style=ft.ButtonStyle(color=INK,
+                                                       shape=ft.RoundedRectangleBorder(radius=R_BTN))),
+            ]),
+            ft.Divider(height=1, color=BORDER),
+            txt("هشدارهای ارسال‌شده به بله (آخرین ۲۰ مورد)", size=13, font=FONT_B, color=INK),
+            *(log_rows or [txt("هنوز هشداری ارسال نشده است", size=11, font=FONT, color=TEXT_MUTED)]),
+        ], spacing=8), pad=18)
+        sections.append(bale_card)
 
     # ── پشتیبان‌گیری — فقط owner ──
     if can_backup(my_role):

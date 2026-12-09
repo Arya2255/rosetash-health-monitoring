@@ -526,6 +526,40 @@ def main(page: ft.Page):
     ], spacing=0, expand=True, vertical_alignment=ft.CrossAxisAlignment.STRETCH)
 
     page.add(app.root)
+
+    # ── قفل از راه دور: وقتی متغیر ابری true باشد، پوشش قفل روی برنامه می‌آید ──
+    import remote_lock
+    lock_cover = ft.Container(
+        content=ft.Column([
+            ft.Icon(ft.Icons.LOCK_OUTLINE, size=80, color="#B3261E"),
+            ft.Text("برنامه قفل شده است", size=24, color="#B3261E",
+                    text_align=ft.TextAlign.CENTER),
+            ft.Text("", size=14, color="#666666", text_align=ft.TextAlign.CENTER,
+                    data="lock-reason"),
+        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+           alignment=ft.MainAxisAlignment.CENTER, expand=True),
+        expand=True, bgcolor=ft.Colors.WHITE, alignment=ft.alignment.Alignment(0, 0),
+    )
+    lock_shown = {"on": False}
+
+    def _apply_cloud_lock(st):
+        locked = bool(st.get("locked"))
+        if locked == lock_shown["on"]:
+            return
+        if locked:
+            reason = lock_cover.content.controls[2]
+            reason.value = ("برنامه بیش از ۳۰ روز بدون اتصال به اینترنت بوده است؛ "
+                            "برای باز شدن، به اینترنت وصل شوید."
+                            if st.get("reason") == "grace"
+                            else "دسترسی به این برنامه توسط مدیر غیرفعال شده است.")
+            page.overlay.append(lock_cover)
+            applog.warning("قفل از راه دور فعال شد — %s", st.get("reason"))
+        else:
+            if lock_cover in page.overlay:
+                page.overlay.remove(lock_cover)
+            applog.info("قفل از راه دور برداشته شد")
+        lock_shown["on"] = locked
+        page.update()
     try:
         page.on_resize = app.on_resize
     except Exception:
@@ -635,6 +669,7 @@ def main(page: ft.Page):
     async def clock_loop():
         last_check = 0.0
         last_alert_check = 0.0
+        last_lock_check = -1e9
         previous_online = None
         while True:
             try:
@@ -645,6 +680,10 @@ def main(page: ft.Page):
                 # نشان اینترنت هر چند ثانیه تازه می‌شود — بررسی در ترد جدا
                 # تا پنجره هنگام نبود اینترنت قفل نشود
                 now = time.time()
+                if now - last_lock_check >= remote_lock.interval():
+                    last_lock_check = now
+                    lock_st = await asyncio.to_thread(remote_lock.refresh)
+                    _apply_cloud_lock(lock_st)
                 if now - last_alert_check >= 5:
                     last_alert_check = now
                     await asyncio.to_thread(app.refresh_live_alerts)

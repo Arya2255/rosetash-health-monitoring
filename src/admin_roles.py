@@ -362,3 +362,54 @@ def can_manage_admins(role: str) -> bool:
 def can_view_settings(role: str) -> bool:
     """صفحهٔ تنظیمات فقط برای ادمین اصلی قابل مشاهده است."""
     return role == "owner"
+
+
+# ═══════════ شناسهٔ بله ادمین‌ها (برای هشدار) ═══════════
+
+_PHONE_RE = re.compile(r"^\+?[0-9]{8,15}$")
+_BALE_ID_RE = re.compile(r"^[0-9]{3,15}$")
+
+
+def set_admin_bale(email: str, phone: str, bale_id: str) -> tuple[bool, str]:
+    """شماره تماس و شناسهٔ عددی بله یک ادمین فرعی را ذخیره می‌کند.
+
+    شناسهٔ عددی باید ربات را یک بار با /start باز کرده باشد؛ وگرنه بله پیام نمی‌دهد.
+    """
+    email = (email or "").strip().lower()
+    phone = (phone or "").strip().replace(" ", "")
+    bale_id = (bale_id or "").strip()
+    if not email or "@" not in email:
+        return False, "ایمیل معتبر نیست"
+    if not _PHONE_RE.match(phone):
+        return False, "شماره تماس معتبر نیست"
+    if not _BALE_ID_RE.match(bale_id):
+        return False, "آیدی عددی بله معتبر نیست"
+    data = _read_roles()
+    data.setdefault("bale", {})[email] = {"phone": phone, "id": int(bale_id)}
+    try:
+        _write_roles(data)
+    except OSError:
+        return False, "اطلاعات بله ذخیره نشد؛ دسترسی به فایل تنظیمات را بررسی کنید"
+    return True, "اطلاعات بله ذخیره شد"
+
+
+def get_admin_bale(email: str) -> dict:
+    """{phone, id} یا خالی."""
+    entry = _read_roles().get("bale", {}).get((email or "").strip().lower())
+    return dict(entry) if isinstance(entry, dict) else {}
+
+
+def bale_targets() -> list[dict]:
+    """ادمین‌های فعلی که شناسهٔ عددی بله دارند: [{email, id}].
+
+    ادمینی که حذف شده باشد دیگر پیام نمی‌گیرد، حتی اگر شناسه‌اش در فایل مانده باشد.
+    """
+    data = _read_roles()
+    current = {e.lower() for e in data.get("roles", {})} | {DEFAULT_OWNER.lower()}
+    out = []
+    for email, entry in data.get("bale", {}).items():
+        if email not in current:
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("id"), int) and entry["id"] > 0:
+            out.append({"email": email, "id": entry["id"]})
+    return sorted(out, key=lambda t: t["email"])
