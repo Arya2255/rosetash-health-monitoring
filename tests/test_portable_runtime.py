@@ -32,6 +32,15 @@ class PortableRuntimeTests(unittest.TestCase):
             spawn.assert_not_called()
             self.assertEqual(supervisor.children,[])
 
+    def test_child_web_worker_skips_parent_owned_services_lock(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(runtime,'initialize',return_value=Path(tmp)), \
+             patch.object(runtime.LocalServices,'acquire') as acquire, \
+             patch.dict(os.environ,{'ROZTASH_CHILD_WORKER':'web'}):
+            self.assertIsNone(runtime.start_services(web=True))
+        acquire.assert_not_called()
+
     def test_child_web_worker_does_not_start_recursive_services(self):
         with patch.dict(os.environ,{'ROZTASH_CHILD_WORKER':'web'},clear=True):
             self.assertFalse(runtime.should_bootstrap())

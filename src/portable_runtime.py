@@ -342,6 +342,10 @@ class LocalServices:
 def start_services(web=False):
     global _OWNER
     root = initialize()
+    if os.environ.get('ROZTASH_CHILD_WORKER'):
+        # A worker child (web UI) runs under the parent's services lock,
+        # broker and bridge; taking the lock again makes it exit at once.
+        return None
     services = LocalServices(root)
     try:
         services.acquire()
