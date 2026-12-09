@@ -52,8 +52,36 @@ _PATH_N = 2.5     # Indoor path loss exponent
 _STALE_AGE = 30.0  # از این سن، دیدن کهنه است و نقطه کم‌رنگ می‌شود (TTL پل: ۶۰ ثانیه)
 
 
-def _display_size(app):
-    """اندازهٔ نمایش نقشه — دسکتاپ: از ارتفاع پنجره؛ موبایل: از عرض صفحه."""
+# اندازهٔ مبنای نقشه (دسکتاپ عادی) — پین‌ها و نقطه‌ها نسبت به آن بزرگ می‌شوند
+_BASE_H = 520
+_BASE_W = int(round(_BASE_H * _RATIO))
+
+
+def _pin_scale(W) -> float:
+    """ضریب اندازهٔ پین و نقطهٔ مچ‌بند نسبت به عرض نقشه (تمام‌صفحه بزرگ‌تر)."""
+    try:
+        return max(1.0, min(2.2, float(W) / _BASE_W))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 1.0
+
+
+def _display_size(app, fullscreen=False):
+    """اندازهٔ نمایش نقشه — دسکتاپ: از ارتفاع پنجره؛ موبایل: از عرض صفحه.
+
+    حالت تمام‌صفحه: بیشترین اندازه‌ای که در صفحه جا می‌شود با نسبت تصویر ثابت.
+    """
+    if fullscreen and not is_phone(app):
+        try:
+            ph = int(getattr(app.page, "height", None) or 0)
+            pw = int(getattr(app.page, "width", None) or 0)
+        except Exception:
+            ph = pw = 0
+        h = max(430, ph - 90) if ph else 760
+        w = h * _RATIO
+        if pw and w > pw - 40:
+            w = max(430 * _RATIO, pw - 40)
+            h = w / _RATIO
+        return int(round(w)), int(round(h))
     if is_phone(app):
         w = max(250, min(460, page_w(app) - 36))
         return int(round(w)), int(round(w / _RATIO))
@@ -138,14 +166,16 @@ def _gw_marker(n, item, W, H, spot=None):
     placed = item.get("x") is not None and item.get("y") is not None
     px, py = (item["x"], item["y"]) if placed else (spot or (0.5, 0.5))
     cx, cy = px * W, py * H
+    s = _pin_scale(W)
+    pin_px = int(round(_PIN * s))
     color = (_DISCOVERED if item.get("registered") is False
              else _COLOR.get(item.get("kind"), WARN))
     pin = ft.Container(
-        width=_PIN, height=_PIN, border_radius=_PIN // 2, bgcolor=color,
+        width=pin_px, height=pin_px, border_radius=pin_px // 2, bgcolor=color,
         border=ft.Border.all(2, WHITE),
         shadow=ft.BoxShadow(blur_radius=5, color="#40000000"),
         alignment=ft.alignment.Alignment(0, 0),
-        content=txt(fa_num(n), size=11, font=FONT_B, color=WHITE),
+        content=txt(fa_num(n), size=round(11 * min(s, 1.6), 1), font=FONT_B, color=WHITE),
     )
     # برچسب زیر پین — نام کوتاه + دما و رطوبت اگر سنسور DHT11 داشته باشد
     short = _short_label(item)
@@ -162,7 +192,7 @@ def _gw_marker(n, item, W, H, spot=None):
         spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
     )
     left = min(max(cx - 120 / 2, 3), W - 120 - 3)
-    holder = ft.Container(content=col, left=left, top=cy - _PIN / 2)
+    holder = ft.Container(content=col, left=left, top=cy - pin_px / 2)
     tip = str(item.get("label") or item.get("gw") or "گیت‌وی")
     if item.get("registered") is False:
         tip += " — کشف‌شده از شبکه، هنوز تعریف نشده"
@@ -224,10 +254,12 @@ def _worker_dots(W, H, doc=None, rows=None):
             rssi = b.get("rssi")
             age = b.get("age_s")
             stale = age is not None and age > _STALE_AGE
-            cx = g["x"] * W + (i % 4 - 1.5) * 18
-            cy = g["y"] * H + _PIN / 2 + 46 + (i // 4) * 18
+            s = _pin_scale(W)
+            dot_px = int(round(10 * s))
+            cx = g["x"] * W + (i % 4 - 1.5) * 18 * s
+            cy = g["y"] * H + _PIN * s / 2 + 46 * s + (i // 4) * 18 * s
             dot = ft.Container(
-                width=10, height=10, border_radius=5,
+                width=dot_px, height=dot_px, border_radius=dot_px // 2,
                 bgcolor="#9AA0A6" if stale else _rssi_color(rssi),
                 border=ft.Border.all(2, WHITE),
                 shadow=ft.BoxShadow(blur_radius=4, color="#40000000"),
@@ -413,14 +445,14 @@ def map_view(app):
     «چیدن روی نقشه»، پین‌ها با کشیدن جابه‌جا و موقعیت خودکار در دفتر پل
     ذخیره می‌شود (x/y نسبی ۰..۱).
     """
-    W, H = _display_size(app)
     state = app.state
+    fullscreen = bool(state.get("map_fullscreen"))
+    W, H = _display_size(app, fullscreen)
     gen = state.get("map_gen", 0) + 1
     state["map_gen"] = gen
     watch = state.setdefault("map_watch", {"weakest": None, "weakest_at": None,
                                            "samples": 0, "last_seen": None})
     edit = bool(state.get("map_edit"))
-    fullscreen = bool(state.get("map_fullscreen"))
     if not edit and os.environ.get("ROSETASH_MAP_EDIT") == "1":
         # قلاب تست بصری — شروع در حالت چیدن (تور اسکرین‌شات)
         state["map_edit"] = True
@@ -665,18 +697,15 @@ def map_view(app):
     panel = ft.Column(panel_controls, width=296, spacing=12,
                       scroll=ft.ScrollMode.AUTO)
     if fullscreen:
-        # حالت تمام‌صفحه: فقط نقشه و دکمهٔ بستن، بدون سربرگ و پنل‌ها
-        # نقشه باید کل فضای उपलब्ध را بگیرد و بزرگ شود
+        # حالت تمام‌صفحه: همان استک با اندازهٔ W×H تمام‌صفحه؛ پین‌ها با همان
+        # مختصات نسبی جاگذاری شده‌اند، پس روی تصویر درست می‌نشینند
         return ft.Column([
             ft.Row([
                 ft.Container(expand=True),
                 full_btn,
             ], vertical_alignment=ft.CrossAxisAlignment.START),
             ft.Container(
-                content=ft.Stack([
-                    ft.Image(src=MAP_IMAGE, fit=ft.BoxFit.FILL),
-                    *stack.controls[1:],  # skip Image, keep markers
-                ], expand=True),
+                content=stack,
                 alignment=ft.alignment.Alignment(0, 0),
                 expand=True,
             ),
