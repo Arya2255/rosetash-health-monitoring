@@ -77,6 +77,7 @@ from live import (  # noqa: E402,F401
     live_catalogs,
     live_employees,
     live_gateways,
+    live_scan_board,
     live_status,
     live_summary,
     netinfo,

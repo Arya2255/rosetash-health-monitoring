@@ -21,6 +21,7 @@ NAV_ITEMS = [
     ("dashboard", "داشبورد", ft.Icons.DASHBOARD),
     ("live", "پایش زنده", ft.Icons.SENSORS),
     ("bands", "مچ‌بندها", ft.Icons.WATCH),
+    ("scan_board", "جدول اسکن", ft.Icons.TABLE_CHART),
     ("employees", "کارکنان", ft.Icons.GROUPS),
 
     ("definitions", "تعاریف پایه", ft.Icons.CATEGORY),

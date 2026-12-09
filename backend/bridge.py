@@ -2633,6 +2633,83 @@ def dispatch_gas_siren(now: float | None = None) -> dict:
     return actions
 
 
+def scan_board(now: float | None = None) -> dict:
+    """جدول اسکن مچ‌بندها (فقط خواندنی).
+
+    برای هر مچ‌بند: گیت‌وی مالک اسکن (و از چه زمانی)، گیت‌وی‌هایی که همین حالا
+    می‌بینندش، اسکن برنامه‌ریزی‌شده، و نتیجهٔ آخر. برای هر گیت‌وی: مچ‌بندهای
+    برنامه‌ریزی‌شده و مالک‌شده، ظرفیت، و تعداد نتیجه‌های یک ساعت اخیر.
+
+    فرم‌ور فقط پایان کار را گزارش می‌کند (done/failed)؛ پس «در حال اسکن» قابل
+    دیدن نیست و وضعیت «منتظر نتیجه» به‌جای آن نشان داده می‌شود.
+    """
+    now = now if now is not None else time.time()
+    # این فراخوانی قفل داخلی دارد؛ پس باید بیرون از _lock باشد.
+    policy = employee_scan_policy(now)
+    planned_by_gw = policy.get("health_by_gateway") or {}
+    planned_gw = {mac: gw for gw, macs in planned_by_gw.items() for mac in macs}
+    with _lock:
+        c = db()
+        owners = _band_leases.owners()
+        names = {r["mac"]: r["name"] for r in c.execute("SELECT mac,name FROM employees WHERE mac IS NOT NULL")}
+        registry = {r["gw"]: r["label"] for r in c.execute(
+            "SELECT gw,label FROM gateway_registry WHERE kind='installed' ORDER BY gw")}
+        live = {r["gw"]: r["last_seen"] for r in c.execute("SELECT gw,last_seen FROM gateways")}
+        seen: dict[str, list] = {}
+        for r in c.execute(
+                "SELECT mac,gw,rssi,seen_at FROM band_observations WHERE seen_at BETWEEN ? AND ?",
+                (now - PRESENCE_TTL, now)):
+            seen.setdefault(r["mac"], []).append(
+                {"gw": r["gw"], "rssi": r["rssi"], "seen_at": r["seen_at"]})
+        last = {r["mac"]: dict(r) for r in c.execute(
+            "SELECT h.ts,h.gw,h.mac,h.state,h.fail,h.n,h.avg FROM health h "
+            "JOIN (SELECT mac,MAX(ts) AS ts FROM health GROUP BY mac) m "
+            "ON h.mac=m.mac AND h.ts=m.ts")}
+        results = [dict(r) for r in c.execute(
+            "SELECT ts,gw,mac,state,fail,n,avg FROM health ORDER BY ts DESC LIMIT 30")]
+        counts: dict[tuple, int] = {}
+        for r in c.execute(
+                "SELECT gw,state,COUNT(*) AS k FROM health WHERE ts>=? GROUP BY gw,state",
+                (now - 3600,)):
+            counts[(r["gw"], r["state"])] = r["k"]
+    macs = sorted(set(planned_gw) | set(owners) | set(seen))
+    bands = []
+    for mac in macs:
+        owner = owners.get(mac)
+        plan = planned_gw.get(mac)
+        res = last.get(mac)
+        since = owner["since"] if owner else None
+        if plan is None and owner is None:
+            state = "off_duty"
+        elif res and (since is None or res["ts"] >= since):
+            state = "done" if res["state"] == "done" else "failed"
+        else:
+            state = "waiting"
+        bands.append({
+            "mac": mac, "name": names.get(mac),
+            "owner_gw": owner["gw"] if owner else None,
+            "owner_since": since,
+            "planned_gw": plan,
+            "seen_by": sorted(seen.get(mac, []), key=lambda s: -(s["rssi"] or -999)),
+            "state": state,
+            "last_result": res,
+        })
+    gateways = []
+    for gw in sorted(set(registry) | set(planned_by_gw)):
+        last_seen = live.get(gw)
+        gateways.append({
+            "gw": gw, "label": registry.get(gw) or gw,
+            "online": bool(last_seen and 0 <= now - last_seen <= GATEWAY_ONLINE_TTL),
+            "planned": list(planned_by_gw.get(gw, [])),
+            "owned": sorted(m for m, o in owners.items() if o["gw"] == gw),
+            "capacity": _band_leases.capacity,
+            "done_1h": counts.get((gw, "done"), 0),
+            "failed_1h": counts.get((gw, "failed"), 0),
+        })
+    return {"ok": True, "generated_at": now, "bands": bands, "gateways": gateways,
+            "results": results}
+
+
 def gateway_temp_measure(doc: dict, now: float | None = None):
     """درخواست دما و رطوبت یک گیت‌وی — با پرچم has_dht و مهلت مشخص.
 
@@ -2836,6 +2913,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "catalogs": catalogs_list()})
         elif path == "/api/gateways":
             self._send(200, {"ok": True, "gateways": gateways_registry_list()})
+        elif path == "/api/scan-board":
+            self._send(200, scan_board())
         elif path == "/api/netinfo":
             qs = parse_qs(urlparse(self.path).query)
             self._send(200, netinfo(include_pass=qs.get(
