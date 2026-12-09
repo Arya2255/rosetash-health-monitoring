@@ -23,7 +23,8 @@ def main() -> None:
             "2026-01-01 00:00:00 | INFO | x | برنامه شروع شد\n", encoding="utf-8")
         Path(d, "service-bridge.log").write_text(
             "[bridge 10:00:00] gas detected gw=gw-gas: auto siren ON\n"
-            f"[bridge 10:00:01] bale bot {FAKE_TOKEN} sent\n", encoding="utf-8")
+            f"[bridge 10:00:01] bale bot {FAKE_TOKEN} sent\n"
+            "[bridge 10:00:02] ERROR relay publish failed gw=gw-gas\n", encoding="utf-8")
         dest = os.path.join(d, "out.zip")
         path, n, size = applog.export_zip(directory=d, dest=dest)
         assert path == dest and size > 0, (path, n, size)
@@ -35,6 +36,11 @@ def main() -> None:
             assert "auto siren ON" in bridge_text
             assert FAKE_TOKEN not in bridge_text, "token leaked into export"
             assert "[BOT-TOKEN]" in bridge_text
+            summary = zf.read("errors-summary.txt").decode("utf-8")
+            assert "service-bridge.log" in summary, summary
+            assert "service-bridge.log:3: [bridge 10:00:02] ERROR" in summary, summary
+            assert FAKE_TOKEN not in summary, "token leaked into summary"
+            assert "خلاصهٔ خطاها" in summary
     print("OK - log export checks passed")
 
 
