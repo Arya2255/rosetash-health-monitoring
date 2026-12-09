@@ -11,6 +11,7 @@ import flet as ft
 from theme import FONT, FONT_B, FONT_MED, INK, R_BTN, TEXT_MUTED, WHITE, txt
 from data import remote_emails as allowed_emails, get_admin_name
 from email_otp import send_otp_email
+from admin_roles import verify_admin_login
 from state_paths import config_file
 
 
@@ -63,6 +64,31 @@ def _send_email_otp(email: str, code: str):
         print(f"✗ ارسال ایمیل ناموفق: {err}")
     return ok, err
 
+
+
+def _finish_login(app, email: str):
+    """ورود تأییدشده (OTP یا یوزرنیم) — ذخیرهٔ نشست دسکتاپ و رفتن به نقشه."""
+    # Only desktop may persist its login on this machine. Web state belongs
+    # to this Flet page/session, never to a file shared by all visitors.
+    if not getattr(app.page, "web", False):
+        from datetime import datetime, timedelta
+        import json
+        session_data = {
+            "email": email,
+            "expires": (datetime.now() + timedelta(days=1)).isoformat()
+        }
+        session_file = str(config_file("session.json"))
+        os.makedirs(os.path.dirname(session_file), exist_ok=True)
+        with open(session_file, "w") as f:
+            json.dump(session_data, f)
+
+    from data import ensure_has_role
+    role = ensure_has_role(email)
+    app.state["logged_in"] = True
+    app.state["admin_email"] = email
+    app.state["admin_name"] = get_admin_name(email)
+    app.state["role"] = role
+    app.go("map")
 
 def login_view(app):
     """نمایش صفحه ورود با OTP."""
@@ -292,27 +318,7 @@ def login_view(app):
         _set_loading(True, "در حال ورود…")
         del OTP_STORE[email]
 
-        # Only desktop may persist its login on this machine. Web state belongs
-        # to this Flet page/session, never to a file shared by all visitors.
-        if not getattr(app.page, "web", False):
-            from datetime import datetime, timedelta
-            import json
-            session_data = {
-                "email": email,
-                "expires": (datetime.now() + timedelta(days=1)).isoformat()
-            }
-            session_file = str(config_file("session.json"))
-            os.makedirs(os.path.dirname(session_file), exist_ok=True)
-            with open(session_file, "w") as f:
-                json.dump(session_data, f)
-
-        from data import ensure_has_role
-        role = ensure_has_role(email)
-        app.state["logged_in"] = True
-        app.state["admin_email"] = email
-        app.state["admin_name"] = get_admin_name(email)
-        app.state["role"] = role
-        app.go("map")
+        _finish_login(app, email)
 
     def _on_back(e):
         if not _view_is_active():
@@ -333,6 +339,85 @@ def login_view(app):
         countdown_text.value = ""
         _set_loading(False)
 
+    # ── ورود ادمین فرعی: یوزرنیم و پسورد ثابت، بدون کد OTP ──
+    sub_failures = {"count": 0, "until": 0.0}
+    sub_toggle = ft.TextButton("ورود ادمین فرعی با یوزرنیم و پسورد",
+                               data="login-sub-toggle")
+    sub_user_f = ft.TextField(
+        hint_text="یوزرنیم", data="login-sub-username", text_size=14, width=300,
+        autocorrect=False, enable_suggestions=False)
+    sub_pass_f = ft.TextField(
+        hint_text="پسورد", data="login-sub-password", text_size=14, width=300,
+        password=True, can_reveal_password=True)
+    sub_msg = txt("", size=12, font=FONT, color="#B3261E")
+    sub_btn = ft.Button(
+        "ورود", data="login-sub-submit", width=300, height=45,
+        style=ft.ButtonStyle(
+            bgcolor=INK, color=WHITE,
+            shape=ft.RoundedRectangleBorder(radius=R_BTN),
+        ),
+    )
+    sub_container = ft.Container(
+        ft.Column([sub_user_f, sub_pass_f, sub_msg, sub_btn],
+                  horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
+        visible=False,
+    )
+
+    def _on_sub_toggle(e):
+        if not _view_is_active():
+            return
+        sub_container.visible = not sub_container.visible
+        sub_toggle.text = ("بستن ورود ادمین فرعی" if sub_container.visible
+                           else "ورود ادمین فرعی با یوزرنیم و پسورد")
+        root.update()
+
+    def _on_sub_login(e):
+        if not _view_is_active() or sub_btn.disabled:
+            return
+        username = (sub_user_f.value or "").strip()
+        password = sub_pass_f.value or ""
+        if not username or not password:
+            sub_msg.value = "یوزرنیم و پسورد را وارد کنید"
+            sub_msg.update()
+            return
+        if time.time() < sub_failures["until"]:
+            sub_msg.value = "چند تلاش ناموفق؛ کمی بعد دوباره امتحان کنید"
+            sub_msg.update()
+            return
+        sub_btn.disabled = True
+        sub_btn.update()
+
+        async def check_sub_login():
+            try:
+                email = await asyncio.to_thread(verify_admin_login, username, password)
+            except Exception:
+                email = ""
+            finally:
+                sub_btn.disabled = False
+                sub_btn.update()
+            if not _view_is_active():
+                return
+            if not email:
+                sub_failures["count"] += 1
+                if sub_failures["count"] >= 5:
+                    sub_failures["count"] = 0
+                    sub_failures["until"] = time.time() + 60
+                sub_msg.value = "یوزرنیم یا پسورد اشتباه است"
+                sub_pass_f.value = ""
+                sub_msg.update()
+                sub_pass_f.update()
+                return
+            sub_failures["count"] = 0
+            sub_pass_f.value = ""
+            _finish_login(app, email)
+
+        app.page.run_task(check_sub_login)
+
+    sub_toggle.on_click = _on_sub_toggle
+    sub_btn.on_click = _on_sub_login
+    sub_user_f.on_submit = _on_sub_login
+    sub_pass_f.on_submit = _on_sub_login
+
     request_btn.on_click = _on_request_otp
     verify_btn.on_click = _on_verify
     resend_btn.on_click = _on_resend
@@ -351,6 +436,7 @@ def login_view(app):
             error_msg, info_msg, countdown_text,
             ft.Container(height=15),
             request_btn, verify_btn, resend_container, back_btn,
+            ft.Container(height=20), sub_toggle, sub_container,
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=0),
         alignment=ft.alignment.Alignment(0, 0),
         padding=40, expand=True,

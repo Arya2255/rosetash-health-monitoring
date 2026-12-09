@@ -13,11 +13,18 @@
 - آماده‌سازی گیتوی‌ها: ندارد
 - نقشه کارخانه: همه چیز دارد به جز چیدن روی نقشه
 
+ورود ادمین فرعی: با یوزرنیم و پسورد ثابتی که ادمین اصلی هنگام تعریف او می‌گذارد
+(بدون کد OTP). ادمین اصلی همچنان با OTP وارد می‌شود.
+
 ذخیره‌سازی: ~/.config/roztash/admin_roles.json
 """
 
+import hashlib
+import hmac
 import json
 import os
+import re
+import secrets
 from datetime import datetime
 from typing import Optional
 
@@ -31,6 +38,10 @@ ROLES_FILE = str(config_file("admin_roles.json"))
 # ادمین پیش‌فرض — اولین ادمین اصلی
 DEFAULT_OWNER = "i.s.1377.1999@gmail.com"
 _MAX_ADMIN_NAME_LENGTH = 120
+# یوزرنیم ورود ادمین فرعی: حروف کوچک انگلیسی، رقم و . _ - (۳ تا ۳۲ نویسه)
+_USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
+_MIN_PASSWORD_LENGTH = 8
+_PBKDF2_ITERATIONS = 200_000
 
 # ═══════════ توابع داخلی ═══════════
 
@@ -90,6 +101,65 @@ def set_admin_name(email: str, name: str) -> tuple[bool, str]:
     except OSError:
         return False, "نام حساب کاربری ذخیره نشد؛ دسترسی به فایل تنظیمات را بررسی کنید"
     return True, "نام حساب کاربری ذخیره شد"
+
+
+def _hash_password(password: str, salt: bytes) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt,
+                               _PBKDF2_ITERATIONS).hex()
+
+
+def set_admin_login(email: str, username: str, password: str) -> tuple[bool, str]:
+    """تعریف یوزرنیم و پسورد ورود ادمین فرعی (توسط ادمین اصلی)."""
+    email = (email or "").strip().lower()
+    if not email or "@" not in email:
+        return False, "ایمیل معتبر نیست"
+    if email == DEFAULT_OWNER.lower():
+        return False, "ورود ادمین اصلی با کد ایمیل انجام می‌شود"
+    username = (username or "").strip().lower()
+    if not _USERNAME_RE.match(username):
+        return False, "یوزرنیم باید ۳ تا ۳۲ نویسهٔ انگلیسی، رقم، نقطه، خط تیره یا زیرخط باشد"
+    if not isinstance(password, str) or len(password) < _MIN_PASSWORD_LENGTH:
+        return False, f"پسورد باید حداقل {_MIN_PASSWORD_LENGTH} نویسه باشد"
+    data = _read_roles()
+    creds = data.setdefault("credentials", {})
+    for other_email, cred in creds.items():
+        if other_email != email and cred.get("username") == username:
+            return False, "این یوزرنیم قبلاً استفاده شده است"
+    salt = secrets.token_bytes(16)
+    creds[email] = {"username": username, "salt": salt.hex(),
+                    "hash": _hash_password(password, salt),
+                    "iterations": _PBKDF2_ITERATIONS}
+    try:
+        _write_roles(data)
+    except OSError:
+        return False, "یوزرنیم و پسورد ذخیره نشد؛ دسترسی به فایل تنظیمات را بررسی کنید"
+    applog.info("ورود ادمین فرعی تعریف شد — %s", email)
+    return True, "یوزرنیم و پسورد ذخیره شد"
+
+
+def verify_admin_login(username: str, password: str) -> str:
+    """ایمیل ادمین فرعی اگر یوزرنیم و پسورد درست باشند؛ وگرنه رشتهٔ خالی."""
+    username = (username or "").strip().lower()
+    if not username or not isinstance(password, str) or not password:
+        return ""
+    creds = _read_roles().get("credentials", {})
+    if not isinstance(creds, dict):
+        creds = {}
+    match_email, match = "", None
+    for email, cred in creds.items():
+        if isinstance(cred, dict) and cred.get("username") == username:
+            match_email, match = email, cred
+            break
+    # هزینهٔ یکسان برای یوزرنیم درست و نادرست (جلوگیری از حدس از روی زمان پاسخ)
+    salt = bytes.fromhex(match["salt"]) if match else b"\0" * 16
+    digest = _hash_password(password, salt)
+    if match is None:
+        return ""
+    if not hmac.compare_digest(digest, str(match.get("hash", ""))):
+        return ""
+    if get_role(match_email) != "viewer":
+        return ""
+    return match_email
 
 
 def get_role(email: Optional[str]) -> str:
@@ -211,6 +281,9 @@ def remove_admin(email: str) -> tuple[bool, str]:
     names = data.get("names", {})
     if isinstance(names, dict):
         names.pop(email, None)
+    creds = data.get("credentials", {})
+    if isinstance(creds, dict):
+        creds.pop(email, None)
     _write_roles(data)
     applog.info("ادمین حذف شد — %s", email)
     return True, "ادمین حذف شد"

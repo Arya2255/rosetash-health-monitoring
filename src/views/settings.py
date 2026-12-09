@@ -18,7 +18,7 @@ from data import (
     remove_admin, set_role, set_allowed_emails,
     get_admin_name, set_admin_name,
 )
-from admin_roles import DEFAULT_OWNER
+from admin_roles import DEFAULT_OWNER, set_admin_login
 
 
 def _perm_chip(label):
@@ -104,10 +104,21 @@ def settings_view(app):
                 expand=True,
             )
 
+            login_user_field = ft.TextField(
+                label="یوزرنیم ورود", hint_text="مثلاً ali.hse",
+                text_size=13, expand=True, autocorrect=False,
+                enable_suggestions=False,
+            )
+            login_pass_field = ft.TextField(
+                label="پسورد ورود (حداقل ۸ نویسه)", text_size=13, expand=True,
+                password=True, can_reveal_password=True,
+            )
             add_dlg = ft.AlertDialog(
                 title=txt("افزودن ادمین فرعی", size=16, font=FONT_B, color=INK),
                 content=ft.Column([
                     ft.Row([email_field]),
+                    ft.Row([login_user_field]),
+                    ft.Row([login_pass_field]),
                     txt("ادمین فرعی: دسترسی محدود — پشتیبان‌گیری، لاگ، دسترسی اینترنت و چیدن نقشه ندارد", 
                         size=11, font=FONT, color=TEXT_MUTED),
                 ], spacing=12, tight=True),
@@ -121,7 +132,8 @@ def settings_view(app):
                         style=ft.ButtonStyle(
                             bgcolor=INK, color=WHITE, shape=ft.RoundedRectangleBorder(radius=R_BTN),
                         ),
-                        on_click=lambda e: _add_admin(e, email_field, add_dlg),
+                        on_click=lambda e: _add_admin(e, email_field, login_user_field,
+                                                      login_pass_field, add_dlg),
                     ),
                 ],
                 actions_alignment=ft.MainAxisAlignment.END,
@@ -130,10 +142,15 @@ def settings_view(app):
             add_dlg.open = True
             app.page.update()
 
-        def _add_admin(e, email_field, dlg):
+        def _add_admin(e, email_field, user_field, pass_field, dlg):
             email = (email_field.value or "").strip().lower()
             if not email or "@" not in email:
                 app.snack("ایمیل معتبر نیست")
+                return
+            # یوزرنیم و پسورد قبل از ثبت نقش بررسی و ذخیره می‌شوند
+            ok, msg = set_admin_login(email, user_field.value or "", pass_field.value or "")
+            if not ok:
+                app.snack(msg)
                 return
             ok, msg = set_role(email, "viewer")
             app.snack(msg)
