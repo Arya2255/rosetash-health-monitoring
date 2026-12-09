@@ -244,6 +244,11 @@ def db() -> sqlite3.Connection:
         if "has_dht" not in gcols:
             # پرچم سنسور دما و رطوبت DHT11 روی گیت‌وی — ۰ یعنی بدون سنسور
             _db.execute("ALTER TABLE gateway_registry ADD COLUMN has_dht INTEGER NOT NULL DEFAULT 0")
+        # افست کالیبراسیون دما (℃) و رطوبت (٪): خوانش اصلاح‌شده = خام + افست؛ پیش‌فرض صفر
+        if "temp_offset" not in gcols:
+            _db.execute("ALTER TABLE gateway_registry ADD COLUMN temp_offset REAL NOT NULL DEFAULT 0")
+        if "humidity_offset" not in gcols:
+            _db.execute("ALTER TABLE gateway_registry ADD COLUMN humidity_offset REAL NOT NULL DEFAULT 0")
         gwcols = {r[1] for r in _db.execute("PRAGMA table_info(gateways)")}
         for col in ("temperature", "humidity"):
             if col not in gwcols:
@@ -395,6 +400,48 @@ def _sensor_reading(doc: dict) -> tuple[float | None, float | None]:
     if not (DHT_HUM_MIN <= humidity <= DHT_HUM_MAX):
         return None, None
     return round(temperature, 1), round(humidity, 1)
+
+
+# افست کالیبراسیون (℃ یا ٪) — بازهٔ مجاز برای هر کدام: ±۱۰
+CALIB_OFFSET_MAX = 10.0
+
+
+def _calib_offset(value) -> float | None:
+    """افست کالیبراسیون از درخواست؛ خالی = ۰. None یعنی نامعتبر."""
+    if value in ("", None):
+        return 0.0
+    if isinstance(value, bool):
+        return None
+    try:
+        val = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or not (-CALIB_OFFSET_MAX <= val <= CALIB_OFFSET_MAX):
+        return None
+    return round(val, 1)
+
+
+def _calibrated(raw, offset, low: float, high: float) -> float | None:
+    """خوانش خام + افست برای نمایش؛ در بازهٔ فیزیکی DHT11 محدود می‌شود.
+
+    خام همان مقداری است که پیش‌تر اعتبارسنجی شده؛ خود افست هیچ خوانش
+    سالمی را رد نمی‌کند، فقط نتیجه را در بازهٔ فیزیکی نگه می‌دارد.
+    """
+    if raw is None:
+        return None
+    return round(min(max(float(raw) + float(offset or 0.0), low), high), 1)
+
+
+def _calibration_fields(lv, temp_offset, humidity_offset) -> dict:
+    """خام، افست و اصلاح‌شدهٔ دما/رطوبت برای نمایش (اصلاح = خام + افست)."""
+    raw_t = lv["temperature"] if lv is not None else None
+    raw_h = lv["humidity"] if lv is not None else None
+    t_off = float(temp_offset or 0.0)
+    h_off = float(humidity_offset or 0.0)
+    return {"temperature_raw": raw_t, "humidity_raw": raw_h,
+            "temp_offset": t_off, "humidity_offset": h_off,
+            "temperature": _calibrated(raw_t, t_off, DHT_TEMP_MIN, DHT_TEMP_MAX),
+            "humidity": _calibrated(raw_h, h_off, DHT_HUM_MIN, DHT_HUM_MAX)}
 
 
 def _fresh_bands(c: sqlite3.Connection, now: float, *, installed_only=False) -> dict:
@@ -1240,15 +1287,27 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
                 return False, "invalid has_dht"
         else:
             has_dht = int(row["has_dht"]) if (row is not None and row["has_dht"] is not None) else 0
+        # افست دما/رطوبت — نبودنش یعنی دست‌نزن؛ خارج از ±۱۰ یا غیرعدد رد می‌شود
+        offsets = {}
+        for key in ("temp_offset", "humidity_offset"):
+            if key in doc:
+                offsets[key] = _calib_offset(doc.get(key))
+                if offsets[key] is None:
+                    return False, f"invalid {key}"
+            else:
+                offsets[key] = (float(row[key] or 0.0)
+                                if (row is not None and row[key] is not None) else 0.0)
         c.execute(
             "INSERT INTO gateway_registry(gw,label,zone,kind,x,y,note,mac,has_dht,"
-            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+            "temp_offset,humidity_offset,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(gw) DO UPDATE SET label=excluded.label, "
             "zone=excluded.zone, kind=excluded.kind, x=excluded.x, y=excluded.y, "
             "note=excluded.note, mac=excluded.mac, has_dht=excluded.has_dht, "
+            "temp_offset=excluded.temp_offset, humidity_offset=excluded.humidity_offset, "
             "updated_at=excluded.updated_at",
             (gw, label, pick("zone"), kind, x_val, y_val, pick("note"), mac, has_dht,
-             now, now))
+             offsets["temp_offset"], offsets["humidity_offset"], now, now))
         c.commit()
     log(f"gateway saved gw={gw} label={label!r}")
     _scan_policy_wake.set()
@@ -1310,8 +1369,7 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "adv_seen": lv["adv_seen"] if lv is not None else None,
             "last_seen": _iso(lv["last_seen"]) if lv is not None else None,
             "age_s": round(age, 1) if age is not None else None,
-            "temperature": lv["temperature"] if lv is not None else None,
-            "humidity": lv["humidity"] if lv is not None else None,
+            **_calibration_fields(lv, r["temp_offset"], r["humidity_offset"]),
         })
     for gw, lv in sorted(live.items()):
         age = (now - lv["last_seen"]) if lv["last_seen"] else None
@@ -1325,7 +1383,7 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "fw": lv["fw"], "ip": lv["ip"], "adv_seen": lv["adv_seen"],
             "last_seen": _iso(lv["last_seen"]),
             "age_s": round(age, 1) if age is not None else None,
-            "temperature": lv["temperature"], "humidity": lv["humidity"],
+            **_calibration_fields(lv, 0.0, 0.0),
         })
     for row in rows:
         observation = network.pop(row["gw"], None)
@@ -2352,9 +2410,14 @@ def gateway_temp_measure(doc: dict, now: float | None = None):
         if not ok:
             return False, error, {}
         if info.get("status") == "done":
-            return True, "", {"gw": gw, "request_id": created["request_id"],
-                              "temperature": info.get("temperature"),
-                              "humidity": info.get("humidity")}
+            with _lock:
+                reg = db().execute(
+                    "SELECT temp_offset,humidity_offset FROM gateway_registry WHERE gw=?",
+                    (gw,)).fetchone()
+            cal = _calibration_fields(
+                {"temperature": info.get("temperature"), "humidity": info.get("humidity")},
+                reg["temp_offset"] if reg else 0.0, reg["humidity_offset"] if reg else 0.0)
+            return True, "", {"gw": gw, "request_id": created["request_id"], **cal}
         if info.get("status") == "failed":
             return False, "gateway temp timeout", {"gw": gw}
         if time.time() >= deadline:

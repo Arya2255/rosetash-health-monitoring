@@ -152,7 +152,9 @@ def _gw_marker(n, item, W, H, spot=None):
     temp = item.get("temperature")
     humidity = item.get("humidity")
     if temp is not None and humidity is not None:
-        label_text = f"{short} — {fa_num(round(temp, 1))}℃ / {fa_num(round(humidity))}٪"
+        hum_txt = (fa_num(f"{float(humidity):.0f}") if float(humidity).is_integer()
+                   else fa_num(f"{float(humidity):.1f}"))
+        label_text = f"{short} — {fa_num(round(temp, 1))}℃ / {hum_txt}٪"
     else:
         label_text = short
     col = ft.Column(
@@ -168,6 +170,11 @@ def _gw_marker(n, item, W, H, spot=None):
         tip += " — هنوز روی نقشه چیده نشده"
     if temp is not None and humidity is not None:
         tip += f"\nدما: {temp}℃ — رطوبت: {humidity}٪"
+        raw_t, raw_h = item.get("temperature_raw"), item.get("humidity_raw")
+        if raw_t is not None and raw_h is not None:
+            tip += (f"\nخام: {raw_t}℃ / {raw_h}٪ — افست: "
+                    f"{float(item.get('temp_offset') or 0.0):+.1f}℃ / "
+                    f"{float(item.get('humidity_offset') or 0.0):+.1f}٪")
     if item.get("has_dht"):
         tip += " — سنسور دما و رطوبت فعال"
     holder.tooltip = tip
