@@ -76,6 +76,8 @@ _REDACTIONS = (
      "[MAC]"),
     (re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@"),
      r"\1[REDACTED]@"),
+    # توکن بات بله: شکل «شناسه:رشته» — هرگز در لاگ یا خروجی نرود
+    (re.compile(r"\b\d{5,}:[A-Za-z0-9_-]{20,}\b"), "[BOT-TOKEN]"),
 )
 
 
@@ -571,6 +573,64 @@ def _session_info_text(directory: str, files) -> str:
     ]) + "\n"
 
 
+EXTRA_TAIL_BYTES = 1024 * 1024   # از هر لاگ سرویس فقط انتهای آن (حداکثر ۱ مگابایت)
+BALE_LOG_LINES = 300
+
+
+def _tail_bytes(path: str, limit: int = EXTRA_TAIL_BYTES):
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - limit))
+            return fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _extra_sources(d: str):
+    """لاگ‌های سرویس‌ها (پل، وب، واسط)، گزارش ارسال بله و وضعیت قفل ابری."""
+    out = []
+    for p in sorted(glob.glob(os.path.join(d, "service-*.log*"))):
+        if os.path.isfile(p):
+            out.append((os.path.basename(p), _tail_bytes(p)))
+    try:
+        import bale
+        lines = (_tail_bytes(bale.LOG_FILE) or "").splitlines()[-BALE_LOG_LINES:]
+        out.append(("bale_delivery_log.jsonl", "\n".join(lines) + "\n"))
+    except Exception:
+        pass
+    try:
+        import remote_lock
+        out.append(("remote_lock_state.json", _tail_bytes(remote_lock.STATE_FILE)))
+    except Exception:
+        pass
+    return [(name, text) for name, text in out if text is not None]
+
+
+_PROBLEM_RE = re.compile(
+    r"\bERROR\b|\bWARNING\b|\bCRITICAL\b|Traceback|exited|did not|failed|ناموفق|خطا", re.I)
+SUMMARY_MAX_LINES = 300
+
+
+def _error_summary(texts) -> str:
+    """خلاصهٔ خطاها: نام فایل، شمارهٔ خط و متن، برای خواندن سریع در پشتیبانی."""
+    counts = {}
+    rows = []
+    for name, text in texts:
+        for number, line in enumerate(str(text).splitlines(), 1):
+            if _PROBLEM_RE.search(line):
+                counts[name] = counts.get(name, 0) + 1
+                rows.append(f"{name}:{number}: {line.strip()[:400]}")
+    head = ["خلاصهٔ خطاها — هر خط: فایل:شماره خط: متن",
+            "تعداد خط مشکل‌دار به تفکیک فایل:"]
+    head += [f"  {n}: {c}" for n, c in sorted(counts.items())] or ["  (هیچ خطای ثبت‌شده‌ای نیست)"]
+    head.append("")
+    if len(rows) > SUMMARY_MAX_LINES:
+        head.append(f"(فقط {SUMMARY_MAX_LINES} خط آخر از {len(rows)} خط نشان داده می‌شود)")
+        rows = rows[-SUMMARY_MAX_LINES:]
+    return "\n".join(head + rows) + "\n"
+
+
 def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
                view: str = ""):
     """zip چند سشن اخیر برای ارسال در پشتیبانی.
@@ -595,9 +655,15 @@ def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
         os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
         with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("session-info.txt", _session_info_text(d, chosen))
+            texts = []
             for p in chosen:
                 with open(p, "r", encoding="utf-8", errors="replace") as fh:
-                    zf.writestr(os.path.basename(p), redact_text(fh.read()))
+                    texts.append((os.path.basename(p), redact_text(fh.read())))
+            for name, text in _extra_sources(d):
+                texts.append((name, redact_text(text or "")))
+            for name, text in texts:
+                zf.writestr(name, text)
+            zf.writestr("errors-summary.txt", _error_summary(texts))
             zf.writestr(
                 "diagnostics.json",
                 json.dumps(diagnostics_snapshot(view=view), ensure_ascii=False, indent=2),

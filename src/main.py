@@ -670,6 +670,7 @@ def main(page: ft.Page):
         last_check = 0.0
         last_alert_check = 0.0
         last_lock_check = -1e9
+        last_lock_logged = None
         previous_online = None
         while True:
             try:
@@ -684,6 +685,10 @@ def main(page: ft.Page):
                     last_lock_check = now
                     lock_st = await asyncio.to_thread(remote_lock.refresh)
                     _apply_cloud_lock(lock_st)
+                    if lock_st != last_lock_logged:
+                        last_lock_logged = lock_st
+                        applog.info("قفل ابری: قفل=%s، دلیل=%s",
+                                    lock_st.get("locked"), lock_st.get("reason") or "-")
                 if now - last_alert_check >= 5:
                     last_alert_check = now
                     await asyncio.to_thread(app.refresh_live_alerts)

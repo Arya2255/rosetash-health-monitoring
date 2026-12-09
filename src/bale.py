@@ -78,4 +78,8 @@ def send_and_log(chat_id: int, text: str, kind: str) -> bool:
     _log({"at": datetime.now().isoformat(timespec="seconds"), "chat_id": chat_id,
           "kind": kind, "status": "ok" if ok else "failed",
           "detail": "" if ok else msg})
+    if ok:
+        applog.info("بله: هشدار «%s» ارسال شد", kind)
+    else:
+        applog.warning("بله: ارسال «%s» ناموفق — %s", kind, applog.redact_text(msg))
     return ok
