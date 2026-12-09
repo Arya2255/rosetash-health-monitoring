@@ -2,11 +2,12 @@
 """قفل از راه دور با متغیر ابری.
 
 - آدرس وضعیت: LOCK_URL، JSON با کلید ``locked`` (true = قفل، false = کار می‌کند).
-- وقتی اینترنت هست: وضعیت همان لحظه گرفته می‌شود (هر ۱۰ دقیقه).
-- وقتی اینترنت نیست: آخرین وضعیت معلوم نگه داشته می‌شود و هر ۱ ساعت دوباره امتحان می‌شود.
-- قاعدهٔ مهلت یک‌ماهه: اگر برنامه ۳۰ روز پیاپی نتوانست وضعیت را بخواند، قفل می‌شود
-  تا وقتی که دوباره وصل شود و وضعیت false گرفته شود.
-- وضعیت ذخیره‌شده فقط شامل بولین‌ها و زمان‌هاست؛ هیچ رمزی در آن نیست.
+- وضعیت یک‌بار در ماه گرفته می‌شود (وقتی اینترنت هست).
+- وقتی اینترنت نیست: آخرین وضعیت معلوم نگه داشته می‌شود و هر ۱ ساعت دوباره امتحان
+  می‌شود تا به محض وصل شدن، وضعیت تازه گرفته شود.
+- مهلت یک‌ماهه: اگر ۳۰ روز پیاپی وضعیت گرفته نشد، برنامه قفل می‌شود تا وقتی
+  که دوباره وصل شود و وضعیت false گرفته شود.
+- وضعیت ذخیره‌شده فقط بولین و زمان دارد؛ هیچ رمزی در آن نیست.
 """
 from __future__ import annotations
 
@@ -19,11 +20,11 @@ import urllib.request
 from state_paths import config_file
 
 LOCK_URL = os.environ.get("ROZTASH_LOCK_URL") or "https://roztash-lock.bbcd3146.workers.dev/lock"
-ONLINE_EVERY = 600        # ثانیه
-OFFLINE_EVERY = 3600      # ثانیه
+USER_AGENT = "RoztashHealthMonitoring/0.5 (remote-lock)"
+ONLINE_EVERY = 30 * 24 * 3600   # یک‌بار در ماه
+OFFLINE_EVERY = 3600            # وقتی اینترنت نیست: هر ساعت تا وصل شدن
 GRACE_SECONDS = 30 * 24 * 3600
 STATE_FILE = str(config_file("remote_lock_state.json"))
-USER_AGENT = "RoztashHealthMonitoring/0.5 (remote-lock)"
 
 
 def fetch_lock_flag(url: str = LOCK_URL, timeout: float = 5) -> bool | None:
@@ -76,12 +77,22 @@ def interval(state: dict | None = None) -> int:
     return OFFLINE_EVERY if st.get("offline") else ONLINE_EVERY
 
 
-def refresh(now: float | None = None, fetcher=fetch_lock_flag) -> dict:
-    """وضعیت را از ابر می‌گیرد، ذخیره می‌کند و وضعیت فعلی را برمی‌گرداند."""
+def due(now: float | None = None, state: dict | None = None) -> bool:
+    st = _load() if state is None else state
+    now = time.time() if now is None else now
+    checked = st.get("checked_at")
+    return checked is None or now - float(checked) >= interval(st)
+
+
+def refresh(now: float | None = None, fetcher=fetch_lock_flag, force: bool = False) -> dict:
+    """اگر وقت بررسی رسیده باشد، وضعیت را از ابر می‌گیرد؛ وگرنه همان وضعیت ذخیره را برمی‌گرداند."""
     now = time.time() if now is None else now
     st = _load()
     st.setdefault("first_seen", now)
+    if not force and not due(now, st):
+        return status(st, now)
     flag = fetcher()
+    st["checked_at"] = now
     if flag is None:
         st["offline"] = True
     else:

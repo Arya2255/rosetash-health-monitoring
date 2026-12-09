@@ -680,7 +680,7 @@ def main(page: ft.Page):
                 # نشان اینترنت هر چند ثانیه تازه می‌شود — بررسی در ترد جدا
                 # تا پنجره هنگام نبود اینترنت قفل نشود
                 now = time.time()
-                if now - last_lock_check >= remote_lock.interval():
+                if now - last_lock_check >= 60:  # refresh() decides when a real check is due
                     last_lock_check = now
                     lock_st = await asyncio.to_thread(remote_lock.refresh)
                     _apply_cloud_lock(lock_st)
