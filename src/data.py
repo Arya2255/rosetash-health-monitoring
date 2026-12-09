@@ -91,6 +91,7 @@ from live import (  # noqa: E402,F401
     save_gateway,
     send_vibrate,
     send_measure,
+    send_gateway_measure,
 )
 
 # ── دسترسی به اینترنت — نشان «زنده» نوار بالا از همین‌جا پر می‌شود ──

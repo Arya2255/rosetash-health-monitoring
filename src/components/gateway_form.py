@@ -138,8 +138,15 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
         pos_btn = ft.TextButton("برداشتن از نقشه", icon=ft.Icons.LOCATION_OFF,
                                 on_click=_clear)
 
+    # ── سنسور دما و رطوبت (DHT11) ──
+    dht_cb = ft.Checkbox(
+        label="دارد سنسور دما و رطوبت (DHT11)",
+        value=bool(row.get("has_dht")),
+        data="gateway:has-dht",
+    )
+
     controls = [label_f, gw_f, zone_f, kind_dd,
-                ft.Divider(height=1, color=BORDER), note_f, pos_lbl]
+                ft.Divider(height=1, color=BORDER), note_f, dht_cb, pos_lbl]
     if pos_btn is not None:
         controls.append(pos_btn)
 
@@ -165,6 +172,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
             "zone": (zone_f.value or "").strip(),
             "kind": kind_dd.value or "proposed",
             "note": (note_f.value or "").strip(),
+            "has_dht": bool(dht_cb.value),
         }
         if clear_pos["on"]:
             payload["x"], payload["y"] = "", ""

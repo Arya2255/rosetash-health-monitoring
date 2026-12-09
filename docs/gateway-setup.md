@@ -100,10 +100,12 @@ arduino-cli core install esp32:esp32
 ### ۲-۳ کتابخانه‌های فریمور
 
 ```
-arduino-cli lib install "NimBLE-Arduino" "PubSubClient" "ArduinoJson"
+arduino-cli lib install "NimBLE-Arduino" "PubSubClient" "ArduinoJson" "DHT sensor library"
 ```
 
 > ✅ انجام شد — NimBLE-Arduino ۲٫۵٫۱ · PubSubClient ۲٫۸ · ArduinoJson ۷٫۴٫۳
+>
+> کتابخانهٔ `DHT sensor library` (adiuit/DHT) برای خواندن سنسور دما و رطوبت DHT11 لازم است.
 
 ## ⚙️ گام ۳ — تنظیم گیتوی
 
