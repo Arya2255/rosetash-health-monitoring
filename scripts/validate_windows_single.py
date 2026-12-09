@@ -31,7 +31,7 @@ def payload_files(root=ROOT):
     """Return the allowlisted project payload and check every manifest digest."""
     bundle = root / BUNDLE_PREFIX
     manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
-    require(manifest["fw_version"] == "0.5.5-switch-dhcp", "Wrong firmware version")
+    require(manifest["fw_version"] == "0.5.6-dht11", "Wrong firmware version")
     require(manifest["flash"]["chip"] == "esp32s3", "Wrong gateway chip")
     require(manifest["flash"]["size"] == "16MB", "Wrong flash size")
     require(WINDOWS_TOOLS <= manifest["tools"]["windows-amd64"].keys(),

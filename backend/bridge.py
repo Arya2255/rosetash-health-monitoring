@@ -63,12 +63,14 @@ if __package__:
     from . import manual_measurements as measurement_policy
     from . import operational_alerts as operational_alert_policy
     from . import gateway_diagnostics as diagnostic_policy
+    from . import gateway_temp_measure as temp_measure_policy
 else:  # Direct script execution and legacy ``import bridge`` callers.
     import battery_alerts as battery_policy
     import staff_alerts as staff_alert_policy
     import manual_measurements as measurement_policy
     import operational_alerts as operational_alert_policy
     import gateway_diagnostics as diagnostic_policy
+    import gateway_temp_measure as temp_measure_policy
 
 claim_battery = battery_policy.claim
 observe_battery = battery_policy.observe
@@ -121,7 +123,8 @@ CREATE TABLE IF NOT EXISTS events(
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS gateways(
   gw TEXT PRIMARY KEY, zone TEXT, fw TEXT, ip TEXT, rssi REAL,
-  uptime_s REAL, bands_seen REAL, adv_seen REAL, last_seen REAL, payload TEXT);
+  uptime_s REAL, bands_seen REAL, adv_seen REAL, last_seen REAL, payload TEXT,
+  temperature REAL, humidity REAL);
 CREATE TABLE IF NOT EXISTS bands(
   mac TEXT PRIMARY KEY, gw TEXT, rssi REAL, seen_at REAL, address_type INTEGER);
 CREATE TABLE IF NOT EXISTS band_observations(
@@ -158,7 +161,8 @@ CREATE TABLE IF NOT EXISTS catalogs(
   created_at REAL, updated_at REAL);
 CREATE TABLE IF NOT EXISTS gateway_registry(
   gw TEXT PRIMARY KEY, label TEXT, zone TEXT, kind TEXT,
-  x REAL, y REAL, note TEXT, mac TEXT, created_at REAL, updated_at REAL);
+  x REAL, y REAL, note TEXT, mac TEXT, created_at REAL, updated_at REAL,
+  has_dht INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS network_gateway_observations(
   gw TEXT PRIMARY KEY, mac TEXT NOT NULL, fw TEXT NOT NULL, ip TEXT NOT NULL,
   transport TEXT NOT NULL, mqtt_connected INTEGER NOT NULL, seen_at REAL NOT NULL);
@@ -199,6 +203,7 @@ def db() -> sqlite3.Connection:
         measurement_policy.ensure_schema(_db)
         operational_alert_policy.ensure_schema(_db)
         diagnostic_policy.ensure_schema(_db)
+        temp_measure_policy.ensure_schema(_db)
         # Backfill real prior sightings for upgrades where a retained LWT had
         # already reset gateways.last_seen before alert tracking existed.
         _db.execute(
@@ -236,6 +241,13 @@ def db() -> sqlite3.Connection:
         if "mac" not in gcols:
             # مک برد گیت‌وی — برای تشخیص «برد اشتباه» در آماده‌سازی
             _db.execute("ALTER TABLE gateway_registry ADD COLUMN mac TEXT")
+        if "has_dht" not in gcols:
+            # پرچم سنسور دما و رطوبت DHT11 روی گیت‌وی — ۰ یعنی بدون سنسور
+            _db.execute("ALTER TABLE gateway_registry ADD COLUMN has_dht INTEGER NOT NULL DEFAULT 0")
+        gwcols = {r[1] for r in _db.execute("PRAGMA table_info(gateways)")}
+        for col in ("temperature", "humidity"):
+            if col not in gwcols:
+                _db.execute(f"ALTER TABLE gateways ADD COLUMN {col} REAL")
         _db.execute(
             "INSERT OR IGNORE INTO band_observations(mac,gw,rssi,seen_at,address_type) "
             "SELECT mac,gw,rssi,seen_at,address_type FROM bands "
@@ -357,6 +369,34 @@ def _valid_rssi(value) -> bool:
             and -127 <= value < 0)
 
 
+# بازه‌های منطقی سنسور DHT11 — بیرون از آن یعنی خوانش خراب است
+DHT_TEMP_MIN = -40.0
+DHT_TEMP_MAX = 80.0
+DHT_HUM_MIN = 0.0
+DHT_HUM_MAX = 100.0
+
+
+def _sensor_reading(doc: dict) -> tuple[float | None, float | None]:
+    """دما و رطوبت معتبر از پیام status گیت‌وی — یا (None, None).
+
+    هر دو مقدار باید هم‌زمان موجود و در بازهٔ منطقی باشند؛ ناقص یا
+    غیرمنطقی یعنی سنسور خراب است و نباید روی نقشه نمایش داده شود.
+    """
+    temperature = doc.get("temperature")
+    humidity = doc.get("humidity")
+    if type(temperature) not in (int, float) or type(humidity) not in (int, float):
+        return None, None
+    temperature = float(temperature)
+    humidity = float(humidity)
+    if not (math.isfinite(temperature) and math.isfinite(humidity)):
+        return None, None
+    if not (DHT_TEMP_MIN <= temperature <= DHT_TEMP_MAX):
+        return None, None
+    if not (DHT_HUM_MIN <= humidity <= DHT_HUM_MAX):
+        return None, None
+    return round(temperature, 1), round(humidity, 1)
+
+
 def _fresh_bands(c: sqlite3.Connection, now: float, *, installed_only=False) -> dict:
     """Strongest fresh observation per band; lexical gateway ID breaks ties.
 
@@ -419,6 +459,18 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
             # presence, health or vitals observations. Results are not replayed.
             diagnostic_policy.record_result(c, gw, doc, ts)
             return
+        if leaf == "temp":
+            # پاسخ اختصاصی اندازه‌گیری دما/رطوبت — همبسته با request_id
+            if temp_measure_policy.record_result(c, gw, doc, ts):
+                # خوانش تازه مستقیم در جدول گیت‌وی‌ها هم ذخیره می‌شود تا
+                # نشانگر نقشه بدون انتظار برای پیام status بعدی به‌روز شود.
+                temperature, humidity = _sensor_reading(doc)
+                if temperature is not None and humidity is not None:
+                    c.execute(
+                        "INSERT INTO gateways(gw,temperature,humidity) VALUES(?,?,?) "
+                        "ON CONFLICT(gw) DO UPDATE SET temperature=excluded.temperature, "
+                        "humidity=excluded.humidity", (gw, temperature, humidity))
+            return
         if leaf == "presence":
             accepted = []
             for b in (doc.get("bands") or []):
@@ -462,15 +514,21 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                     "ON CONFLICT(gw) DO UPDATE SET last_seen=0.0", (gw,))
             else:
                 operational_alert_policy.note_gateway_seen(c, gw, ts)
+                # دما/رطوبت فقط وقتی پذیرفته می‌شود که هر دو با هم و در بازهٔ
+                # منطقی باشند؛ مقدار ناقص یا بیرون از بازه دور ریخته می‌شود.
+                temperature, humidity = _sensor_reading(doc)
                 c.execute(
-                    "INSERT INTO gateways(gw,zone,fw,ip,rssi,uptime_s,bands_seen,adv_seen,last_seen,payload) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?) "
+                    "INSERT INTO gateways(gw,zone,fw,ip,rssi,uptime_s,bands_seen,adv_seen,"
+                    "last_seen,payload,temperature,humidity) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(gw) DO UPDATE SET zone=excluded.zone, fw=excluded.fw, "
                     "ip=excluded.ip, rssi=excluded.rssi, uptime_s=excluded.uptime_s, "
                     "bands_seen=excluded.bands_seen, adv_seen=excluded.adv_seen, "
-                    "last_seen=excluded.last_seen, payload=excluded.payload",
+                    "last_seen=excluded.last_seen, payload=excluded.payload, "
+                    "temperature=excluded.temperature, humidity=excluded.humidity",
                     (gw, doc.get("zone"), doc.get("fw"), doc.get("ip"), doc.get("rssi"),
-                     doc.get("uptime_s"), doc.get("bands_seen"), doc.get("adv_seen"), ts, payload))
+                     doc.get("uptime_s"), doc.get("bands_seen"), doc.get("adv_seen"), ts, payload,
+                     temperature, humidity))
             c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
                       (ts, gw, "status", None, payload))
         elif leaf == "health":
@@ -1171,13 +1229,26 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
         x_val = (row["x"] if row is not None else None) if x_new is _POS_UNSET else x_new
         y_val = (row["y"] if row is not None else None) if y_new is _POS_UNSET else y_new
         mac = pick("mac").lower()
+        # پرچم سنسور دما/رطوبت — نبودنش در سند یعنی «دست نزن» و مقدار قبلی می‌ماند
+        if "has_dht" in doc:
+            raw_dht = doc.get("has_dht")
+            if type(raw_dht) is bool:
+                has_dht = 1 if raw_dht else 0
+            elif raw_dht in (0, 1):
+                has_dht = int(raw_dht)
+            else:
+                return False, "invalid has_dht"
+        else:
+            has_dht = int(row["has_dht"]) if (row is not None and row["has_dht"] is not None) else 0
         c.execute(
-            "INSERT INTO gateway_registry(gw,label,zone,kind,x,y,note,mac,"
-            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) "
+            "INSERT INTO gateway_registry(gw,label,zone,kind,x,y,note,mac,has_dht,"
+            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(gw) DO UPDATE SET label=excluded.label, "
             "zone=excluded.zone, kind=excluded.kind, x=excluded.x, y=excluded.y, "
-            "note=excluded.note, mac=excluded.mac, updated_at=excluded.updated_at",
-            (gw, label, pick("zone"), kind, x_val, y_val, pick("note"), mac, now, now))
+            "note=excluded.note, mac=excluded.mac, has_dht=excluded.has_dht, "
+            "updated_at=excluded.updated_at",
+            (gw, label, pick("zone"), kind, x_val, y_val, pick("note"), mac, has_dht,
+             now, now))
         c.commit()
     log(f"gateway saved gw={gw} label={label!r}")
     _scan_policy_wake.set()
@@ -1230,6 +1301,7 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "gw": gw, "label": r["label"], "zone": r["zone"], "kind": r["kind"],
             "mac": r["mac"], "x": r["x"], "y": r["y"], "note": r["note"],
             "registered": True,
+            "has_dht": bool(r["has_dht"]),
             "live": lv is not None,
             "online": bool(lv is not None and age is not None
                            and 0 <= age <= GATEWAY_ONLINE_TTL),
@@ -1238,6 +1310,8 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "adv_seen": lv["adv_seen"] if lv is not None else None,
             "last_seen": _iso(lv["last_seen"]) if lv is not None else None,
             "age_s": round(age, 1) if age is not None else None,
+            "temperature": lv["temperature"] if lv is not None else None,
+            "humidity": lv["humidity"] if lv is not None else None,
         })
     for gw, lv in sorted(live.items()):
         age = (now - lv["last_seen"]) if lv["last_seen"] else None
@@ -1245,11 +1319,13 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "gw": gw, "label": None, "zone": lv["zone"], "kind": "installed",
             "mac": None, "x": None, "y": None, "note": None,
             "registered": False,
+            "has_dht": False,
             "live": True,
             "online": bool(age is not None and 0 <= age <= GATEWAY_ONLINE_TTL),
             "fw": lv["fw"], "ip": lv["ip"], "adv_seen": lv["adv_seen"],
             "last_seen": _iso(lv["last_seen"]),
             "age_s": round(age, 1) if age is not None else None,
+            "temperature": lv["temperature"], "humidity": lv["humidity"],
         })
     for row in rows:
         observation = network.pop(row["gw"], None)
@@ -1259,7 +1335,9 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
         rows.append({"gw": gw, "label": None, "zone": None, "kind": "installed",
                      "mac": None, "x": None, "y": None, "note": None,
                      "registered": False, "online": False, "live": False,
+                     "has_dht": False,
                      "fw": None, "ip": None, "last_seen": None, "age_s": None,
+                     "temperature": None, "humidity": None,
                      **_gateway_network_fields(observation)})
     return rows
 
@@ -2228,6 +2306,64 @@ def acknowledge_live_alert(doc: dict, now: float | None = None):
     return ok, error
 
 
+def gateway_temp_measure(doc: dict, now: float | None = None):
+    """درخواست دما و رطوبت یک گیت‌وی — با پرچم has_dht و مهلت مشخص.
+
+    برمی‌گرداند: (ok، متن خطا، اطلاعات). خطاهای ممکن:
+    forbidden، unauthorized، not found، gateway no temp sensor،
+    gateway measure busy، gateway temp timeout.
+    """
+    moment = time.time() if now is None else float(now)
+    actor = str((doc or {}).get("actor") or "").strip().lower()
+    if not actor or not can_manage_gateways(get_role(actor)):
+        return False, "forbidden", {}
+    gw = str((doc or {}).get("gw") or "").strip().lower()
+    with _lock:
+        c = db()
+        row = c.execute("SELECT * FROM gateway_registry WHERE gw=?", (gw,)).fetchone()
+        if row is None:
+            return False, "not found", {}
+        if not row["has_dht"]:
+            return False, "gateway no temp sensor", {"gw": gw}
+        ok, error, created = temp_measure_policy.create(
+            c, actor=actor, gw=gw, now=moment)
+    if not ok:
+        return False, error, created
+    command = created["command"]
+    try:
+        sent, detail = publish(
+            f"roztash/{gw}/cmd",
+            json.dumps(command, separators=(",", ":")), retained=False)
+    except Exception:
+        sent, detail = False, "publish failed"
+    if not sent:
+        with _lock:
+            temp_measure_policy.publish_failed(db(), created["request_id"], moment)
+        # فرمان منتشر نشد ⇒ پاسخی هم نمی‌رسد؛ همان خطای مهلت گزارش می‌شود.
+        return False, "gateway temp timeout", {"gw": gw}
+    log(f"temp measure requested gw={gw} request={created['request_id']}")
+    # تا مهلت مقرر منتظر پاسخ گیت‌وی می‌مانیم (حدود ۱۰ ثانیه)
+    deadline = moment + 10.0
+    while True:
+        time.sleep(0.25)
+        with _lock:
+            ok, error, info = temp_measure_policy.status(
+                db(), created["request_id"], time.time())
+        if not ok:
+            return False, error, {}
+        if info.get("status") == "done":
+            return True, "", {"gw": gw, "request_id": created["request_id"],
+                              "temperature": info.get("temperature"),
+                              "humidity": info.get("humidity")}
+        if info.get("status") == "failed":
+            return False, "gateway temp timeout", {"gw": gw}
+        if time.time() >= deadline:
+            with _lock:
+                temp_measure_policy.expire(db(), time.time())
+                db().commit()
+            return False, "gateway temp timeout", {"gw": gw}
+
+
 def gateway_diagnostic(doc: dict, now: float | None = None):
     """Start or poll one owner-only gateway diagnostic without changing policy."""
     moment = time.time() if now is None else float(now)
@@ -2393,7 +2529,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
         if path not in ("/api/command", "/api/measurements", "/api/alerts/ack",
-                        "/api/gateways/diagnostics",
+                        "/api/gateways/diagnostics", "/api/gateways/measure",
                         "/api/gateways/discover", "/api/employees", "/api/monitoring", "/api/monitoring/settings",
                         "/api/bands", "/api/catalogs", "/api/gateways"):
             self._send(404, {"ok": False, "error": "not found"})
@@ -2413,7 +2549,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"ok": False, "error": "bad json body"})
             return
         if path in ("/api/monitoring", "/api/monitoring/settings", "/api/measurements",
-                    "/api/gateways/diagnostics",
+                    "/api/gateways/diagnostics", "/api/gateways/measure",
                     "/api/alerts/ack", "/api/gateways/discover"):
             actor = verify_request("POST", self.path, body, self.headers)
             if not actor or doc.get("actor") != actor:
@@ -2423,6 +2559,13 @@ class Handler(BaseHTTPRequestHandler):
             ok, err, info = request_measurement(doc)
             self._send(200 if ok else (403 if err == "forbidden" else 400),
                        {"ok":ok,"error":err or None,"info":info})
+        elif path == "/api/gateways/measure":
+            ok, err, info = gateway_temp_measure(doc)
+            code = 200 if ok else (403 if err == "forbidden" else
+                   (404 if err == "not found" else
+                    (409 if err == "gateway measure busy" else
+                     (504 if err == "gateway temp timeout" else 400))))
+            self._send(code, {"ok": ok, "error": err or None, "info": info})
         elif path == "/api/gateways/diagnostics":
             ok, err, info = gateway_diagnostic(doc)
             code = 200 if ok else (403 if err == "forbidden" else

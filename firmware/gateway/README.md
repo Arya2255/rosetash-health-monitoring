@@ -1,6 +1,6 @@
 # فریمور گیتوی روزتاش — ESP32-S3 + W5500
 
-فریمور گیتوی BLE برای ESP32-S3 N16R8 با ماژول اترنت W5500. نسخهٔ فعلی: `0.5.5-switch-dhcp`.
+فریمور گیتوی BLE برای ESP32-S3 N16R8 با ماژول اترنت W5500. نسخهٔ فعلی: `0.5.6-dht11`.
 
 ## شبکه
 
@@ -15,6 +15,7 @@
 1. **حضور BLE** — اسکن غیرفعال فقط برای MACهای مجاز شیفت و ارسال حضور/RSSI با سن مشاهده هر ۱۰ ثانیه. بدون مجوز معتبر یا با فهرست خالی، اسکن متوقف می‌شود.
 2. **پنجرهٔ سلامت** — اتصال نوبتی، خواندن باتری/اطلاعات دستگاه، ضربان، و در هر پنجمین پنجره اکسیژن و HRV.
 3. **فرمان از راه دور** — اشتراک در `roztash/<gw_id>/cmd` برای فرمان `vibrate`.
+4. **سنسور دما و رطوبت** — DHT11 روی GPIO 32 (پین آزاد؛ W5500 پین‌های ۹ تا ۱۳ را گرفته). خوانش در هر پنجرهٔ سلامت انجام می‌شود — همان بازهٔ زمانیِ ضربان قلب و SpO2 — و `temperature`/`humidity` در پیام `status` منتشر می‌شوند. فرمان دستی `measure_temp` هم خوانش فوری می‌دهد و نتیجه را روی `roztash/<gw_id>/temp` می‌فرستد.
 
 سیاست از پل با پیام غیرذخیره‌شدهٔ `roztash/<gw_id>/scan-policy` می‌آید؛ فاصلهٔ سلامت پیش‌فرض ۶۰۰ ثانیه و قابل‌تغییر است. صف نوبتی از مشاهده‌های حضور مستقل است؛ غیبت هنگام نوبت با `measure_unavailable` گزارش می‌شود. تغییر/انقضای سیاست کار سلامتِ لغوشده را قطع و نتیجه‌اش را کنار می‌گذارد. کنترل بلوتوث و کار GATT در تسک‌های جدا هستند؛ در هر گیتوی فقط یک کار GATT هم‌زمان اجرا می‌شود.
 
@@ -31,6 +32,7 @@
 | `discovery.h/.cpp` | یافتن بروکر در broadcast زیرشبکهٔ اترنت |
 | `config.h/.cpp` | بارگیری شناسه، منطقه و تنظیمات MQTT از LittleFS |
 | `network_config.h` | پین‌های W5500 و پورت‌های سرویس |
+| `temp_measure.h` | تجزیه و صف فرمان دستی `measure_temp` (DHT11) |
 
 ## بیلد توسعه
 
@@ -38,7 +40,7 @@
 arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=min_spiffs,CDCOnBoot=cdc" firmware/gateway
 ```
 
-نسخه‌های تأییدشده: ESP32 core 3.3.12، NimBLE-Arduino 2.5.1، PubSubClient 2.8 و ArduinoJson 7.4.3. برای ساخت مجدد فایل‌های آمادهٔ برنامه‌ریزی:
+نسخه‌های تأییدشده: ESP32 core 3.3.12، NimBLE-Arduino 2.5.1، PubSubClient 2.8، ArduinoJson 7.4.3 و DHT sensor library 1.4.6. برای ساخت مجدد فایل‌های آمادهٔ برنامه‌ریزی:
 
 ```bash
 uv run python tools/build_provisioner_bundle.py
@@ -56,6 +58,7 @@ uv run python tools/build_provisioner_bundle.py
 | `roztash/<gw_id>/vitals` | باتری، مشخصات دستگاه و دادهٔ خام SpO2/HRV |
 | `roztash/<gw_id>/event` | خطاها و نتیجهٔ فرمان |
 | `roztash/<gw_id>/cmd` | فرمان ورودی مانند `{"action":"vibrate","mac":"..."}` |
+| `roztash/<gw_id>/temp` | نتیجهٔ فرمان دستی دما: `{"gw":"...","request_id":"temp-...","temperature":24.5,"humidity":48.0}` |
 
 ## سابقهٔ برد قبلی
 

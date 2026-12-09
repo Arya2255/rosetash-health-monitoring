@@ -147,17 +147,29 @@ def _gw_marker(n, item, W, H, spot=None):
         alignment=ft.alignment.Alignment(0, 0),
         content=txt(fa_num(n), size=11, font=FONT_B, color=WHITE),
     )
+    # برچسب زیر پین — نام کوتاه + دما و رطوبت اگر سنسور DHT11 داشته باشد
+    short = _short_label(item)
+    temp = item.get("temperature")
+    humidity = item.get("humidity")
+    if temp is not None and humidity is not None:
+        label_text = f"{short} — {fa_num(round(temp, 1))}℃ / {fa_num(round(humidity))}٪"
+    else:
+        label_text = short
     col = ft.Column(
-        [pin, _label_chip(_short_label(item), _CHIP_W, size=9.5)],
+        [pin, _label_chip(label_text, max(_CHIP_W, 120), size=9)],
         spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
     )
-    left = min(max(cx - _CHIP_W / 2, 3), W - _CHIP_W - 3)
+    left = min(max(cx - 120 / 2, 3), W - 120 - 3)
     holder = ft.Container(content=col, left=left, top=cy - _PIN / 2)
     tip = str(item.get("label") or item.get("gw") or "گیت‌وی")
     if item.get("registered") is False:
         tip += " — کشف‌شده از شبکه، هنوز تعریف نشده"
     if not placed:
         tip += " — هنوز روی نقشه چیده نشده"
+    if temp is not None and humidity is not None:
+        tip += f"\nدما: {temp}℃ — رطوبت: {humidity}٪"
+    if item.get("has_dht"):
+        tip += " — سنسور دما و رطوبت فعال"
     holder.tooltip = tip
     return holder
 
@@ -260,6 +272,11 @@ def _gw_row(n, item):
                 sub += f" — نسخهٔ {item['fw']}"
         elif item.get("live"):
             sub += " — آفلاین"
+    # دما و رطوبت اگر سنسور DHT11 فعال باشد
+    temp = item.get("temperature")
+    humidity = item.get("humidity")
+    if temp is not None and humidity is not None:
+        sub += f" — {fa_num(round(temp, 1))}℃ / {fa_num(round(humidity))}٪"
     if registered is True and item.get("x") is None and item.get("y") is None:
         sub += " — روی نقشه چیده نشده"
     return ft.Row([

@@ -22,6 +22,7 @@
 #include "vibration_command.h"
 #include "manual_measure.h"
 #include "diagnostic_command.h"
+#include "temp_measure.h"
 
 class PolicyNetworkClient : public NetworkClient {
  public:
@@ -42,6 +43,7 @@ class MqttLink {
   void begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthSchedule& schedule);
   const roztash::PolicyState& policy() const { return policy_; }
   bool takeStatusRequest() { bool requested = status_pending_; status_pending_ = false; return requested; }
+  void requestStatusPublish() { status_pending_ = true; }
   void setBroker(const char* host, uint16_t port);
   void poll();  // Ethernet/MQTT reconnect + queue flush; call every loop()
   bool online() { return mqtt_.connected(); }
@@ -49,6 +51,9 @@ class MqttLink {
 
   void publishStatus(const char* fw, const char* ip,
                      int bands_seen, uint32_t adv_seen);
+  // آخرین خوانش سنسور دما/رطوبت — در status هم می‌رود.
+  void setSensorReading(bool valid, float temperature, float humidity);
+  bool sensorReading(float* temperature, float* humidity) const;
   void publishPresence(BleCentral& ble);
   bool publishHealth(const BleCentral& ble);
   void publishVitals(const BleCentral& ble);
@@ -84,6 +89,12 @@ class MqttLink {
   void finishDiagnosticProbe(const BleCentral& ble);
   void rejectActiveDiagnostic(const char* detail);
 
+  // درخواست دستی دما/رطوبت (DHT11) — یکی در جریان، بدون نیاز به مچ‌بند.
+  bool takeTempMeasure(roztash::TempMeasureCommand& command);
+  void finishTempMeasure();
+  void publishTempReading(const char* request_id, float temperature, float humidity);
+  void publishTempReject(const char* request_id, const char* detail);
+
  private:
   bool send(const char* topic, const char* payload, bool retained,
             bool queue_if_offline);
@@ -115,4 +126,8 @@ class MqttLink {
   roztash::VibrationCommands vibration_commands_;
   roztash::ManualMeasureQueue manual_measurements_;
   roztash::DiagnosticRequests diagnostics_;
+  roztash::TempMeasureQueue temp_measures_;
+  bool sensor_valid_ = false;
+  float sensor_temperature_ = 0.0f;
+  float sensor_humidity_ = 0.0f;
 };

@@ -20,6 +20,8 @@
 #include <SPI.h>
 #include <esp_task_wdt.h>
 #include <time.h>
+#include <math.h>
+#include <DHT.h>
 
 #include "ble_central.h"
 #include "config.h"
@@ -27,7 +29,19 @@
 #include "discovery.h"
 #include "broker_discovery_retry.h"
 
-const char* kFwVersion = "0.5.5-switch-dhcp";
+const char* kFwVersion = "0.5.6-dht11";
+
+// ── سنسور دما و رطوبت DHT11 ──
+// پین ۳۲ روی ESP32-S3 آزاد است (W5500 از ۹ تا ۱۳ استفاده می‌کند).
+// DHT11 حداقل هر ۲ ثانیه یک‌بار می‌تواند خوانده شود.
+#ifndef DHT_PIN
+#define DHT_PIN 32
+#endif
+#ifndef DHT_TYPE
+#define DHT_TYPE DHT11
+#endif
+
+static DHT dht(DHT_PIN, DHT_TYPE);
 
 // SpO2 + HRV stages run only every Nth health window: three PPG measurements
 // back to back on every window would drain the band's battery. Battery and
@@ -40,6 +54,11 @@ static MqttLink mqtt;
 
 static uint32_t last_presence_ms = 0;
 static uint32_t last_status_ms = 0;
+static uint32_t last_dht_read_ms = 0;
+static bool dht_read_done = false;
+static bool dht_valid = false;
+static float dht_temperature = 0.0f;
+static float dht_humidity = 0.0f;
 static roztash::HealthSchedule health_schedule;
 static DiscoveryClient discovery;
 static GatewayDiscoveryResponder gateway_discovery;
@@ -99,6 +118,35 @@ static void pickNextBand() {
     mqtt.publishEvent("measure_fail", mac.data(), "job could not start");
 }
 
+// خواندن سنسور DHT11.
+//
+// DHT11 برای دو خوانش پیاپی حداقل ۲ ثانیه فاصله می‌خواهد. پنجرهٔ سلامت
+// پیش‌فرض هر ۱۰ دقیقه باز می‌شود، پس در هر پنجره یک نمونهٔ تازه داریم.
+// اگر درخواستی زودتر از ۲ ثانیه بعد از خوانش قبلی برسد، به‌جای خواندن
+// ناموفق آخرین مقدار معتبر (حداکثر ۲ ثانیه کهنه) دوباره به‌کار می‌رود.
+//
+// خروجی:
+//   0 = هیچ مقدار قابل استفاده‌ای در دست نیست
+//   1 = نمونهٔ تازه خوانده شد
+//   2 = آخرین نمونهٔ معتبر کمتر از ۲ ثانیه پیش خوانده شده بود
+static int readDht(uint32_t now) {
+  if (dht_read_done && uint32_t(now - last_dht_read_ms) < 2000)
+    return dht_valid ? 2 : 0;
+  last_dht_read_ms = now;
+  dht_read_done = true;
+  const float t = dht.readTemperature();
+  const float h = dht.readHumidity();
+  if (isnan(t) || isnan(h) || t < -40.0f || t > 80.0f || h < 0.0f || h > 100.0f) {
+    Serial.println("[dht] read failed");
+    return 0;
+  }
+  dht_temperature = t;
+  dht_humidity = h;
+  dht_valid = true;
+  Serial.printf("[dht] temp=%.1f hum=%.1f\n", dht_temperature, dht_humidity);
+  return 1;
+}
+
 static void setupWatchdog() {
   esp_task_wdt_config_t twdt = {
       .timeout_ms = 30000,
@@ -113,11 +161,19 @@ static void normalBegin() {
   ble.begin(cfg.scan_interval_ms, cfg.scan_window_ms,
             (uint32_t)cfg.measure_timeout_s * 1000UL);
 
+  // سنسور دما و رطوبت DHT11 — پین داده با مقاومت بالاکش (pull-up) بیرونی
+  // ۴٫۷ کیلواهم به ۳٫۳ ولت. کتابخانه خودش پین را ورودی می‌کند.
+  dht.begin();
+  last_dht_read_ms = 0;
+  dht_read_done = false;
+  dht_valid = false;
+
   broker_retry = roztash::BrokerDiscoveryRetry{};
   network_was_ready = false;
   last_presence_ms = millis();
   last_status_ms = millis();
-  Serial.println("[gw] BLE ready; waiting for Ethernet DHCP");
+  Serial.printf("[gw] BLE ready; DHT11 on GPIO %d; waiting for Ethernet DHCP\n",
+                DHT_PIN);
 }
 
 void setup() {
@@ -190,8 +246,31 @@ void loop() {
 
   // B) sequential health windows. No catch-up overlap when a cycle overruns.
   if (!ble.healthBusy() && !ble.jobFinished() && !mqtt.diagnosticActive() &&
-      health_schedule.openIfDue(mqtt.policy(), millis()))
+      health_schedule.openIfDue(mqtt.policy(), millis())) {
+    // دما و رطوبت دقیقاً با هر پنجرهٔ سلامت برداشته می‌شود — همان بازهٔ
+    // زمانیِ ضربان قلب و اکسیژن خون. دلیل: پنجرهٔ سلامت تنها ریتم پایدار
+    // سیستم است و خواندن سنسور در آن، داده را بدون هزینهٔ زمانی اضافه
+    // هم‌زمان با چرخهٔ HR/SpO2 می‌فرستد.
+    const int dht_state = readDht(now);
+    if (dht_state != 0) mqtt.setSensorReading(true, dht_temperature, dht_humidity);
+    else if (!dht_valid) mqtt.setSensorReading(false, 0.0f, 0.0f);
+    mqtt.requestStatusPublish();
     Serial.printf("[gw] health window %lu open\n", (unsigned long)health_schedule.generation());
+  }
+  // فرمان دستی دما/رطوبت مستقل از GATT اجرا می‌شود — خواندن سنسور
+  // محلی است و نباید منتظر آزاد شدن اتصال مچ‌بند بماند.
+  roztash::TempMeasureCommand temp_command;
+  if (mqtt.takeTempMeasure(temp_command)) {
+    const int dht_state = readDht(now);
+    if (dht_state != 0) {
+      mqtt.setSensorReading(true, dht_temperature, dht_humidity);
+      mqtt.publishTempReading(temp_command.request_id, dht_temperature, dht_humidity);
+      mqtt.requestStatusPublish();
+    } else {
+      mqtt.publishTempReject(temp_command.request_id, "dht_read_failed");
+    }
+    mqtt.finishTempMeasure();
+  }
   if (!ble.healthBusy()) {
     if (ble.jobFinished()) {
       if (ble.wasVibrate()) {
@@ -265,6 +344,9 @@ void loop() {
   // C) immediate status on connect/policy change, then every 60 seconds.
   if (mqtt.takeStatusRequest() || now - last_status_ms >= 60000) {
     last_status_ms = now;
+    // تازه‌سازی خوانش سنسور در ضربان ۶۰ ثانیه‌ای هم — اگر پنجرهٔ سلامت
+    // رویداد نداده باشد، باز هم دما و رطوبت معتبر در status می‌رود.
+    if (dht_valid) mqtt.setSensorReading(true, dht_temperature, dht_humidity);
     mqtt.publishStatus(kFwVersion, ETH.localIP().toString().c_str(),
                        ble.sightingCount(), ble.advCount());
   }

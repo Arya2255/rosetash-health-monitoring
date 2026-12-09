@@ -4,6 +4,7 @@
 #include <ETH.h>
 #include <LittleFS.h>
 #include <SPI.h>
+#include <math.h>
 
 #include "network_config.h"
 #include "scan_policy_json.h"
@@ -168,6 +169,27 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
           publishManualEvent("measure_reject", command, "manual_measure_queue_busy");
           break;
       }
+      return;
+    }
+
+    if (roztash::isTempMeasureAction(reinterpret_cast<const char*>(payload), len)) {
+      const bool retained = net_.guard.retained();
+      roztash::TempMeasureCommand command;
+      const char* error = nullptr;
+      if (!roztash::parseTempMeasureCommand(reinterpret_cast<const char*>(payload), len,
+                                            command, error)) {
+        publishTempReject(command.request_id, error);
+        return;
+      }
+      if (retained) {
+        publishTempReject(command.request_id, "retained_command_rejected");
+        return;
+      }
+      if (!temp_measures_.offer(command, millis())) {
+        publishTempReject(command.request_id, "temp_measure_busy");
+        return;
+      }
+      status_pending_ = true;
       return;
     }
 
@@ -389,6 +411,40 @@ bool MqttLink::takeDiagnostic(roztash::DiagnosticCommand& command) {
   return true;
 }
 
+bool MqttLink::takeTempMeasure(roztash::TempMeasureCommand& command) {
+  return temp_measures_.take(millis(), command);
+}
+
+void MqttLink::finishTempMeasure() {
+  temp_measures_.finish();
+}
+
+void MqttLink::publishTempReading(const char* request_id, float temperature,
+                                  float humidity) {
+  JsonDocument doc;
+  doc["gw"] = cfg_.gw_id;
+  doc["request_id"] = request_id;
+  doc["temperature"] = roundf(temperature * 10.0f) / 10.0f;
+  doc["humidity"] = roundf(humidity * 10.0f) / 10.0f;
+  String output;
+  serializeJson(doc, output);
+  char topic[56];
+  snprintf(topic, sizeof topic, "%s/temp", base_);
+  send(topic, output.c_str(), false, false);
+}
+
+void MqttLink::publishTempReject(const char* request_id, const char* detail) {
+  JsonDocument doc;
+  doc["gw"] = cfg_.gw_id;
+  doc["request_id"] = request_id;
+  doc["error"] = detail ? detail : "temp_measure_failed";
+  String output;
+  serializeJson(doc, output);
+  char topic[56];
+  snprintf(topic, sizeof topic, "%s/temp", base_);
+  send(topic, output.c_str(), false, false);
+}
+
 void MqttLink::publishDiagnosticReject(const roztash::DiagnosticCommand& command,
                                        const char* detail) {
   JsonDocument doc;
@@ -529,6 +585,19 @@ bool MqttLink::send(const char* topic, const char* payload, bool retained,
   return queue_if_offline && queueLine(topic, payload);
 }
 
+void MqttLink::setSensorReading(bool valid, float temperature, float humidity) {
+  sensor_valid_ = valid;
+  sensor_temperature_ = temperature;
+  sensor_humidity_ = humidity;
+}
+
+bool MqttLink::sensorReading(float* temperature, float* humidity) const {
+  if (!sensor_valid_) return false;
+  if (temperature) *temperature = sensor_temperature_;
+  if (humidity) *humidity = sensor_humidity_;
+  return true;
+}
+
 void MqttLink::publishStatus(const char* fw, const char* ip,
                              int bands_seen, uint32_t adv_seen) {
   JsonDocument doc;
@@ -560,6 +629,12 @@ void MqttLink::publishStatus(const char* fw, const char* ip,
   doc["vibration_repeats"] = 3;
   doc["diagnostic_scan"] = true;
   doc["diagnostic_probe"] = true;
+  // دما و رطوبت سنسور DHT11 — فقط وقتی خوانش معتبر داریم.
+  if (sensor_valid_) {
+    doc["temperature"] = roundf(sensor_temperature_ * 10.0f) / 10.0f;
+    doc["humidity"] = roundf(sensor_humidity_ * 10.0f) / 10.0f;
+    doc["temp_sensor"] = true;
+  }
   String out;
   serializeJson(doc, out);
   char topic[48];

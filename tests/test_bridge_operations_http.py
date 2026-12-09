@@ -87,6 +87,33 @@ class OperationalHTTPTests(IsolatedBridge):
             "actor": ACTOR, "action": "status", "request_id": request_id}, signed=False)
         self.assertEqual(status, 401)
 
+    def test_gateway_measure_endpoint_is_signed_and_maps_error_codes(self):
+        bridge.upsert_gateway({"gw": "gw-plain", "kind": "installed", "x": .2, "y": .3})
+        bridge.upsert_gateway({"gw": "gw-dht", "kind": "installed", "x": .4, "y": .5,
+                               "has_dht": True})
+        with patch.object(bridge, "get_role", return_value="owner"):
+            # گیت‌وی تعریف‌نشده ⇒ 404
+            status, body = self.post("/api/gateways/measure", {
+                "actor": ACTOR, "gw": "gw-nope"})
+            self.assertEqual(status, 404)
+            self.assertEqual(body["error"], "not found")
+            # گیت‌وی بدون سنسور ⇒ 400 با متن دقیق
+            status, body = self.post("/api/gateways/measure", {
+                "actor": ACTOR, "gw": "gw-plain"})
+            self.assertEqual(status, 400)
+            self.assertEqual(body["error"], "gateway no temp sensor")
+            # فرمان منتشر نشد ⇒ مهلت ⇒ 504
+            with patch.object(bridge, "publish", return_value=(False, "broker down")):
+                status, body = self.post("/api/gateways/measure", {
+                    "actor": ACTOR, "gw": "gw-dht"})
+            self.assertEqual(status, 504)
+            self.assertEqual(body["error"], "gateway temp timeout")
+        # بدون امضا ⇒ 401
+        status, body = self.post("/api/gateways/measure", {
+            "actor": ACTOR, "gw": "gw-dht"}, signed=False)
+        self.assertEqual(status, 401)
+        self.assertEqual(body["error"], "unauthorized")
+
     def test_ack_route_persists_and_requires_signed_actor(self):
         self.assertEqual(bridge.upsert_employee({"mac": MAC, "name": "Synthetic"}), (True, ""))
         bridge.db().execute("UPDATE employees SET weekly_schedule=? WHERE mac=?",

@@ -32,6 +32,11 @@ compiler="${CXX:-c++}"
   -o "$TMPDIR/manual-measure-host-test"
 "$TMPDIR/manual-measure-host-test"
 "$compiler" -std=c++17 -O2 -Wall -Wextra -Werror \
+  -Ifirmware/test/policy_stubs -Ifirmware/gateway -I"$json_include" \
+  firmware/test/temp_measure_host_test.cpp \
+  -o "$TMPDIR/temp-measure-host-test"
+"$TMPDIR/temp-measure-host-test"
+"$compiler" -std=c++17 -O2 -Wall -Wextra -Werror \
   -Ifirmware/gateway firmware/test/broker_discovery_retry_host_test.cpp \
   -o "$TMPDIR/broker-discovery-retry-host-test"
 "$TMPDIR/broker-discovery-retry-host-test"
