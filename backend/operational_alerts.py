@@ -168,6 +168,19 @@ def _gateway_records(c, gateways):
             "last_seen=COALESCE(excluded.last_seen,operational_gateway_state.last_seen)",
             (gw, int(ever_seen), last_seen),
         )
+        # نشت گاز: فقط وقتی گیت‌وی سنسور گاز دارد و فعال است (پل این را تعیین می‌کند)
+        if gateway.get("gas_detected") is True:
+            fingerprint = f"gateway:{gw}:gas"
+            records[fingerprint] = {
+                "fingerprint": fingerprint,
+                "type": "gas_detected",
+                "severity": "danger",
+                "emp": _text(gateway.get("label")) or gw,
+                "mac": None,
+                "gw": gw,
+                "dept": "",
+                "location": _location(gateway.get("zone"), gateway.get("label")),
+            }
         # A missing timestamp is the normal shape of a never-provisioned row.
         # It must never become an offline alert merely because it is registered.
         if gateway.get("online") is not False or not ever_seen:

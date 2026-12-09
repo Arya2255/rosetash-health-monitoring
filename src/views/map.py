@@ -170,8 +170,11 @@ def _gw_marker(n, item, W, H, spot=None):
     pin_px = int(round(_PIN * s))
     color = (_DISCOVERED if item.get("registered") is False
              else _COLOR.get(item.get("kind"), WARN))
+    # گیت‌وی با سنسور گاز: پین مربعی گوشه‌گرد (گیت‌وی بدون گاز دایره است)
+    has_gas = bool(item.get("has_gas"))
     pin = ft.Container(
-        width=pin_px, height=pin_px, border_radius=pin_px // 2, bgcolor=color,
+        width=pin_px, height=pin_px,
+        border_radius=(4 if has_gas else pin_px // 2), bgcolor=color,
         border=ft.Border.all(2, WHITE),
         shadow=ft.BoxShadow(blur_radius=5, color="#40000000"),
         alignment=ft.alignment.Alignment(0, 0),
@@ -344,6 +347,7 @@ def _legend_card():
     return card(ft.Column([
         txt("راهنمای نقشه", size=14, font=FONT_B, color=INK),
         item(OK, "گیت‌وی نصب‌شده — دادهٔ زنده"),
+        item(OK, "گیت‌وی با سنسور گاز — پین مربعی"),
         item(_DISCOVERED, "گیت‌وی کشف‌شده — هنوز تعریف نشده"),
         item(_BAND_COLOR, "مچ‌بند در دید — برچسب ≈ فاصلهٔ تخمینی"),
         item(_ENTRY_COLOR, "ورودی کارخانه"),

@@ -155,6 +155,17 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
         value=bool(row.get("has_dht")),
         data="gateway:has-dht",
     )
+    # ── سنسور گاز (ماژول MQ، خروجی DO روی GPIO 4): دارد؟ و فعال است؟ ──
+    gas_cb = ft.Checkbox(
+        label="دارد سنسور گاز (ماژول MQ روی GPIO 4)",
+        value=bool(row.get("has_gas")),
+        data="gateway:has-gas",
+    )
+    gas_on_cb = ft.Checkbox(
+        label="سنسور گاز فعال باشد (خاموش = بدون هشدار گاز)",
+        value=(bool(row.get("gas_enabled")) if "gas_enabled" in row else True),
+        data="gateway:gas-enabled",
+    )
 
     # ── افست کالیبراسیون: خوانش اصلاح‌شده = خام + افست (دما ±۷۰، رطوبت ±۱۰) ──
     def _offset_text(value) -> str:
@@ -171,7 +182,8 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
     offset_row = ft.Row([temp_off_f, hum_off_f], spacing=10, wrap=True)
 
     controls = [label_f, gw_f, zone_f,
-                ft.Divider(height=1, color=BORDER), note_f, dht_cb, offset_row, pos_lbl]
+                ft.Divider(height=1, color=BORDER), note_f, dht_cb, offset_row,
+                gas_cb, gas_on_cb, pos_lbl]
     if pos_btn is not None:
         controls.append(pos_btn)
 
@@ -207,6 +219,8 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
             "kind": KIND,
             "note": (note_f.value or "").strip(),
             "has_dht": bool(dht_cb.value),
+            "has_gas": bool(gas_cb.value),
+            "gas_enabled": bool(gas_on_cb.value),
             **offsets,
         }
         if clear_pos["on"]:

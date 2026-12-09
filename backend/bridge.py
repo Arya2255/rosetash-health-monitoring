@@ -252,6 +252,11 @@ def db() -> sqlite3.Connection:
             _db.execute("ALTER TABLE gateway_registry ADD COLUMN temp_offset REAL NOT NULL DEFAULT 0")
         if "humidity_offset" not in gcols:
             _db.execute("ALTER TABLE gateway_registry ADD COLUMN humidity_offset REAL NOT NULL DEFAULT 0")
+        # سنسور گاز (ماژول MQ روی DO گیت‌وی): دارد؟ و فعال است؟ — پیش‌فرض: ندارد، فعال
+        if "has_gas" not in gcols:
+            _db.execute("ALTER TABLE gateway_registry ADD COLUMN has_gas INTEGER NOT NULL DEFAULT 0")
+        if "gas_enabled" not in gcols:
+            _db.execute("ALTER TABLE gateway_registry ADD COLUMN gas_enabled INTEGER NOT NULL DEFAULT 1")
         gwcols = {r[1] for r in _db.execute("PRAGMA table_info(gateways)")}
         for col in ("temperature", "humidity"):
             if col not in gwcols:
@@ -454,6 +459,20 @@ def _calibrated(raw, offset, low: float, high: float) -> float | None:
     if raw is None:
         return None
     return round(min(max(float(raw) + float(offset or 0.0), low), high), 1)
+
+
+def _gas_detected(lv, has_gas: bool, gas_enabled: bool, now: float) -> bool:
+    """نشت گاز فقط وقتی معتبر است که گیت‌وی سنسور دارد، فعال است و آنلاین است."""
+    if lv is None or not has_gas or not gas_enabled or not lv["last_seen"]:
+        return False
+    age = now - lv["last_seen"]
+    if not 0 <= age <= GATEWAY_ONLINE_TTL:
+        return False
+    try:
+        payload = json.loads(lv["payload"] or "{}")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(payload, dict) and payload.get("gas_detected") is True
 
 
 def _calibration_fields(lv, temp_offset, humidity_offset) -> dict:
@@ -1336,6 +1355,16 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
                 return False, "invalid has_dht"
         else:
             has_dht = int(row["has_dht"]) if (row is not None and row["has_dht"] is not None) else 0
+        flags = {}
+        for key, default in (("has_gas", 0), ("gas_enabled", 1)):
+            if key in doc:
+                raw = doc.get(key)
+                if isinstance(raw, bool) or raw in (0, 1):
+                    flags[key] = 1 if raw else 0
+                else:
+                    return False, f"invalid {key}"
+            else:
+                flags[key] = (int(row[key]) if (row is not None and row[key] is not None) else default)
         # افست دما (±۷۰) / رطوبت (±۱۰) — نبودنش یعنی دست‌نزن؛ خارج از بازه یا غیرعدد رد می‌شود
         offsets = {}
         for key in ("temp_offset", "humidity_offset"):
@@ -1348,15 +1377,17 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
                                 if (row is not None and row[key] is not None) else 0.0)
         c.execute(
             "INSERT INTO gateway_registry(gw,label,zone,kind,x,y,note,mac,has_dht,"
-            "temp_offset,humidity_offset,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "temp_offset,humidity_offset,has_gas,gas_enabled,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(gw) DO UPDATE SET label=excluded.label, "
             "zone=excluded.zone, kind=excluded.kind, x=excluded.x, y=excluded.y, "
             "note=excluded.note, mac=excluded.mac, has_dht=excluded.has_dht, "
             "temp_offset=excluded.temp_offset, humidity_offset=excluded.humidity_offset, "
+            "has_gas=excluded.has_gas, gas_enabled=excluded.gas_enabled, "
             "updated_at=excluded.updated_at",
             (gw, label, pick("zone"), kind, x_val, y_val, pick("note"), mac, has_dht,
-             offsets["temp_offset"], offsets["humidity_offset"], now, now))
+             offsets["temp_offset"], offsets["humidity_offset"],
+             flags["has_gas"], flags["gas_enabled"], now, now))
         c.commit()
     log(f"gateway saved gw={gw} label={label!r}")
     _scan_policy_wake.set()
@@ -1410,6 +1441,9 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "mac": r["mac"], "x": r["x"], "y": r["y"], "note": r["note"],
             "registered": True,
             "has_dht": bool(r["has_dht"]),
+            "has_gas": bool(r["has_gas"]),
+            "gas_enabled": bool(r["gas_enabled"]),
+            "gas_detected": _gas_detected(lv, bool(r["has_gas"]), bool(r["gas_enabled"]), now),
             "live": lv is not None,
             "online": bool(lv is not None and age is not None
                            and 0 <= age <= GATEWAY_ONLINE_TTL),
@@ -1427,6 +1461,9 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "mac": None, "x": None, "y": None, "note": None,
             "registered": False,
             "has_dht": False,
+            "has_gas": False,
+            "gas_enabled": False,
+            "gas_detected": False,
             "live": True,
             "online": bool(age is not None and 0 <= age <= GATEWAY_ONLINE_TTL),
             "fw": lv["fw"], "ip": lv["ip"], "adv_seen": lv["adv_seen"],
