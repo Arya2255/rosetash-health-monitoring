@@ -9,10 +9,23 @@ import importlib.util
 import pathlib
 import unittest
 
-_ROOT = pathlib.Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("band_battery", _ROOT / "tools" / "band_battery.py")
+_HERE = pathlib.Path(__file__).resolve().parent
+# Works in the repo layout (tests/ next to tools/) and in a flat folder
+# (test_band_battery.py next to band_battery.py).
+_CANDIDATES = [
+    _HERE / "band_battery.py",
+    _HERE.parent / "tools" / "band_battery.py",
+    _HERE / "tools" / "band_battery.py",
+]
+_SCRIPT = next((p for p in _CANDIDATES if p.is_file()), None)
+if _SCRIPT is None:
+    raise FileNotFoundError("band_battery.py not found next to this test or in tools/")
+_spec = importlib.util.spec_from_file_location("band_battery", _SCRIPT)
 bb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bb)
+
+# Real reply captured on 2026-12-09 12:04:42 by a live run (valid CRC16, feature 0x41).
+LIVE_BATTERY_REPLY = "BA 31 00 07 22 BF 00 02 04 00 41 00 02 64 00"
 
 CAPTURED_FRAMES = [
     ("BA 21 00 05 33 EE 00 0A A7 00 1F 00 00", "33 EE"),
@@ -72,6 +85,16 @@ class ParseFrameTests(unittest.TestCase):
 
     def test_length_mismatch_is_dropped(self):
         self.assertIsNone(bb.parse_frame(fb(CAPTURED_FRAMES[0][0]) + b"\x00"))
+
+
+class LiveBatteryReplyTests(unittest.TestCase):
+    def test_live_reply_crc_ok_and_percent_100(self):
+        info = bb.parse_battery(fb(LIVE_BATTERY_REPLY))
+        self.assertIsNotNone(info)
+        self.assertEqual(info["raw_percent"], 0x64)
+        self.assertEqual(info["percent"], 100)
+        self.assertEqual(info["state"], 0)
+        self.assertTrue(info["use_crc16"])
 
 
 class BatteryReplyTests(unittest.TestCase):
