@@ -389,9 +389,12 @@ void loop() {
   // C) immediate status on connect/policy change, then every 60 seconds.
   if (mqtt.takeStatusRequest() || now - last_status_ms >= 60000) {
     last_status_ms = now;
-    // تازه‌سازی خوانش سنسور در ضربان ۶۰ ثانیه‌ای هم — اگر پنجرهٔ سلامت
-    // رویداد نداده باشد، باز هم دما و رطوبت معتبر در status می‌رود.
-    if (dht_valid) mqtt.setSensorReading(true, dht_temperature, dht_humidity);
+    // دما و رطوبت هر ۶۰ ثانیه خوانده می‌شوند (جدا از پنجرهٔ سلامت ۱۰ دقیقه‌ای).
+    // readDht خواندن‌های نزدیک به هم را کنار می‌گذارد، پس پنجرهٔ سلامت و این
+    // ضربان روی هم دو بار خوانش نمی‌گیرند.
+    const int dht_state = readDht(now);
+    if (dht_state != 0) mqtt.setSensorReading(true, dht_temperature, dht_humidity);
+    else if (!dht_valid) mqtt.setSensorReading(false, 0.0f, 0.0f);
     mqtt.setGasDetected(readGasDetected());
     mqtt.publishStatus(kFwVersion, ETH.localIP().toString().c_str(),
                        ble.sightingCount(), ble.advCount());
