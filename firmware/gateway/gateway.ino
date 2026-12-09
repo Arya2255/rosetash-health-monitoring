@@ -31,17 +31,50 @@
 
 const char* kFwVersion = "0.5.6-dht11";
 
+// ── سیم‌بندی ──
+// W5500 از پین‌های ۹ تا ۱۳ استفاده می‌کند. سه ماژول زیر روی پین‌های آزاد:
+//   DHT11 داده  → GPIO 16 (+ به 3.3V، - به GND)
+//   سنسور گاز DO → GPIO 4  (VCC به 5V، GND به GND)
+//   رلهٔ آژیر   → GPIO 5   (از طریق ترانزیستور/MOSFET و دیود آزاد‌چرخ؛ نه مستقیم)
+// سطح فعال رله و سنسور گاز را با ماژول خود تأیید کنید.
+
 // ── سنسور دما و رطوبت DHT11 ──
-// پین ۳۲ روی ESP32-S3 آزاد است (W5500 از ۹ تا ۱۳ استفاده می‌کند).
 // DHT11 حداقل هر ۲ ثانیه یک‌بار می‌تواند خوانده شود.
 #ifndef DHT_PIN
-#define DHT_PIN 32
+#define DHT_PIN 16
 #endif
 #ifndef DHT_TYPE
 #define DHT_TYPE DHT11
 #endif
 
 static DHT dht(DHT_PIN, DHT_TYPE);
+
+// ── سنسور گاز (خروجی دیجیتال DO) ──
+// بیشتر ماژول‌های MQ: DO هنگام عبور از آستانه به LOW می‌رود (GAS_ACTIVE_LOW=1).
+#ifndef GAS_DO_PIN
+#define GAS_DO_PIN 4
+#endif
+#ifndef GAS_ACTIVE_LOW
+#define GAS_ACTIVE_LOW 1
+#endif
+
+// ── رلهٔ آژیر ──
+// رله با سطح HIGH وصل می‌شود (RELAY_ACTIVE_HIGH=1). هنگام راه‌اندازی خاموش است.
+#ifndef ALARM_RELAY_PIN
+#define ALARM_RELAY_PIN 5
+#endif
+#ifndef RELAY_ACTIVE_HIGH
+#define RELAY_ACTIVE_HIGH 1
+#endif
+
+static void setAlarmRelay(bool on) {
+  digitalWrite(ALARM_RELAY_PIN, (on == (RELAY_ACTIVE_HIGH != 0)) ? HIGH : LOW);
+}
+
+static bool readGasDetected() {
+  const int level = digitalRead(GAS_DO_PIN);
+  return GAS_ACTIVE_LOW ? level == LOW : level == HIGH;
+}
 
 // SpO2 (+ HRV) runs in every health window, as required: every heart-rate
 // window also reports blood oxygen. Raising this N throttles it to every Nth
@@ -165,6 +198,9 @@ static void normalBegin() {
   // سنسور دما و رطوبت DHT11 — پین داده با مقاومت بالاکش (pull-up) بیرونی
   // ۴٫۷ کیلواهم به ۳٫۳ ولت. کتابخانه خودش پین را ورودی می‌کند.
   dht.begin();
+  pinMode(GAS_DO_PIN, INPUT);
+  pinMode(ALARM_RELAY_PIN, OUTPUT);
+  setAlarmRelay(false);  // آژیر خاموش از ابتدا
   last_dht_read_ms = 0;
   dht_read_done = false;
   dht_valid = false;
@@ -173,8 +209,8 @@ static void normalBegin() {
   network_was_ready = false;
   last_presence_ms = millis();
   last_status_ms = millis();
-  Serial.printf("[gw] BLE ready; DHT11 on GPIO %d; waiting for Ethernet DHCP\n",
-                DHT_PIN);
+  Serial.printf("[gw] BLE ready; DHT11 GPIO %d, gas DO GPIO %d, alarm relay GPIO %d; waiting for Ethernet DHCP\n",
+                DHT_PIN, GAS_DO_PIN, ALARM_RELAY_PIN);
 }
 
 void setup() {
@@ -272,6 +308,14 @@ void loop() {
     }
     mqtt.finishTempMeasure();
   }
+  // فرمان آژیر (رله) — مستقل از GATT، مانند فرمان دما.
+  bool alarm_on = false;
+  if (mqtt.takeAlarm(alarm_on)) {
+    setAlarmRelay(alarm_on);
+    mqtt.setAlarmState(alarm_on);
+    mqtt.publishEvent(alarm_on ? "alarm_on" : "alarm_off", "", "");
+  }
+
   if (!ble.healthBusy()) {
     if (ble.jobFinished()) {
       if (ble.wasVibrate()) {
@@ -348,6 +392,7 @@ void loop() {
     // تازه‌سازی خوانش سنسور در ضربان ۶۰ ثانیه‌ای هم — اگر پنجرهٔ سلامت
     // رویداد نداده باشد، باز هم دما و رطوبت معتبر در status می‌رود.
     if (dht_valid) mqtt.setSensorReading(true, dht_temperature, dht_humidity);
+    mqtt.setGasDetected(readGasDetected());
     mqtt.publishStatus(kFwVersion, ETH.localIP().toString().c_str(),
                        ble.sightingCount(), ble.advCount());
   }

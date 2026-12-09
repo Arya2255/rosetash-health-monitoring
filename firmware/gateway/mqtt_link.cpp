@@ -172,6 +172,22 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
       return;
     }
 
+    if (roztash::isAlarmAction(reinterpret_cast<const char*>(payload), len)) {
+      bool on = false;
+      const char* error = nullptr;
+      if (!roztash::parseAlarmCommand(reinterpret_cast<const char*>(payload), len, on, error)) {
+        publishEvent("cmd_reject", "", error);
+        return;
+      }
+      if (net_.guard.retained()) {
+        publishEvent("cmd_reject", "", "retained_command_rejected");
+        return;
+      }
+      alarm_want_on_ = on;
+      alarm_pending_ = true;
+      return;
+    }
+
     if (roztash::isTempMeasureAction(reinterpret_cast<const char*>(payload), len)) {
       const bool retained = net_.guard.retained();
       roztash::TempMeasureCommand command;
@@ -415,6 +431,17 @@ bool MqttLink::takeDiagnostic(roztash::DiagnosticCommand& command) {
   return true;
 }
 
+bool MqttLink::takeAlarm(bool& on) {
+  if (!alarm_pending_) return false;
+  alarm_pending_ = false;
+  on = alarm_want_on_;
+  return true;
+}
+
+void MqttLink::setAlarmState(bool on) { alarm_on_ = on; status_pending_ = true; }
+
+void MqttLink::setGasDetected(bool detected) { gas_detected_ = detected; }
+
 bool MqttLink::takeTempMeasure(roztash::TempMeasureCommand& command) {
   return temp_measures_.take(millis(), command);
 }
@@ -633,6 +660,8 @@ void MqttLink::publishStatus(const char* fw, const char* ip,
   doc["vibration_repeats"] = 3;
   doc["diagnostic_scan"] = true;
   doc["diagnostic_probe"] = true;
+  doc["alarm_on"] = alarm_on_;
+  doc["gas_detected"] = gas_detected_;
   // دما و رطوبت سنسور DHT11 — فقط وقتی خوانش معتبر داریم.
   if (sensor_valid_) {
     doc["temperature"] = roundf(sensor_temperature_ * 10.0f) / 10.0f;

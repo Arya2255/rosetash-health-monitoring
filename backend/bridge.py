@@ -2429,6 +2429,36 @@ def acknowledge_live_alert(doc: dict, now: float | None = None):
     return ok, error
 
 
+def gateway_alarm(doc: dict) -> tuple[bool, str, dict]:
+    """روشن/خاموش کردن آژیر (رلهٔ گیت‌وی) — فرمان به roztash/<gw>/cmd.
+
+    فقط منتشر می‌شود؛ پاسخ گیت‌وی روی رویداد alarm_on/alarm_off می‌آید.
+    برمی‌گرداند: (ok، متن خطا، اطلاعات).
+    """
+    actor = str((doc or {}).get("actor") or "").strip().lower()
+    if not actor or not can_manage_gateways(get_role(actor)):
+        return False, "forbidden", {}
+    gw = str((doc or {}).get("gw") or "").strip().lower()
+    state = (doc or {}).get("state")
+    if state not in ("on", "off"):
+        return False, "invalid state", {}
+    with _lock:
+        row = db().execute("SELECT gw FROM gateway_registry WHERE gw=?", (gw,)).fetchone()
+    if row is None:
+        return False, "not found", {}
+    command = {"action": "alarm", "state": state}
+    try:
+        sent, detail = publish(
+            f"roztash/{gw}/cmd",
+            json.dumps(command, separators=(",", ":")), retained=False)
+    except Exception:
+        sent, detail = False, "publish failed"
+    if not sent:
+        return False, "publish failed", {"gw": gw}
+    log(f"alarm {state} requested gw={gw} by={actor}")
+    return True, "", {"gw": gw, "state": state}
+
+
 def gateway_temp_measure(doc: dict, now: float | None = None):
     """درخواست دما و رطوبت یک گیت‌وی — با پرچم has_dht و مهلت مشخص.
 
@@ -2658,6 +2688,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path not in ("/api/command", "/api/measurements", "/api/alerts/ack",
                         "/api/gateways/diagnostics", "/api/gateways/measure",
+                        "/api/gateways/alarm",
                         "/api/gateways/discover", "/api/employees", "/api/monitoring", "/api/monitoring/settings",
                         "/api/bands", "/api/catalogs", "/api/gateways"):
             self._send(404, {"ok": False, "error": "not found"})
@@ -2678,6 +2709,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path in ("/api/monitoring", "/api/monitoring/settings", "/api/measurements",
                     "/api/gateways/diagnostics", "/api/gateways/measure",
+                    "/api/gateways/alarm",
                     "/api/alerts/ack", "/api/gateways/discover"):
             actor = verify_request("POST", self.path, body, self.headers)
             if not actor or doc.get("actor") != actor:
@@ -2687,6 +2719,11 @@ class Handler(BaseHTTPRequestHandler):
             ok, err, info = request_measurement(doc)
             self._send(200 if ok else (403 if err == "forbidden" else 400),
                        {"ok":ok,"error":err or None,"info":info})
+        elif path == "/api/gateways/alarm":
+            ok, err, info = gateway_alarm(doc)
+            code = 200 if ok else (403 if err == "forbidden" else
+                   (404 if err == "not found" else 400))
+            self._send(code, {"ok": ok, "error": err or None, "info": info})
         elif path == "/api/gateways/measure":
             ok, err, info = gateway_temp_measure(doc)
             code = 200 if ok else (403 if err == "forbidden" else

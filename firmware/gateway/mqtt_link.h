@@ -21,6 +21,7 @@
 #include "mqtt_packet_guard.h"
 #include "vibration_command.h"
 #include "manual_measure.h"
+#include "alarm_command.h"
 #include "diagnostic_command.h"
 #include "temp_measure.h"
 
@@ -95,6 +96,11 @@ class MqttLink {
   void publishTempReading(const char* request_id, float temperature, float humidity);
   void publishTempReject(const char* request_id, const char* detail);
 
+  // فرمان آژیر (رله) — یک‌بار مصرف؛ وضعیت فعلی در status می‌رود.
+  bool takeAlarm(bool& on);
+  void setAlarmState(bool on);
+  void setGasDetected(bool detected);
+
  private:
   bool send(const char* topic, const char* payload, bool retained,
             bool queue_if_offline);
@@ -127,6 +133,10 @@ class MqttLink {
   roztash::ManualMeasureQueue manual_measurements_;
   roztash::DiagnosticRequests diagnostics_;
   roztash::TempMeasureQueue temp_measures_;
+  bool alarm_pending_ = false;
+  bool alarm_want_on_ = false;
+  bool alarm_on_ = false;
+  bool gas_detected_ = false;
   bool sensor_valid_ = false;
   float sensor_temperature_ = 0.0f;
   float sensor_humidity_ = 0.0f;
