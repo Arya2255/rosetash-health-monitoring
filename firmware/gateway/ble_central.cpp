@@ -195,7 +195,7 @@ bool BleCentral::startHealth(const char* mac, bool vitals, const char* manual_re
 }
 bool BleCentral::startVibrate(const char* mac, bool emergency, uint8_t repeats,
                               uint8_t completed_pulses) {
-  if (repeats < 1 || repeats > 3 || completed_pulses >= repeats) return false;
+  if (repeats < 1 || repeats > 10 || completed_pulses >= repeats) return false;
   vibrate_repeats_ = repeats;
   vibrate_acks_ = completed_pulses;
   vibrate_write_pending_ = false;

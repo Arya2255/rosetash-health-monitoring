@@ -51,6 +51,21 @@ class DeliveryTests(IsolatedBridge):
             self.ack(command,NOW+offset*2+1)
         self.assertEqual(bridge.dispatch_alert_notifications(NOW+8),{})
 
+    def test_new_firmware_vibrates_ten_times_old_firmware_three(self):
+        # فرمور جدید (سقف ۱۰ پالس): هشدار HSE با ۱۰ پالس می‌رود
+        bridge.ingest("roztash/gw-a/status",json.dumps({"online":True,"scan_policy_ready":True,
+                      "vibration_request_id":True,"vibration_repeats":10}),NOW)
+        result,commands=self.send_next(NOW)
+        self.assertEqual(len(commands),1)
+        self.assertEqual(commands[0]["mac"],HSE1)
+        self.assertEqual(commands[0]["repeats"],10)
+        self.ack(commands[0],NOW+1,pulses=10)
+        # فرمور قدیمی (سقف ۳) همچنان ۳ پالس می‌گیرد و به‌اشتباه قطع نمی‌شود
+        bridge.ingest("roztash/gw-a/status",json.dumps({"online":True,"scan_policy_ready":True,
+                      "vibration_request_id":True,"vibration_repeats":3}),NOW+2)
+        result,commands=self.send_next(NOW+2)
+        self.assertEqual(commands[0]["repeats"],3)
+
     def test_partial_ack_is_not_confirmation_and_same_request_resumes_before_next_target(self):
         _,commands=self.send_next(NOW)
         command=commands[0]

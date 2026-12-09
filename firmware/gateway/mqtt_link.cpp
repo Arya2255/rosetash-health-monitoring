@@ -657,7 +657,7 @@ void MqttLink::publishStatus(const char* fw, const char* ip,
   doc["health_interval_s"] = policy_.policy().health_interval_s;
   doc["health_job_active"] = ble_->monitoringJobActive();
   doc["vibration_request_id"] = true;
-  doc["vibration_repeats"] = 3;
+  doc["vibration_repeats"] = 10;
   doc["diagnostic_scan"] = true;
   doc["diagnostic_probe"] = true;
   doc["alarm_on"] = alarm_on_;

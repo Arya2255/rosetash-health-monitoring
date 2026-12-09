@@ -98,7 +98,7 @@ inline bool parseVibrationCommand(const char* data, size_t size,
   if (!obj["repeats"].isUnbound()) {
     if (!tracked || !obj["repeats"].is<uint8_t>()) return false;
     const uint8_t repeats = obj["repeats"].as<uint8_t>();
-    if (repeats < 1 || repeats > 3) return false;
+    if (repeats < 1 || repeats > 10) return false;
     out.repeats = repeats;
   }
   error = "invalid_completed_pulses";
