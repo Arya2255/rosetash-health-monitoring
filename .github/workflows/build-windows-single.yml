@@ -11,6 +11,10 @@ on:
         description: Run regression and Windows smoke tests
         type: boolean
         default: true
+      debug_console:
+        description: Build a debug EXE that also opens a terminal window (support only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -123,13 +127,15 @@ jobs:
         working-directory: src
         run: |
           # flet pack 1.0.4 defaults to PyInstaller --onefile --noconsole.
-          # --debug-console with any value skips --noconsole, so the EXE opens
-          # a terminal window that shows the app's output for support.
+          # Release stays windowed. Only a manual debug build (debug_console
+          # ticked) passes --debug-console, which opens a terminal for support.
           # Its official hook embeds the patched Windows Flet client archive.
           # Only these two data directories are added, never the whole checkout.
+          $debugArgs = @()
+          if ("${{ inputs.debug_console }}" -eq "true") { $debugArgs = @("--debug-console", "1") }
           flet pack main.py --yes `
             --name RosetashHealthMonitoring `
-            --debug-console 1 `
+            @debugArgs `
             --product-name "Rosetash Health Monitoring" `
             --file-description "Rosetash employee health monitoring" `
             --distpath ../dist-single `
@@ -141,7 +147,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Inspect the actual EXE archive and payload hashes
-        run: python -B scripts/validate_windows_single.py dist-single/RosetashHealthMonitoring.exe
+        run: python -B scripts/validate_windows_single.py dist-single/RosetashHealthMonitoring.exe ${{ inputs.debug_console && '--allow-console' || '' }}
 
       - name: Smoke launch the standalone EXE with an empty profile
         if: ${{ github.event_name == 'push' || inputs.run_checks }}

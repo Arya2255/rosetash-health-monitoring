@@ -83,7 +83,12 @@ def validate_payload(names, extract, expected):
                 f"Local configuration, credentials or logs in archive: {name}")
 
 
-def validate_exe(executable, root=ROOT):
+# 2 = windowed GUI (release). 3 = console, only for a debug build with a terminal.
+def subsystem_ok(subsystem, allow_console=False):
+    return subsystem == 2 or (allow_console and subsystem == 3)
+
+
+def validate_exe(executable, root=ROOT, allow_console=False):
     from PyInstaller.archive.readers import CArchiveReader
 
     require(executable.is_file(), f"Missing executable: {executable}")
@@ -97,7 +102,10 @@ def validate_exe(executable, root=ROOT):
         require(stream.read(4) == b"PE\0\0", "Invalid PE signature")
         require(struct.unpack("<H", stream.read(2))[0] == 0x8664, "Not a Windows x64 EXE")
         stream.seek(pe_offset + 24 + 68)
-        require(struct.unpack("<H", stream.read(2))[0] == 2, "Expected windowed GUI EXE")
+        subsystem = struct.unpack("<H", stream.read(2))[0]
+        require(subsystem_ok(subsystem, allow_console),
+                "Expected windowed GUI EXE" if not allow_console
+                else "Expected windowed GUI or console EXE")
 
     archive = CArchiveReader(str(executable))
     names = {name.replace("\\", "/"): name for name in archive.toc}
@@ -164,11 +172,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", nargs="?", type=Path)
     parser.add_argument("--inputs-only", action="store_true")
+    parser.add_argument("--allow-console", action="store_true",
+                        help="accept a console EXE (debug build with terminal only)")
     args = parser.parse_args()
     if args.inputs_only:
         print(f"PASS: {len(payload_files())} allowlisted payload files; all gateway hashes match")
     elif args.exe:
-        validate_exe(args.exe.resolve())
+        validate_exe(args.exe.resolve(), allow_console=args.allow_console)
     else:
         parser.error("Pass an EXE path or --inputs-only")
 
