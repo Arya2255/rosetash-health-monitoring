@@ -29,12 +29,12 @@ def main() -> None:
     t0 = 1_000_000.0
     # ۱) وضعیت false از ابر: برنامه کار می‌کند
     assert rl.refresh(t0, lambda: False)["locked"] is False
-    # ۲) یک‌بار در ماه: قبل از ۳۰ روز ابر پرسیده نمی‌شود
+    # ۲) هر ۱۰ دقیقه: قبل از ۱۰ دقیقه ابر پرسیده نمی‌شود
     def no_fetch():
         raise AssertionError("نباید پرسیده شود")
-    assert rl.refresh(t0 + 5 * DAY, no_fetch)["locked"] is False
-    # ۳) بعد از ۳۰ روز پرسیده می‌شود؛ true از ابر: قفل
-    month = 30 * DAY
+    assert rl.refresh(t0 + 5 * 60, no_fetch)["locked"] is False
+    # ۳) بعد از ۱۰ دقیقه پرسیده می‌شود؛ true از ابر: قفل
+    month = 10 * 60
     s = rl.refresh(t0 + month, lambda: True)
     assert s == {"locked": True, "reason": "cloud"}, s
     # ۴) آفلاین با آخرین وضعیت قفل: قفل می‌ماند
@@ -51,7 +51,7 @@ def main() -> None:
     # ۸) وصل شد و false: باز می‌شود
     assert rl.refresh(last + 31 * DAY, lambda: False, force=True)["locked"] is False
     # ۹) فاصلهٔ بررسی: آنلاین یک ماه، آفلاین ۱ ساعت (تا وصل شدن)
-    assert rl.interval({"offline": False}) == rl.ONLINE_EVERY == 30 * DAY
+    assert rl.interval({"offline": False}) == rl.ONLINE_EVERY == 600
     assert rl.interval({"offline": True}) == rl.OFFLINE_EVERY == 3600
     # ۹ب) آفلاین: یک ساعت بعد دوباره امتحان می‌شود
     _fresh()
