@@ -123,10 +123,13 @@ jobs:
         working-directory: src
         run: |
           # flet pack 1.0.4 defaults to PyInstaller --onefile --noconsole.
+          # --debug-console with any value skips --noconsole, so the EXE opens
+          # a terminal window that shows the app's output for support.
           # Its official hook embeds the patched Windows Flet client archive.
           # Only these two data directories are added, never the whole checkout.
           flet pack main.py --yes `
             --name RosetashHealthMonitoring `
+            --debug-console 1 `
             --product-name "Rosetash Health Monitoring" `
             --file-description "Rosetash employee health monitoring" `
             --distpath ../dist-single `
