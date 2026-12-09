@@ -305,6 +305,9 @@ def _gw_row(n, item):
         sub = f"نصب‌شده — {item.get('gw') or '—'}"
         if item.get("testing"):
             sub += " — در حال تست فاصله"
+    else:
+        # هر حالت دیگر (مثلاً جنس «پیشنهادی») هم باید زیرعنوان داشته باشد.
+        sub = "پیشنهادی — در انتظار تست میدانی"
     if item.get("gw") and registered is not False:
         if item.get("online"):
             sub += " — آنلاین"
