@@ -1,0 +1,20 @@
+Traceback (most recent call last):
+  File "C:\Users\Administrator\Desktop\rosetash-health-monitoring\src\main.py", line 743, in <module>
+    run_app(web="--web" in sys.argv[1:]
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            or os.environ.get("FLET_FORCE_WEB_SERVER", "").lower() in ("1", "true", "yes"))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Administrator\Desktop\rosetash-health-monitoring\src\main.py", line 705, in run_app
+    services = portable_runtime.start_services(web=web)
+  File "C:\Users\Administrator\Desktop\rosetash-health-monitoring\src\portable_runtime.py", line 346, in start_services
+    services.start_bridge()
+    ~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Administrator\Desktop\rosetash-health-monitoring\src\portable_runtime.py", line 305, in start_bridge
+    self.start_broker()
+    ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Administrator\Desktop\rosetash-health-monitoring\src\portable_runtime.py", line 297, in start_broker
+    self.wait(lambda:port_open(host,port),self.broker,'MQTT broker')
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Administrator\Desktop\rosetash-health-monitoring\src\portable_runtime.py", line 274, in wait
+    raise RuntimeError(name+' exited; see service log')
+RuntimeError: MQTT broker exited; see service log

@@ -1,0 +1,13 @@
+exception calling callback for <Future at 0x23a3060f250 state=finished raised FileNotFoundError>
+Traceback (most recent call last):
+  File "C:\Users\Administrator\AppData\Local\Programs\Python\Python313\Lib\concurrent\futures\_base.py", line 341, in _invoke_callbacks
+    callback(self)
+    ~~~~~~~~^^^^^^
+  File "C:\Users\Administrator\AppData\Local\Programs\Python\Python313\Lib\site-packages\flet\controls\page.py", line 958, in _on_completion
+    raise exception
+  File "C:\Users\Administrator\Desktop\rosetash-health-monitoring\src\main.py", line 634, in shot_tour
+    await _save(v)
+  File "C:\Users\Administrator\Desktop\rosetash-health-monitoring\src\main.py", line 620, in _save
+    with open(os.path.join(shot_dir, name + ".png"), "wb") as fh:
+         ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\Administrator\\Desktop\\rosetash-health-monitoring\\shots\\map.png'
