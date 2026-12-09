@@ -99,6 +99,9 @@ PHOTO_MAX_BYTES = 1_600_000  # سقف فایل عکس پرسنلی — بزرگ�
 CATALOG_KINDS = ("company", "unit", "line", "role")
 
 PRESENCE_TTL = float(os.environ.get("ROZTASH_PRESENCE_TTL", "60"))
+# یک درخواست دستی، پنجرهٔ اسکن کوتاه برای همان یک مچ‌بند می‌دهد؛ بدون شیفت.
+MANUAL_GRANT_S = 90
+_manual_grants: dict[str, tuple[float, float]] = {}  # mac -> (start, expires)
 HEALTH_TTL = float(os.environ.get("ROZTASH_HEALTH_TTL", "900"))
 VITALS_TTL = float(os.environ.get("ROZTASH_VITALS_TTL", "3600"))
 GATEWAY_ONLINE_TTL = float(os.environ.get("ROZTASH_GATEWAY_ONLINE_TTL", "180"))
@@ -274,6 +277,8 @@ def _mac_scan_eligible(c: sqlite3.Connection, mac: str, now: float) -> bool:
                     (_norm_mac(mac),)).fetchone()
     if row is None:
         return not _released_band(c, mac)
+    if _manual_granted(c, mac, now):
+        return True
     if row["staff_group"] == "hse":
         return True
     return _monitoring_state(row, now)["scan_allowed"]
@@ -352,6 +357,24 @@ def _monitoring_state_for_mac(c: sqlite3.Connection, mac: str, now: float) -> di
     return _monitoring_state(row, now)
 
 
+def _manual_eligible(c: sqlite3.Connection, mac: str) -> bool:
+    """درخواست دستی به شیفت وابسته نیست؛ فقط ثبت، توقف دستی و خروج از سامانه مهم است."""
+    row = c.execute("SELECT scan_paused FROM employees WHERE mac=?",
+                    (_norm_mac(mac),)).fetchone()
+    return row is not None and not row["scan_paused"] and not _released_band(c, mac)
+
+
+def _manual_granted(c: sqlite3.Connection, mac: str, ts: float) -> bool:
+    """True only inside this band's short manual scan window, and never for a paused employee."""
+    window = _manual_grants.get(_norm_mac(mac))
+    return window is not None and window[0] <= ts <= window[1] and _manual_eligible(c, mac)
+
+
+def _manual_result_for(c: sqlite3.Connection, gw: str, doc: dict, ts: float) -> bool:
+    """نتیجهٔ همبستهٔ یک درخواست دستی فعال، حتی خارج از شیفت، پذیرفته می‌شود."""
+    return "request_id" in doc and measurement_policy.matching_request(c, gw, doc, ts) is not None
+
+
 def _mac_data_visible(c: sqlite3.Connection, mac: str, data_ts: float, now: float,
                       *, presence: bool = False) -> bool:
     state = _monitoring_state_for_mac(c, mac, now)
@@ -360,7 +383,7 @@ def _mac_data_visible(c: sqlite3.Connection, mac: str, data_ts: float, now: floa
         row = c.execute("SELECT staff_group FROM employees WHERE mac=?",
                         (_norm_mac(mac),)).fetchone()
         emergency = row is not None and row["staff_group"] == "hse"
-    return bool(data_ts <= now and (state["scan_allowed"] or emergency) and
+    return bool(data_ts <= now and (state["scan_allowed"] or emergency or _manual_granted(c, mac, data_ts)) and
                 (state["data_floor"] is None or data_ts >= state["data_floor"]))
 
 
@@ -533,7 +556,8 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                       (ts, gw, "status", None, payload))
         elif leaf == "health":
             mac = _norm_mac(doc.get("mac"))
-            if not _valid_mac(mac) or not _mac_data_visible(c, mac, ts, ts):
+            manual = _manual_result_for(c, gw, {**doc, "mac": mac}, ts)
+            if not _valid_mac(mac) or not (manual or _mac_data_visible(c, mac, ts, ts)):
                 return
             if "request_id" in doc and not measurement_policy.record_health(
                     c, gw, {**doc, "mac": mac}, ts):
@@ -548,7 +572,8 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                       (ts, gw, "health", mac, payload))
         elif leaf == "vitals":
             mac = _norm_mac(doc.get("mac"))
-            if not _valid_mac(mac) or not _mac_data_visible(c, mac, ts, ts):
+            manual = _manual_result_for(c, gw, {**doc, "mac": mac}, ts)
+            if not _valid_mac(mac) or not (manual or _mac_data_visible(c, mac, ts, ts)):
                 return
             if "request_id" in doc and not measurement_policy.matching_request(
                     c, gw, {**doc, "mac": mac}, ts):
@@ -569,11 +594,15 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                  json.dumps(doc.get("hrv_raw") or []), payload))
             c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
                       (ts, gw, "vitals", mac, payload))
+            if manual:
+                measurement_policy.record_spo2(c, gw, {**doc, "mac": mac},
+                                               _decode_spo2(doc.get("spo2_raw")), ts)
         else:
             mac = _norm_mac(doc.get("mac"))
             if mac and not _valid_mac(mac):
                 return
-            if mac and not _mac_data_visible(c, mac, ts, ts):
+            manual_event = _manual_result_for(c, gw, {**doc, "mac": mac}, ts)
+            if mac and not manual_event and not _mac_data_visible(c, mac, ts, ts):
                 if leaf != "event" or not staff_alert_policy.accepts_result(c, gw, {**doc, "mac": mac}):
                     return
             if leaf == "event":
@@ -754,6 +783,14 @@ def employee_scan_policy(now: float | None = None) -> dict:
             transition = next_schedule_transition(state["weekly_schedule"], now_dt)
             if transition:
                 transitions.append(transition.timestamp())
+        manual_macs = []
+        for grant_mac, (_start, expires) in list(_manual_grants.items()):
+            if expires <= now:
+                _manual_grants.pop(grant_mac, None)
+            elif _manual_eligible(c, grant_mac):
+                manual_macs.append(grant_mac)
+                transitions.append(expires)
+        manual_macs = sorted(manual_macs)
         error = None
         emergency_macs = sorted({r["mac"] for r in c.execute(
             "SELECT mac FROM employees WHERE staff_group='hse' AND mac IS NOT NULL")})
@@ -761,17 +798,17 @@ def employee_scan_policy(now: float | None = None) -> dict:
             health_active = sorted(active_employee_macs(employees, now_dt, limit=MAX_ACTIVE_MACS))
             # The gateway sees the union for presence, but only on-duty bands
             # belong in the ordinary-command list shared by all gateways.
-            active = health_active
-            if len(set(health_active) | set(emergency_macs)) > MAX_ACTIVE_MACS:
+            active = sorted(set(health_active) | set(manual_macs))
+            if len(set(active) | set(emergency_macs)) > MAX_ACTIVE_MACS:
                 raise ValueError("too many active employee wristbands")
         except ValueError as exc:
-            active, health_active, emergency_macs, error = [], [], [], str(exc)
+            active, health_active, manual_macs, emergency_macs, error = [], [], [], [], str(exc)
         transition = min(transitions) if transitions else None
         remaining = transition - now if transition is not None else 90
         lease = max(1, min(90, math.floor(remaining)))
         # Whole-second firmware leases cannot safely cross a fractional boundary.
         if remaining < 1:
-            active, health_active = [], []
+            active, health_active, manual_macs = [], [], []
         installed = [r["gw"] for r in c.execute(
             "SELECT gw FROM gateway_registry WHERE kind='installed' ORDER BY gw")]
         health_by_gateway = {gw: [] for gw in installed}
@@ -797,16 +834,27 @@ def employee_scan_policy(now: float | None = None) -> dict:
                 "SELECT b.mac,b.gw FROM band_observations b JOIN gateway_registry g ON g.gw=b.gw "
                 "WHERE g.kind='installed' AND b.seen_at<=? ORDER BY b.seen_at DESC,b.rssi DESC,b.gw", (now,)):
             last_seen.setdefault(row["mac"], row["gw"])
-        for mac in health_active:
+        manual_by_gateway = {gw: [] for gw in installed}
+        def lease_gateway(mac):
             gw = (capable_fresh.get(mac) or winners.get(mac, {}).get("gw")
                   or last_seen.get(mac))
             if gw is None and installed:
                 gw = installed[0]
+            return gw
+        for mac in health_active:
+            gw = lease_gateway(mac)
             if gw in health_by_gateway:
                 health_by_gateway[gw].append(mac)
+        for mac in manual_macs:
+            # Unknown band (off-shift, never seen): offer it to every installed receiver.
+            known = capable_fresh.get(mac) or winners.get(mac, {}).get("gw") or last_seen.get(mac)
+            for gw in ([known] if known else installed):
+                if gw in manual_by_gateway:
+                    manual_by_gateway[gw].append(mac)
         interval = _monitoring_settings(c)["health_interval_s"]
     return {"v": 1, "active_macs": active, "health_macs": health_active,
             "health_by_gateway": health_by_gateway,
+            "manual_by_gateway": manual_by_gateway, "manual_macs": manual_macs,
             "emergency_macs": emergency_macs,
             "health_interval_s": interval, "generated_at": now, "lease_s": lease,
             "next_transition_at": transition, "error": error, "allow_unassigned": False}
@@ -1826,8 +1874,8 @@ def snapshot(now: float | None = None) -> dict:
         manual_by_mac = measurement_policy.latest_by_mac(c, now)
         for employee in employees:
             measurement = manual_by_mac.get(employee["mac"])
-            if (measurement is not None and employee["registered"] and employee["scan_allowed"]
-                    and _mac_data_visible(c, employee["mac"], measurement["requested_at"], now)):
+            if (measurement is not None and employee["registered"]
+                    and _manual_eligible(c, employee["mac"])):
                 employee["manual_measurement"] = measurement
                 manual_rows.append(measurement)
         battery_alert_rows = visible_battery_alerts(
@@ -1898,6 +1946,7 @@ def publish_scan_policies() -> dict[str, str]:
             payload = {key: policy[key] for key in
                        ("v", "active_macs", "emergency_macs", "health_interval_s", "lease_s", "generated_at")}
             payload["health_macs"] = policy["health_by_gateway"].get(gw, [])
+            payload["manual_macs"] = policy["manual_by_gateway"].get(gw, [])
             try:
                 ok, detail = publish(topic, json.dumps(payload, separators=(",", ":")), retained=False)
             except Exception as exc:
@@ -2184,8 +2233,21 @@ def publish(topic: str, payload: str, retained: bool = False) -> tuple[bool, str
         return False, repr(exc)[:200]
 
 
+def _gateway_caps(payload) -> dict:
+    try:
+        caps = json.loads(payload or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return caps if isinstance(caps, dict) else {}
+
+
 def request_measurement(doc: dict, now: float | None = None) -> tuple[bool, str, dict]:
-    """Queue an authenticated, on-duty request; publication is not a result."""
+    """Queue one authenticated manual request; publication is not a result.
+
+    Shifts do not apply. The band gets a short scan window (MANUAL_GRANT_S) and the
+    policy is published before the command. An on-shift band must have been seen
+    recently; an off-shift band is offered to every ready installed receiver.
+    """
     moment = time.time() if now is None else now
     actor = str(doc.get("actor") or "").strip().lower()
     if not actor or not can_manage_employee_scanning(get_role(actor)):
@@ -2193,59 +2255,62 @@ def request_measurement(doc: dict, now: float | None = None) -> tuple[bool, str,
     mac = _norm_mac(doc.get("mac"))
     if not _valid_mac(mac):
         return False, "invalid mac", {}
-    vitals = doc.get("vitals", False)
+    vitals = doc.get("vitals", True)  # manual requests always include SpO2 after heart rate
     if type(vitals) is not bool:
         return False, "invalid measurement", {}
-    scan_policy = employee_scan_policy(moment)
-    assigned_gateways = {gw for gw, macs in scan_policy["health_by_gateway"].items()
-                         if mac in macs}
     with _lock:
         c = db()
         employee = c.execute("SELECT * FROM employees WHERE mac=?", (mac,)).fetchone()
         if employee is None:
             return False, "not found", {}
+        if not _manual_eligible(c, mac):
+            return False, "employee monitoring is paused", {}
         monitoring = _monitoring_state(employee, moment)
-        if not monitoring["scan_allowed"]:
-            return False, "employee monitoring is paused or outside scheduled hours", {}
         earliest = max(moment - PRESENCE_TTL, monitoring["data_floor"] or 0)
         observations = c.execute(
-            "SELECT b.gw,g.last_seen,g.payload FROM band_observations b "
+            "SELECT b.gw FROM band_observations b "
             "JOIN gateway_registry r ON r.gw=b.gw AND r.kind='installed' "
-            "LEFT JOIN gateways g ON g.gw=b.gw WHERE b.mac=? AND b.seen_at BETWEEN ? AND ? "
+            "WHERE b.mac=? AND b.seen_at BETWEEN ? AND ? "
             "ORDER BY b.rssi DESC,b.gw", (mac, earliest, moment)).fetchall()
-        if not observations:
+        if monitoring["scan_allowed"] and not observations:
             return False, "band unavailable", {}
-        online = [row for row in observations if row["last_seen"] and
+        seen_order = [row["gw"] for row in observations]
+        gateways = c.execute(
+            "SELECT r.gw,g.last_seen,g.payload FROM gateway_registry r "
+            "JOIN gateways g ON g.gw=r.gw WHERE r.kind='installed' ORDER BY r.gw").fetchall()
+        online = [row for row in gateways if row["last_seen"] and
                   0 <= moment-row["last_seen"] <= GATEWAY_ONLINE_TTL]
         if not online:
             return False, "gateway unavailable", {}
-        capable = []
-        for row in online:
-            try:
-                caps = json.loads(row["payload"] or "{}")
-            except (ValueError, TypeError):
-                caps = {}
-            if isinstance(caps, dict) and caps.get("manual_measurement") is True:
-                capable.append((row, caps))
+        capable = [row for row in online if _gateway_caps(row["payload"]).get("manual_measurement") is True]
         if not capable:
             return False, "gateway update required", {}
-        ready = [(row, caps) for row, caps in capable
-                 if caps.get("scan_policy_ready") is True]
+        ready = [row["gw"] for row in capable
+                 if _gateway_caps(row["payload"]).get("scan_policy_ready") is True]
         if not ready:
             return False, "gateway policy unavailable", {}
-        # Route only through a receiver which holds this MAC's current lease.
-        # Scan policy prefers a capable fresh observer when available; the
-        # strongest observation may be older firmware or not yet authorized.
-        ready = [(row, caps) for row, caps in ready if row["gw"] in assigned_gateways]
-        if not ready:
-            return False, "assigned gateway unavailable", {}
-        gw = ready[0][0]["gw"]
+        preferred = [gw for gw in seen_order if gw in ready] + [gw for gw in ready if gw not in seen_order]
         with c:
             measurement_policy.expire(c, moment)
         active = c.execute("SELECT request_id FROM manual_measurements WHERE mac=? "
                            "AND status IN ('pending','queued','started') LIMIT 1", (mac,)).fetchone()
         if active:
             return False, "measurement already pending", {"request_id":active["request_id"]}
+    with _lock:
+        _manual_grants[mac] = (moment, moment + MANUAL_GRANT_S)
+    try:
+        publish_scan_policies()
+    except Exception:
+        pass
+    policy = employee_scan_policy(moment)
+    assigned = {gw for gw, macs in policy["manual_by_gateway"].items() if mac in macs}
+    gw = next((candidate for candidate in preferred if candidate in assigned), None)
+    if gw is None:
+        with _lock:
+            _manual_grants.pop(mac, None)
+        return False, "assigned gateway unavailable", {}
+    with _lock:
+        c = db()
         request_id = "measure-" + uuid.uuid4().hex
         c.execute("INSERT INTO manual_measurements(request_id,mac,gateway,actor,requested_at,"
                   "expires_at,status,detail,updated_at) VALUES(?,?,?,?,?,?,'pending','',?)",

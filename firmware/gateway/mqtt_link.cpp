@@ -149,8 +149,8 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
         return;
       }
       const uint32_t now = millis();
-      if (!policy_.allowsHealth(command.mac, now) ||
-          !ble_->hasFreshSighting(command.mac, now)) {
+      // The band sighting is checked when the job starts: it may advertise a moment later.
+      if (!policy_.allowsHealth(command.mac, now)) {
         publishManualEvent("measure_reject", command, "off_duty_unseen_or_policy");
         return;
       }
@@ -357,6 +357,10 @@ bool MqttLink::takeCommand(char* action, size_t action_cap, char* mac,
 
 bool MqttLink::takeManualMeasure(char* mac, size_t mac_cap, bool* vitals,
                                  char* request_id, size_t request_id_cap) {
+  // A queued request waits, until its TTL, for the band's first fresh advertisement.
+  const auto* waiting = manual_measurements_.pendingCommand();
+  if (waiting && !waiting->expired(millis()) && !ble_->hasFreshSighting(waiting->mac, millis()))
+    return false;
   roztash::ManualMeasureCommand command;
   const auto result = manual_measurements_.take(millis(), command);
   if (result == roztash::ManualMeasureTake::None) return false;

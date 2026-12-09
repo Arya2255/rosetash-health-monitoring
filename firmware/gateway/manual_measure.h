@@ -30,8 +30,8 @@ inline bool measureRequestId(const char* value, size_t size) {
   return true;
 }
 
-// Strict, single-object parser for the manual HR-only protocol. Accepted keys
-// are exactly action, mac, request_id, ttl_s and vitals.
+// Strict, single-object parser for the manual protocol (HR, plus SpO2 when
+// vitals=true). Accepted keys are exactly action, mac, request_id, ttl_s and vitals.
 inline bool parseManualMeasureCommand(const char* data, size_t size,
                                       ManualMeasureCommand& out, const char*& error) {
   out = ManualMeasureCommand{};
@@ -95,8 +95,8 @@ inline bool parseManualMeasureCommand(const char* data, size_t size,
   if (ttl < 1 || ttl > 60) return false;
   out.ttl_ms = ttl * 1000UL;
   error = "invalid_vitals";
-  if (!obj["vitals"].is<bool>() || obj["vitals"].as<bool>()) return false;
-  out.vitals = false;
+  if (!obj["vitals"].is<bool>()) return false;
+  out.vitals = obj["vitals"].as<bool>();
   error = nullptr;
   return true;
 }

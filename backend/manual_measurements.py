@@ -5,7 +5,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS manual_measurements(
  request_id TEXT PRIMARY KEY, mac TEXT NOT NULL, gateway TEXT NOT NULL,
  actor TEXT NOT NULL, requested_at REAL NOT NULL, expires_at REAL NOT NULL,
- status TEXT NOT NULL, detail TEXT, updated_at REAL NOT NULL, bpm REAL);
+ status TEXT NOT NULL, detail TEXT, updated_at REAL NOT NULL, bpm REAL, spo2 REAL);
 CREATE INDEX IF NOT EXISTS idx_manual_measurement_mac ON manual_measurements(mac,requested_at);
 """
 _ACTIVE = ("pending", "queued", "started")
@@ -15,8 +15,11 @@ _EVENT_STATES = {"measure_queued": "queued", "measure_started": "started",
 
 def ensure_schema(connection):
     connection.executescript(SCHEMA)
-    if "bpm" not in {row[1] for row in connection.execute("PRAGMA table_info(manual_measurements)")}:
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(manual_measurements)")}
+    if "bpm" not in columns:
         connection.execute("ALTER TABLE manual_measurements ADD COLUMN bpm REAL")
+    if "spo2" not in columns:
+        connection.execute("ALTER TABLE manual_measurements ADD COLUMN spo2 REAL")
 
 
 def expire(connection, now):
@@ -68,10 +71,21 @@ def record_health(connection, gateway, doc, now):
     return True
 
 
+def record_spo2(connection, gateway, doc, value, now):
+    """Attach the SpO2 frame result to the same correlated request; None stays unknown."""
+    row = matching_request(connection, gateway, doc, now)
+    if row is None:
+        return False
+    connection.execute("UPDATE manual_measurements SET spo2=?, updated_at=? WHERE request_id=?",
+                       (value if type(value) in (int, float) and 70 <= value <= 100 else None, now,
+                        row["request_id"]))
+    return True
+
+
 def latest_by_mac(connection, now):
     """Expose the latest result per band without operator identity."""
     return {row["mac"]: dict(row) for row in connection.execute(
-        "SELECT request_id,mac,gateway,status,detail,requested_at,updated_at,bpm FROM ("
+        "SELECT request_id,mac,gateway,status,detail,requested_at,updated_at,bpm,spo2 FROM ("
         "SELECT *,ROW_NUMBER() OVER(PARTITION BY mac ORDER BY requested_at DESC,rowid DESC) AS position "
         "FROM manual_measurements WHERE requested_at BETWEEN ? AND ?) WHERE position=1",
         (now - 86400, now))}

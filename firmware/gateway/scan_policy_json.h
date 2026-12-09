@@ -57,10 +57,12 @@ inline bool parseScanPolicy(const char* data, size_t size, ScanPolicy& out,
   JsonArrayConst health = doc["health_macs"].as<JsonArrayConst>();
   JsonArrayConst emergency = doc["emergency_macs"].is<JsonArray>()
       ? doc["emergency_macs"].as<JsonArrayConst>() : JsonArrayConst();
+  JsonArrayConst manual = doc["manual_macs"].is<JsonArray>()
+      ? doc["manual_macs"].as<JsonArrayConst>() : JsonArrayConst();
   error = "capacity";
   if (active.size() > kMaxPolicyMacs || health.size() > kMaxPolicyMacs ||
-      emergency.size() > kMaxPolicyMacs) return false;
-  out.active_count = out.health_count = out.emergency_count = 0;
+      emergency.size() > kMaxPolicyMacs || manual.size() > kMaxManualPolicyMacs) return false;
+  out.active_count = out.health_count = out.emergency_count = out.manual_count = 0;
   auto load = [&](JsonArrayConst src, PolicyMac* dst, size_t& count) {
     for (JsonVariantConst item : src) {
       error = "mac_format";
@@ -76,10 +78,14 @@ inline bool parseScanPolicy(const char* data, size_t size, ScanPolicy& out,
   };
   if (!load(active, out.active.data(), out.active_count) ||
       !load(health, out.health.data(), out.health_count) ||
-      !load(emergency, out.emergency.data(), out.emergency_count)) return false;
+      !load(emergency, out.emergency.data(), out.emergency_count) ||
+      !load(manual, out.manual.data(), out.manual_count)) return false;
   error = "health_not_active";
   for (size_t i = 0; i < out.health_count; ++i)
     if (!containsMac(out.active.data(), out.active_count, out.health[i].data())) return false;
+  error = "manual_not_active";
+  for (size_t i = 0; i < out.manual_count; ++i)
+    if (!containsMac(out.active.data(), out.active_count, out.manual[i].data())) return false;
   out.lease_s = lease;
   out.health_interval_s = interval;
   error = nullptr;

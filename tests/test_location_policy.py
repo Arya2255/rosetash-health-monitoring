@@ -42,6 +42,8 @@ class IsolatedBridge(unittest.TestCase):
             bridge._scan_policy_last.clear()
         if hasattr(bridge, "_scan_policy_wake"):
             bridge._scan_policy_wake.clear()
+        if hasattr(bridge, "_manual_grants"):
+            bridge._manual_grants.clear()
 
     @staticmethod
     def close_db():
