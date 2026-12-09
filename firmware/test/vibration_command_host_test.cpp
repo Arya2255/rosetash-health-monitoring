@@ -30,6 +30,8 @@ static void parser_boundaries() {
   assert(cmd.emergency);
   assert(parse(wire("pulse-id", A, "staff_alert", "60", false, "3"), cmd, error));
   assert(cmd.repeats == 3);
+  assert(parse(wire("ten-id", A, "staff_alert", "60", false, "10"), cmd, error));
+  assert(cmd.repeats == 10);
   assert(parse(wire("resume-id", A, "staff_alert", "60", false, "3", "2"), cmd, error));
   assert(cmd.completed_pulses == 2);
   assert(parse(wire(std::string(64, 'A')), cmd, error));
@@ -41,7 +43,7 @@ static void parser_boundaries() {
     assert(!parse(wire("id", A, "battery_low", ttl), cmd, error));
   assert(parse(wire("id", A, "battery_low", "1"), cmd, error) && cmd.ttl_ms == 1000);
   assert(parse(wire("id", A, "battery_low", "120"), cmd, error) && cmd.ttl_ms == 120000);
-  for (const char* repeats : {"0", "4", "-1", "1.5", "true", "\"3\""})
+  for (const char* repeats : {"0", "11", "-1", "1.5", "true", "\"3\""})
     assert(!parse(wire("id", A, "staff_alert", "60", false, repeats), cmd, error));
   for (const char* completed : {"4", "-1", "1.5", "true", "\"2\""})
     assert(!parse(wire("id", A, "staff_alert", "60", false, "3", completed), cmd, error));

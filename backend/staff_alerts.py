@@ -41,10 +41,16 @@ CREATE INDEX IF NOT EXISTS idx_staff_alert_delivery_pending
 MAX_ATTEMPTS = 3
 RETRY_SECONDS = 120
 RETRY_WINDOW_SECONDS = 480
+MAX_PULSES = 10          # سقف پالس ویبره در هر هشدار (فرمور جدید)
 
 
 def ensure_schema(connection):
     connection.executescript(SCHEMA)
+    # ستون تعداد پالس مورد انتظار: ردیف‌های قدیمی همان ۳ پالس را دارند
+    cols = {row[1] for row in connection.execute("PRAGMA table_info(staff_alert_delivery)")}
+    if "required_pulses" not in cols:
+        connection.execute("ALTER TABLE staff_alert_delivery "
+                           "ADD COLUMN required_pulses INTEGER NOT NULL DEFAULT 3")
 
 
 def sync_episodes(connection, employees, now):
@@ -110,7 +116,7 @@ def add_recipients(connection, episode, recipients, now):
 
 
 def record_result(connection, gateway, event, now):
-    """Accept only an ACK for this target/gateway/request and all three pulses."""
+    """Accept only an ACK for this target/gateway/request and all required pulses."""
     request_id = event.get("request_id")
     mac = str(event.get("mac") or "").lower()
     if event.get("reason") != "staff_alert" or not isinstance(request_id, str) or not mac:
@@ -126,9 +132,10 @@ def record_result(connection, gateway, event, now):
     kind = event.get("type")
     if kind == "vibrated":
         pulses = event.get("completed_pulses")
-        if type(pulses) is not int or pulses < 0 or pulses > 3:
+        if type(pulses) is not int or pulses < 0 or pulses > MAX_PULSES:
             return False
-        if pulses < 3:
+        required = int(row["required_pulses"] or 3)
+        if pulses < required:
             connection.execute(
                 "UPDATE staff_alert_delivery SET completed_pulses=max(completed_pulses,?),"
                 "status='awaiting_ack',last_error='partial_ack' WHERE request_id=?",
@@ -139,7 +146,7 @@ def record_result(connection, gateway, event, now):
             "WHERE request_id=?", (now, pulses, request_id))
     elif kind in ("vibrate_fail", "cmd_reject"):
         pulses = event.get("completed_pulses", 0)
-        pulses = min(3, pulses) if type(pulses) is int and pulses >= 0 else 0
+        pulses = min(MAX_PULSES, pulses) if type(pulses) is int and pulses >= 0 else 0
         connection.execute("UPDATE staff_alert_delivery SET status='failed',completed_pulses=max(completed_pulses,?),last_error=? WHERE request_id=?",
                            (pulses, str(event.get("detail") or kind)[:160], request_id))
     else:

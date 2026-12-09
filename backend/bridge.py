@@ -2108,6 +2108,22 @@ def dispatch_battery_alerts(now: float | None = None) -> dict:
 _staff_alert_dispatch_lock = threading.Lock()
 
 
+# هشدار سرپرست‌ها و HSE: تعداد ویبره در هر هشدار (بیشتر از ۳). گیت‌وی‌های با
+# فرمور قدیمی‌تر فقط تا سقف خودشان ویبره می‌کنند (ارسال = کمتر از این دو).
+STAFF_VIBRATION_REPEATS = 10
+_FIRMWARE_MAX_VIBRATION_REPEATS = 3   # فرمور قدیمی: سقف ۳ پالس
+
+
+def _vibration_limit(capabilities: dict) -> int:
+    """سقف پالس ویبره‌ای که فرمور گیت‌وی گزارش کرده است."""
+    value = capabilities.get("vibration_repeats")
+    if value is True:
+        return _FIRMWARE_MAX_VIBRATION_REPEATS
+    if isinstance(value, int) and not isinstance(value, bool):
+        return max(1, min(int(value), STAFF_VIBRATION_REPEATS))
+    return 0
+
+
 def dispatch_alert_notifications(now: float | None = None) -> dict:
     """Deliver current alert episodes through durable, correlated gateway commands."""
     moment = time.time() if now is None else now
@@ -2167,7 +2183,7 @@ def dispatch_alert_notifications(now: float | None = None) -> dict:
                 if (not isinstance(capabilities, dict)
                         or capabilities.get("scan_policy_ready") is not True
                         or capabilities.get("vibration_request_id") is not True
-                        or capabilities.get("vibration_repeats") not in (True, 3)):
+                        or _vibration_limit(capabilities) < _FIRMWARE_MAX_VIBRATION_REPEATS):
                     continue
                 observed = c.execute("SELECT seen_at FROM band_observations WHERE mac=? AND gw=?",
                                      (target, gw)).fetchone()
@@ -2187,16 +2203,17 @@ def dispatch_alert_notifications(now: float | None = None) -> dict:
                     "AND next_attempt_at>? LIMIT 1", (gw, moment)).fetchone()
                 if battery_busy:
                     continue
+                repeats = min(STAFF_VIBRATION_REPEATS, _vibration_limit(capabilities))
                 c.execute("UPDATE staff_alert_delivery SET attempts=attempts+1,gateway=?,status='awaiting_ack',"
-                          "next_attempt_at=?,first_attempt_at=COALESCE(first_attempt_at,?),sent_at=?,last_error=NULL "
-                          "WHERE request_id=?",
-                          (gw,moment+staff_alert_policy.RETRY_SECONDS,moment,moment,row["request_id"]))
-                claims.append((row,gw))
+                          "next_attempt_at=?,first_attempt_at=COALESCE(first_attempt_at,?),sent_at=?,last_error=NULL,"
+                          "required_pulses=? WHERE request_id=?",
+                          (gw,moment+staff_alert_policy.RETRY_SECONDS,moment,moment,repeats,row["request_id"]))
+                claims.append((row,gw,repeats))
                 used_gateways.add(gw)
             c.commit()
-        for row,gw in claims:
+        for row,gw,repeats in claims:
             request={"action":"vibrate","mac":row["target_mac"],"request_id":row["request_id"],
-                     "reason":"staff_alert","ttl_s":60,"repeats":3,
+                     "reason":"staff_alert","ttl_s":60,"repeats":repeats,
                      "completed_pulses":row["completed_pulses"]}
             if row["target_group"]=="hse": request["emergency"]=True
             try:
