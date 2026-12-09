@@ -107,18 +107,20 @@ def backend_checks() -> None:
         assert row["temp_offset"] == 1.5 and row["humidity_offset"] == -3.0, row
         assert row["zone"] == "فیلتر" and row["has_dht"] in (1, True), row
 
-        # ── مرزهای ±۱۰ پذیرفته می‌شوند؛ خالی یعنی صفر ──
-        for value, expected in ((10, 10.0), (-10, -10.0), ("2.5", 2.5), ("", 0.0)):
+        # ── مرزهای دما ±۷۰ و رطوبت ±۱۰ پذیرفته می‌شوند؛ خالی یعنی صفر ──
+        for value, expected in ((70, 70.0), (-70, -70.0), ("2.5", 2.5), ("", 0.0)):
             ok, err = bridge.upsert_gateway({"gw": "gw-cal", "temp_offset": value})
             assert ok, (value, err)
             assert _registry("gw-cal")["temp_offset"] == expected, (value, _registry("gw-cal"))
 
         # ── مقدار خارج از بازه یا غیرعدد رد می‌شود و مقدار قبلی می‌ماند ──
         bridge.upsert_gateway({"gw": "gw-cal", "temp_offset": 1.5})
-        for bad in (10.1, 11, -11, float("nan"), float("inf"), True, "abc", [1]):
+        for bad in (70.1, 71, -71, float("nan"), float("inf"), True, "abc", [1]):
             ok, err = bridge.upsert_gateway({"gw": "gw-cal", "temp_offset": bad})
             assert (ok, err) == (False, "invalid temp_offset"), (bad, ok, err)
         assert _registry("gw-cal")["temp_offset"] == 1.5, _registry("gw-cal")
+        ok, err = bridge.upsert_gateway({"gw": "gw-cal", "humidity_offset": 10.5})
+        assert (ok, err) == (False, "invalid humidity_offset"), (ok, err)
         ok, err = bridge.upsert_gateway({"gw": "gw-cal", "humidity_offset": 11})
         assert (ok, err) == (False, "invalid humidity_offset"), (ok, err)
         assert _registry("gw-cal")["humidity_offset"] == -3.0, _registry("gw-cal")
@@ -257,7 +259,7 @@ def ui_checks() -> None:
 
         # افست بیرون از بازه: ذخیره نمی‌شود
         saved.clear()
-        temp_f.value = "11"
+        temp_f.value = "71"
         dialog.actions[-1].on_click(None)
         assert saved == {}, saved
 
@@ -277,6 +279,10 @@ def ui_checks() -> None:
     assert parse("3٪") == 3.0 and parse("-10") == -10.0
     for bad in ("abc", "11", "-10.1", "nan", "inf"):
         assert parse(bad) is None, bad
+    # دما: ±۷۰ — رطوبت: ±۱۰
+    assert parse("۷۰", 70.0) == 70.0 and parse("-70", 70.0) == -70.0 and parse("-۷۰٫۰", 70.0) == -70.0
+    for bad in ("70.1", "-71", "101"):
+        assert parse(bad, 70.0) is None, bad
 
 
 def main() -> None:

@@ -425,11 +425,11 @@ def _sensor_reading(doc: dict) -> tuple[float | None, float | None]:
     return round(temperature, 1), round(humidity, 1)
 
 
-# افست کالیبراسیون (℃ یا ٪) — بازهٔ مجاز برای هر کدام: ±۱۰
-CALIB_OFFSET_MAX = 10.0
+# افست کالیبراسیون — بازهٔ مجاز: دما ±۷۰ (℃)، رطوبت ±۱۰ (٪)
+CALIB_OFFSET_MAX = {"temp_offset": 70.0, "humidity_offset": 10.0}
 
 
-def _calib_offset(value) -> float | None:
+def _calib_offset(value, key: str = "humidity_offset") -> float | None:
     """افست کالیبراسیون از درخواست؛ خالی = ۰. None یعنی نامعتبر."""
     if value in ("", None):
         return 0.0
@@ -439,7 +439,8 @@ def _calib_offset(value) -> float | None:
         val = float(value)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(val) or not (-CALIB_OFFSET_MAX <= val <= CALIB_OFFSET_MAX):
+    limit = CALIB_OFFSET_MAX[key]
+    if not math.isfinite(val) or not (-limit <= val <= limit):
         return None
     return round(val, 1)
 
@@ -1335,11 +1336,11 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
                 return False, "invalid has_dht"
         else:
             has_dht = int(row["has_dht"]) if (row is not None and row["has_dht"] is not None) else 0
-        # افست دما/رطوبت — نبودنش یعنی دست‌نزن؛ خارج از ±۱۰ یا غیرعدد رد می‌شود
+        # افست دما (±۷۰) / رطوبت (±۱۰) — نبودنش یعنی دست‌نزن؛ خارج از بازه یا غیرعدد رد می‌شود
         offsets = {}
         for key in ("temp_offset", "humidity_offset"):
             if key in doc:
-                offsets[key] = _calib_offset(doc.get(key))
+                offsets[key] = _calib_offset(doc.get(key), key)
                 if offsets[key] is None:
                     return False, f"invalid {key}"
             else:
