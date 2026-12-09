@@ -63,6 +63,17 @@ def notify_new_episodes(episodes: dict, names_by_mac: dict | None = None) -> int
         _LOCK.release()
 
 
+def notify_text(text: str, kind: str = "هشدار") -> int:
+    """یک پیام ساده به همهٔ ادمین‌های دارای شناسهٔ بله؛ تعداد موفق را برمی‌گرداند."""
+    if not get_bale_token():
+        return 0
+    sent = 0
+    for target in bale_targets():
+        if bale.send_and_log(target["id"], text, kind=kind):
+            sent += 1
+    return sent
+
+
 def _notify(episodes: dict, names_by_mac: dict | None) -> int:
     if not get_bale_token():
         return 0

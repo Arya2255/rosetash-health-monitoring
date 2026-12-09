@@ -2320,6 +2320,10 @@ def scan_policy_loop() -> None:
                 if result != "sent":
                     log(f"scan policy not delivered to {gw}: {result}")
             dispatch_battery_alerts()
+            try:
+                dispatch_gas_siren()
+            except Exception as exc:
+                log(f"gas siren dispatch failed: {exc!r}")
             dispatch_alert_notifications()
             policy = employee_scan_policy()
             transition = policy["next_transition_at"]
@@ -2542,17 +2546,75 @@ def gateway_alarm(doc: dict) -> tuple[bool, str, dict]:
         row = db().execute("SELECT gw FROM gateway_registry WHERE gw=?", (gw,)).fetchone()
     if row is None:
         return False, "not found", {}
+    ok, err = _publish_alarm(gw, state, actor)
+    if not ok:
+        return False, err, {"gw": gw}
+    return True, "", {"gw": gw, "state": state}
+
+
+# گیت‌وی‌هایی که برای تشخیص گاز فعلی آژیرشان را روشن کرده‌ایم (فقط در حافظه).
+_gas_siren_latched: set[str] = set()
+
+
+def _publish_alarm(gw: str, state: str, actor: str) -> tuple[bool, str]:
     command = {"action": "alarm", "state": state}
     try:
-        sent, detail = publish(
+        sent, _detail = publish(
             f"roztash/{gw}/cmd",
             json.dumps(command, separators=(",", ":")), retained=False)
     except Exception:
-        sent, detail = False, "publish failed"
+        sent = False
     if not sent:
-        return False, "publish failed", {"gw": gw}
+        log(f"alarm {state} NOT sent gw={gw} by={actor}: publish failed")
+        return False, "publish failed"
     log(f"alarm {state} requested gw={gw} by={actor}")
-    return True, "", {"gw": gw, "state": state}
+    return True, ""
+
+
+def _start_gas_bale(label: str) -> None:
+    text = f"هشدار نشت گاز — {label}\nآژیر گیت‌وی به‌صورت خودکار روشن شد."
+
+    def _run():
+        try:
+            sent = bale_alerts.notify_text(text, kind="نشت گاز")
+            log(f"gas Bale notice sent to {sent} admin(s)")
+        except Exception:
+            applog.warning("ارسال هشدار گاز به بله ناموفق بود")
+    threading.Thread(target=_run, name="bale-gas", daemon=True).start()
+
+
+def dispatch_gas_siren(now: float | None = None) -> dict:
+    """آژیر خودکار گاز: با اولین تشخیص نشت، آژیر گیت‌وی یک‌بار روشن و هشدار بله می‌رود.
+
+    تا وقتی گاز تشخیص داده می‌شود آژیر دوباره فرستاده نمی‌شود. با قطع گاز قفل آزاد
+    می‌شود تا تشخیص بعدی دوباره آژیر بزند. خاموش‌کردن آژیر فقط دستی است.
+    اگر فرمان نرسد، در چرخهٔ بعد دوباره امتحان می‌شود.
+    """
+    moment = time.time() if now is None else now
+    with _lock:
+        rows = [r for r in _gateways_view(db(), moment) if r.get("registered")]
+    detected = {r["gw"]: r for r in rows if r.get("gas_detected") is True}
+    for gw in list(_gas_siren_latched):
+        if gw not in detected:
+            _gas_siren_latched.discard(gw)
+            log(f"gas cleared gw={gw}")
+    actions = {}
+    for gw, row in detected.items():
+        if gw in _gas_siren_latched:
+            continue
+        if not row.get("online"):
+            actions[gw] = "offline"
+            log(f"gas detected gw={gw}: gateway offline, auto siren not sent")
+            continue
+        ok, err = _publish_alarm(gw, "on", "auto-gas")
+        if not ok:
+            actions[gw] = err
+            continue
+        _gas_siren_latched.add(gw)
+        actions[gw] = "on"
+        log(f"gas detected gw={gw}: auto siren ON")
+        _start_gas_bale(row.get("label") or gw)
+    return actions
 
 
 def gateway_temp_measure(doc: dict, now: float | None = None):
