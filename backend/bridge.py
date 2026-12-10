@@ -269,6 +269,10 @@ def db() -> sqlite3.Connection:
         # رلهٔ آژیر فقط روی یک گیت‌وی انتخاب‌شده فعال است — پیش‌فرض: هیچ‌کدام
         if "relay_enabled" not in gcols:
             _db.execute("ALTER TABLE gateway_registry ADD COLUMN relay_enabled INTEGER NOT NULL DEFAULT 0")
+        # موقعیت جدا برای نقشهٔ تمام‌صفحه (fx/fy)؛ x/y همان نقشهٔ کوچک است
+        for col in ("fx", "fy"):
+            if col not in gcols:
+                _db.execute(f"ALTER TABLE gateway_registry ADD COLUMN {col} REAL")
         gwcols = {r[1] for r in _db.execute("PRAGMA table_info(gateways)")}
         for col in ("temperature", "humidity"):
             if col not in gwcols:
@@ -1368,6 +1372,7 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
     doc = dict(doc or {})
     try:
         x_new, y_new = _pos_of(doc, "x"), _pos_of(doc, "y")
+        fx_new, fy_new = _pos_of(doc, "fx"), _pos_of(doc, "fy")
     except (TypeError, ValueError):
         return False, "invalid position"
     kind_new = None  # None یعنی دست نزن
@@ -1399,6 +1404,8 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
         kind = kind_new or str((row["kind"] if row is not None else "") or "") or "installed"
         x_val = (row["x"] if row is not None else None) if x_new is _POS_UNSET else x_new
         y_val = (row["y"] if row is not None else None) if y_new is _POS_UNSET else y_new
+        fx_val = (row["fx"] if row is not None else None) if fx_new is _POS_UNSET else fx_new
+        fy_val = (row["fy"] if row is not None else None) if fy_new is _POS_UNSET else fy_new
         mac = pick("mac").lower()
         # پرچم سنسور دما/رطوبت — نبودنش در سند یعنی «دست نزن» و مقدار قبلی می‌ماند
         if "has_dht" in doc:
@@ -1432,16 +1439,17 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
                 offsets[key] = (float(row[key] or 0.0)
                                 if (row is not None and row[key] is not None) else 0.0)
         c.execute(
-            "INSERT INTO gateway_registry(gw,label,zone,kind,x,y,note,mac,has_dht,"
+            "INSERT INTO gateway_registry(gw,label,zone,kind,x,y,fx,fy,note,mac,has_dht,"
             "temp_offset,humidity_offset,has_gas,gas_enabled,relay_enabled,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(gw) DO UPDATE SET label=excluded.label, "
             "zone=excluded.zone, kind=excluded.kind, x=excluded.x, y=excluded.y, "
+            "fx=excluded.fx, fy=excluded.fy, "
             "note=excluded.note, mac=excluded.mac, has_dht=excluded.has_dht, "
             "temp_offset=excluded.temp_offset, humidity_offset=excluded.humidity_offset, "
             "has_gas=excluded.has_gas, gas_enabled=excluded.gas_enabled, "
             "relay_enabled=excluded.relay_enabled, updated_at=excluded.updated_at",
-            (gw, label, pick("zone"), kind, x_val, y_val, pick("note"), mac, has_dht,
+            (gw, label, pick("zone"), kind, x_val, y_val, fx_val, fy_val, pick("note"), mac, has_dht,
              offsets["temp_offset"], offsets["humidity_offset"],
              flags["has_gas"], flags["gas_enabled"], flags["relay_enabled"], now, now))
         if flags["relay_enabled"]:
@@ -1449,6 +1457,8 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
             c.execute("UPDATE gateway_registry SET relay_enabled=0 WHERE gw<>? AND relay_enabled=1", (gw,))
         c.commit()
     log(f"gateway saved gw={gw} label={label!r}")
+    if fx_new is not _POS_UNSET or fy_new is not _POS_UNSET:
+        log(f"gateway fullscreen position gw={gw} fx={fx_val} fy={fy_val}")
     _scan_policy_wake.set()
     return True, ""
 
@@ -1517,8 +1527,8 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
         age = (now - lv["last_seen"]) if (lv is not None and lv["last_seen"]) else None
         rows.append({
             "gw": gw, "label": r["label"], "zone": r["zone"], "kind": r["kind"],
-            "mac": r["mac"], "x": r["x"], "y": r["y"], "note": r["note"],
-            "registered": True,
+            "mac": r["mac"], "x": r["x"], "y": r["y"], "fx": r["fx"], "fy": r["fy"],
+            "note": r["note"], "registered": True,
             "has_dht": bool(r["has_dht"]),
             "has_gas": bool(r["has_gas"]),
             "gas_enabled": bool(r["gas_enabled"]),

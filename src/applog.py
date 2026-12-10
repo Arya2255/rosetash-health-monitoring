@@ -38,7 +38,7 @@ import zipfile
 from datetime import datetime
 
 APP_NAME = "rosetash-health-monitoring"
-VERSION_FALLBACK = "0.8.9"
+VERSION_FALLBACK = "0.8.10"
 
 LOG_PREFIX = "app-"
 MAX_BYTES = 256 * 1024      # سقف حجم هر فایل سشن

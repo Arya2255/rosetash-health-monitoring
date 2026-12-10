@@ -233,9 +233,11 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
         }
         if clear_pos["on"]:
             payload["x"], payload["y"] = "", ""
+            payload["fx"], payload["fy"] = "", ""
         elif renaming and placed:
-            # موقعیت فعلی همراه شناسهٔ تازه منتقل می‌شود
+            # موقعیت فعلی (هر دو نقشه) همراه شناسهٔ تازه منتقل می‌شود
             payload["x"], payload["y"] = row["x"], row["y"]
+            payload["fx"], payload["fy"] = row.get("fx"), row.get("fy")
         if renaming:
             ok, msg = delete_gateway(old)
             if not ok:

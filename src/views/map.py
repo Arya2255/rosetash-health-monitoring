@@ -187,14 +187,28 @@ def _short_label(item):
     return label if len(label) <= 16 else label[:15].rstrip() + "…"
 
 
-def _gw_marker(n, item, W, H, spot=None):
+def _pos(item, fullscreen=False):
+    """موقعیت نسبی گیت‌وی در حالت نمایش فعلی — (x, y) یا None اگر چیده نشده.
+
+    نقشهٔ کوچک از x/y، نقشهٔ تمام‌صفحه از fx/fy. اگر تمام‌صفحه هنوز چیده نشده،
+    همان x/y نشان داده می‌شود؛ با چیدن در تمام‌صفحه فقط fx/fy عوض می‌شود.
+    """
+    if fullscreen and item.get("fx") is not None and item.get("fy") is not None:
+        return float(item["fx"]), float(item["fy"])
+    if item.get("x") is not None and item.get("y") is not None:
+        return float(item["x"]), float(item["y"])
+    return None
+
+
+def _gw_marker(n, item, W, H, spot=None, fullscreen=False):
     """نشانگر شماره‌دار گیت‌وی — پین رنگی با برچسب زیر آن.
 
     موقعیت از x/y ردیف است؛ ردیف چیده‌نشده (x/y ندار) در نقطهٔ spot
     نمایش داده می‌شود — فقط در حالت چیدن.
     """
-    placed = item.get("x") is not None and item.get("y") is not None
-    px, py = (item["x"], item["y"]) if placed else (spot or (0.5, 0.5))
+    pos = _pos(item, fullscreen)
+    placed = pos is not None
+    px, py = pos if placed else (spot or (0.5, 0.5))
     cx, cy = px * W, py * H
     s = _pin_scale(W)
     pin_px = int(round(_PIN * s))
@@ -266,7 +280,7 @@ def _entry_marker(W, H):
     return ft.Container(content=col, left=left, top=cy - 5)
 
 
-def _worker_dots(W, H, doc=None, rows=None):
+def _worker_dots(W, H, doc=None, rows=None, fullscreen=False):
     """مچ‌بندهای در دید — زیر گیت‌وی جایگیری‌شده‌ای که دیده‌شان.
 
     به‌ازای هر مچ‌بند یک نقطه و برچسب «≈ فاصلهٔ تخمینی» می‌آید. فاصله از
@@ -279,7 +293,7 @@ def _worker_dots(W, H, doc=None, rows=None):
         reg = rows if rows is not None else MAP_GATEWAYS
         pos = {g.get("gw"): g for g in reg
                if g.get("gw") and g.get("kind") == "installed"
-               and g.get("x") is not None and g.get("y") is not None}
+               and _pos(g, fullscreen) is not None}
         if not pos:
             return dots
         d = doc if doc is not None else (live_status() or {})
@@ -292,8 +306,9 @@ def _worker_dots(W, H, doc=None, rows=None):
             stale = age is not None and age > _STALE_AGE
             s = _pin_scale(W)
             dot_px = int(round(10 * s))
-            cx = g["x"] * W + (i % 4 - 1.5) * 18 * s
-            cy = g["y"] * H + _PIN * s / 2 + 46 * s + (i // 4) * 18 * s
+            gx, gy = _pos(g, fullscreen)
+            cx = gx * W + (i % 4 - 1.5) * 18 * s
+            cy = gy * H + _PIN * s / 2 + 46 * s + (i // 4) * 18 * s
             dot = ft.Container(
                 width=dot_px, height=dot_px, border_radius=dot_px // 2,
                 bgcolor="#9AA0A6" if stale else _rssi_color(rssi),
@@ -506,8 +521,8 @@ def map_view(app):
     def _pan_start(item, n):
         def handler(e):
             sx, sy = _default_spot(n)
-            x0 = float(item["x"]) if item.get("x") is not None else sx
-            y0 = float(item["y"]) if item.get("y") is not None else sy
+            cur = _pos(item, fullscreen)
+            x0, y0 = cur if cur is not None else (sx, sy)
             dragging.update(on=True, x=x0, y=y0, x0=x0, y0=y0)
         return handler
 
@@ -531,9 +546,10 @@ def map_view(app):
             dragging["on"] = False
             gw = item.get("gw")
             x, y = round(dragging["x"], 4), round(dragging["y"], 4)
-            ok, msg = save_gateway({"gw": gw, "x": x, "y": y})
+            kx, ky = ("fx", "fy") if fullscreen else ("x", "y")
+            ok, msg = save_gateway({"gw": gw, kx: x, ky: y})
             if ok:
-                item["x"], item["y"] = x, y  # به‌روزرسانی خوش‌بینانهٔ ردیف محلی
+                item[kx], item[ky] = x, y  # به‌روزرسانی خوش‌بینانهٔ ردیف محلی
                 app.snack(f"موقعیت «{item.get('label') or gw}» ذخیره شد")
             else:
                 app.snack(f"ذخیرهٔ موقعیت نشد — {msg}")
@@ -560,11 +576,11 @@ def map_view(app):
         editable = bool(edit and gw_rows)
         markers = []
         for i, item in enumerate(listing, start=1):
-            placed = item.get("x") is not None and item.get("y") is not None
+            placed = _pos(item, fullscreen) is not None
             if not placed and not editable:
                 continue  # چیده‌نشده فقط در حالت چیدن دیده می‌شود
             _log_online_change(item)
-            marker = _gw_marker(i, item, W, H, spot=_default_spot(i))
+            marker = _gw_marker(i, item, W, H, spot=_default_spot(i), fullscreen=fullscreen)
             if editable and item.get("gw"):
                 marker = _wrap_drag(marker, item, i)
             markers.append(marker)
@@ -572,7 +588,8 @@ def map_view(app):
             markers.append(_entry_marker(W, H))
         if not edit:
             # در حالت چیدن فقط پین‌ها — نقطه‌های مچ‌بند شلوغی می‌کنند
-            markers.extend(_worker_dots(W, H, doc=doc, rows=gw_rows or None))
+            markers.extend(_worker_dots(W, H, doc=doc, rows=gw_rows or None,
+                                        fullscreen=fullscreen))
         stack.controls = [
             ft.Image(src=MAP_IMAGE, width=W, height=H, fit=ft.BoxFit.FILL),
             *markers,
