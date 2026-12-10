@@ -38,6 +38,7 @@ _RATIO = MAP_IMAGE_W / MAP_IMAGE_H
 _COLOR = {"installed": OK}
 _DISCOVERED = "#9AA0A6"   # گیت‌وی کشف‌شده از شبکه که هنوز تعریف نشده
 _ENTRY_COLOR = "#5B6B7B"
+_RELAY_COLOR = "#FFB300"  # حلقهٔ نارنجی پین: گیت‌وی رلهٔ آژیر دارد
 _BAND_COLOR = "#1A5FB4"
 _PIN = 24          # قطر پین نشانگر
 _CHIP_W = 82       # عرض برچسب زیر پین
@@ -172,10 +173,13 @@ def _gw_marker(n, item, W, H, spot=None):
              else _COLOR.get(item.get("kind"), WARN))
     # گیت‌وی با سنسور گاز: پین مربعی گوشه‌گرد (گیت‌وی بدون گاز دایره است)
     has_gas = bool(item.get("has_gas"))
+    # گیت‌وی با رله: حلقهٔ نارنجی ضخیم‌تر دور پین (می‌تواند همراه مربعی باشد)
+    has_relay = bool(item.get("relay_enabled"))
     pin = ft.Container(
         width=pin_px, height=pin_px,
         border_radius=(4 if has_gas else pin_px // 2), bgcolor=color,
-        border=ft.Border.all(2, WHITE),
+        border=(ft.Border.all(3, _RELAY_COLOR) if has_relay
+                else ft.Border.all(2, WHITE)),
         shadow=ft.BoxShadow(blur_radius=5, color="#40000000"),
         alignment=ft.alignment.Alignment(0, 0),
         content=txt(fa_num(n), size=round(11 * min(s, 1.6), 1), font=FONT_B, color=WHITE),
@@ -334,11 +338,13 @@ def _gw_row(n, item):
 
 
 def _legend_card():
-    def item(color, label, size=10):
+    def item(color, label, size=10, square=False, relay=False):
         return ft.Row([
             ft.Container(
-                width=size, height=size, border_radius=size // 2, bgcolor=color,
-                border=ft.Border.all(1.5, WHITE),
+                width=size, height=size,
+                border_radius=3 if square else size // 2, bgcolor=color,
+                border=(ft.Border.all(2.5, _RELAY_COLOR) if relay
+                        else ft.Border.all(1.5, WHITE)),
                 shadow=ft.BoxShadow(blur_radius=3, color="#33000000"),
             ),
             txt(label, size=12, font=FONT, color=TEXT_MAIN),
@@ -347,7 +353,9 @@ def _legend_card():
     return card(ft.Column([
         txt("راهنمای نقشه", size=14, font=FONT_B, color=INK),
         item(OK, "گیت‌وی نصب‌شده — دادهٔ زنده"),
-        item(OK, "گیت‌وی با سنسور گاز — پین مربعی"),
+        item(OK, "گیت‌وی با سنسور گاز — پین مربعی", square=True),
+        item(OK, "گیت‌وی با رلهٔ آژیر — حلقهٔ نارنجی", relay=True),
+        item(OK, "گاز و رله — مربع با حلقهٔ نارنجی", square=True, relay=True),
         item(_DISCOVERED, "گیت‌وی کشف‌شده — هنوز تعریف نشده"),
         item(_BAND_COLOR, "مچ‌بند در دید — برچسب ≈ فاصلهٔ تخمینی"),
         item(_ENTRY_COLOR, "ورودی کارخانه"),
