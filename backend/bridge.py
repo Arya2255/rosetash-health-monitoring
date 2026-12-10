@@ -1835,6 +1835,25 @@ def _employee_vitals(c: sqlite3.Connection, v, now: float) -> dict | None:
     }
 
 
+def _last_presence_map(c: sqlite3.Connection) -> dict:
+    """آخرین دید ثبت‌شدهٔ هر مچ‌بند، حتی وقتی الان خارج از دید گیت‌وی‌هاست."""
+    out = {}
+    for r in c.execute(
+            "SELECT b.mac,b.gw,b.rssi,b.seen_at,g.zone FROM bands b "
+            "LEFT JOIN gateway_registry g ON g.gw=b.gw WHERE b.seen_at IS NOT NULL"):
+        out[_norm_mac(r["mac"])] = {"gw": r["gw"], "zone": r["zone"],
+                                    "rssi": r["rssi"], "seen_epoch": float(r["seen_at"])}
+    return out
+
+
+def _last_presence_view(entry, now: float) -> dict | None:
+    if not entry:
+        return None
+    return {"gw": entry["gw"], "zone": entry["zone"], "rssi": entry["rssi"],
+            "seen_at": _iso(entry["seen_epoch"]), "seen_epoch": entry["seen_epoch"],
+            "age_s": round(now - entry["seen_epoch"], 1)}
+
+
 def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     """ادغام دفتر کارکنان با دادهٔ زنده — خوراک بخش «کارکنان» برنامه.
 
@@ -1842,6 +1861,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     """
     reg = {r["mac"]: r for r in c.execute("SELECT * FROM employees")}
     breg = {r["mac"]: r for r in c.execute("SELECT mac, label FROM band_registry")}
+    last_map = _last_presence_map(c)
     seen = _fresh_bands(c, now)
     zones = {r["gw"]: r["zone"] for r in c.execute("SELECT gw, zone FROM gateway_registry WHERE kind='installed'")}
     health_latest = {}
@@ -1882,6 +1902,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             }
         vitals = _employee_vitals(c, vitals_latest.get(mac), now) if active else None
         status, issues = _employee_status(present, health, vitals)
+        last = _last_presence_view(last_map.get(mac), now)
         attempt = attempts.get(mac)
         if (active and attempt is not None and attempt["kind"] == "measure_unavailable"
                 and (h is None or attempt["ts"] >= h["ts"])):
@@ -1918,8 +1939,11 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "gw": b["gw"] if b else None,
             "zone": zones.get(b["gw"]) if b else None,
             "location": _band_location(b),
-            "last_seen": _iso(b["seen_at"]) if b else None,
-            "last_seen_age_s": round(now - b["seen_at"], 1) if b else None,
+            # وقتی مچ‌بند خارج از دید است، آخرین دید ثبت‌شده نشان داده می‌شود
+            "last_seen": _iso(b["seen_at"]) if b else (last["seen_at"] if last else None),
+            "last_seen_age_s": (round(now - b["seen_at"], 1) if b
+                                else (last["age_s"] if last else None)),
+            "last_presence": last,
             "health": health,
             "vitals": vitals,
             "status": status,
@@ -2078,7 +2102,13 @@ def snapshot(now: float | None = None) -> dict:
 def _sync_operational_alerts(c, employees, gateways, now):
     with c:
         measurement_policy.expire(c, now)
-        operational_alert_policy.sync(c, employees, gateways, now)
+        opened = operational_alert_policy.sync(c, employees, gateways, now)
+        for rec in opened or ():
+            if rec.get("mac"):
+                log(f"alert opened type={rec['type']} severity={rec['severity']} "
+                    f"emp={rec['emp']} mac={rec['mac']} location={rec['location']} "
+                    f"last_location={rec.get('last_location') or '-'} "
+                    f"last_seen={_iso(rec['last_seen']) if rec.get('last_seen') else '-'}")
         return operational_alert_policy.view(c, now)
 
 

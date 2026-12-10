@@ -37,6 +37,12 @@ def employee_card(emp, on_click):
     if isinstance(location, dict):
         location = location.get("zone") or location.get("gw")
     location = location or emp.get("zone") or "—"
+    seen_text = rel_age(emp.get("last_seen_age_s"))
+    last = emp.get("last_presence") or {}
+    if not emp.get("present") and last:
+        # خارج از دید: آخرین منطقه و زمان حضور ثبت‌شده نشان داده می‌شود
+        location = last.get("zone") or last.get("gw") or "—"
+        seen_text = "آخرین حضور " + seen_text
     note = " — ".join(str(ISSUE_LABELS.get(i) or i) for i in (emp.get("issues") or []))
     monitor_text = monitoring_reason_text(emp)
 
@@ -65,7 +71,7 @@ def employee_card(emp, on_click):
             ft.Icon(ft.Icons.LOCATION_ON, size=14, color=TEXT_MUTED),
             txt(location, size=12, font=FONT, color=TEXT_MUTED,
                 max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, expand=True),
-            txt(rel_age(emp.get("last_seen_age_s")), size=11, font=FONT, color="#9B9FA3"),
+            txt(seen_text, size=11, font=FONT, color="#9B9FA3"),
         ], spacing=5, vertical_alignment=ft.CrossAxisAlignment.CENTER),
     ]
 

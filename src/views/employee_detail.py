@@ -623,9 +623,16 @@ def _live_detail(app, mac):
         else:
             presence_value.value = "خارج از دید گیت‌وی‌ها"
             presence_value.color = TEXT_MUTED
-            presence_sub.value = ("آخرین ارتباط: " + rel_age(e.get("last_seen_age_s"))
-                                  if e.get("last_seen_age_s") is not None
-                                  else "این مچ‌بند هنوز در دید هیچ گیت‌ویی نبوده است")
+            last = e.get("last_presence") or {}
+            if last.get("seen_epoch") or last.get("seen_at"):
+                where = ((f' — منطقهٔ {last["zone"]}' if last.get("zone") else "")
+                         + (f' — گیت‌وی {last["gw"]}' if last.get("gw") else ""))
+                presence_sub.value = ("آخرین حضور: " + rel_age(last.get("age_s"))
+                                      + where)
+            else:
+                presence_sub.value = ("آخرین ارتباط: " + rel_age(e.get("last_seen_age_s"))
+                                      if e.get("last_seen_age_s") is not None
+                                      else "این مچ‌بند هنوز در دید هیچ گیت‌ویی نبوده است")
 
         _draw_chart(h)
 

@@ -47,6 +47,12 @@ def ensure_schema(c):
     for statement in SCHEMA.split(";"):
         if statement.strip():
             c.execute(statement)
+    # آخرین دید و آخرین موقعیت مچ‌بند — برای پایگاه‌های قدیمی اضافه می‌شود
+    cols = {row[1] for row in c.execute("PRAGMA table_info(operational_alerts)")}
+    if "last_seen" not in cols:
+        c.execute("ALTER TABLE operational_alerts ADD COLUMN last_seen REAL")
+    if "last_location" not in cols:
+        c.execute("ALTER TABLE operational_alerts ADD COLUMN last_location TEXT")
 
 
 def note_gateway_seen(c, gw, now):
@@ -117,7 +123,11 @@ def _health_records(employees):
         if status not in ("warn", "danger"):
             continue
         severity = "danger" if status == "danger" else "warn"
-        location = _location(employee.get("location"), employee.get("zone"))
+        last = employee.get("last_presence")
+        last = last if isinstance(last, dict) else {}
+        last_location = _text(last.get("zone")) or _text(last.get("gw")) or None
+        last_seen = _positive_epoch(last.get("seen_epoch"))
+        location = _location(employee.get("location"), employee.get("zone") or last_location)
         gateway = None
         if isinstance(employee.get("location"), dict):
             gateway = _text(employee["location"].get("gw")) or None
@@ -135,6 +145,8 @@ def _health_records(employees):
                 "gw": gateway,
                 "dept": _text(employee.get("dept")),
                 "location": location,
+                "last_seen": last_seen,
+                "last_location": last_location,
             }
     return records
 
@@ -208,21 +220,24 @@ def _insert_or_update(c, fingerprint, record, now):
         c.execute(
             "INSERT INTO operational_alerts("
             "id,fingerprint,source,type,severity,emp,mac,gw,dept,location,"
-            "opened_at,status,acknowledged_by,acknowledged_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,'open',NULL,NULL)",
+            "opened_at,status,acknowledged_by,acknowledged_at,last_seen,last_location) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,'open',NULL,NULL,?,?)",
             (uuid.uuid4().hex, record["fingerprint"], "live", record["type"],
              record["severity"], record["emp"], record["mac"], record["gw"],
-             record["dept"], record["location"], float(now)),
+             record["dept"], record["location"], float(now),
+             record.get("last_seen"), record.get("last_location")),
         )
-        return
+        return True
     # Identity and acknowledgement survive refreshes; display metadata follows
     # the latest real snapshot while the condition remains contiguous.
     c.execute(
-        "UPDATE operational_alerts SET type=?,severity=?,emp=?,mac=?,gw=?,dept=?,location=? "
-        "WHERE id=? AND closed_at IS NULL",
+        "UPDATE operational_alerts SET type=?,severity=?,emp=?,mac=?,gw=?,dept=?,location=?,"
+        "last_seen=?,last_location=? WHERE id=? AND closed_at IS NULL",
         (record["type"], record["severity"], record["emp"], record["mac"],
-         record["gw"], record["dept"], record["location"], row["id"]),
+         record["gw"], record["dept"], record["location"],
+         record.get("last_seen"), record.get("last_location"), row["id"]),
     )
+    return False
 
 
 def sync(c, employees, gateways, now):
@@ -233,6 +248,7 @@ def sync(c, employees, gateways, now):
     """
     current = _health_records(employees)
     current.update(_gateway_records(c, gateways))
+    opened = []
 
     open_rows = c.execute(
         "SELECT id,fingerprint FROM operational_alerts WHERE closed_at IS NULL"
@@ -244,7 +260,9 @@ def sync(c, employees, gateways, now):
                 "WHERE id=? AND closed_at IS NULL", (float(now), row["id"]),
             )
     for fingerprint, record in current.items():
-        _insert_or_update(c, fingerprint, record, now)
+        if _insert_or_update(c, fingerprint, record, now):
+            opened.append(record)
+    return opened
 
 
 def _row_to_alert(row) -> dict:
@@ -258,6 +276,8 @@ def _row_to_alert(row) -> dict:
         "gw": row["gw"],
         "dept": row["dept"],
         "location": row["location"],
+        "last_seen": _iso(row["last_seen"]) if row["last_seen"] else None,
+        "last_location": row["last_location"],
         "time": _iso(row["closed_at"] if row["status"] == "closed" else row["opened_at"]),
         "status": row["status"],
         "acknowledged_by": row["acknowledged_by"],
