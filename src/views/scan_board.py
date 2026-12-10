@@ -69,6 +69,92 @@ def _gateway_card(g: dict, now: float):
     return card(ft.Column([head, body], spacing=10), pad=14)
 
 
+MANUAL_STATUS = {"pending": "در انتظار ارسال به گیت‌وی", "queued": "در صف گیت‌وی",
+                 "started": "در حال اندازه‌گیری"}
+STAGE_COLOR = {"scanning": "#2563EB", "manual": "#B4690E", "resume_first": "#B4690E",
+               "paused": "#B4690E", "queued": TEXT_MUTED, "elsewhere": TEXT_MUTED}
+RULES = [
+    "هر دستبند یک گیت‌وی مالک دارد. مالک، گیت‌وی با قوی‌ترین سیگنال و ظرفیت آزاد است (حداکثر ۳ دستبند).",
+    "جابه‌جایی مالک فقط وقتی انجام می‌شود که گیت‌وی دیگر ۸ دسی‌بل بهتر باشد و ۱۰ ثانیه پیاپی بماند.",
+    "اگر مالک ۳۰ ثانیه دستبند را نبیند، مالکیت به گیت‌وی دیگری می‌رسد.",
+    "گیت‌وی اگر ۶۰ ثانیه آگهی تازهٔ دستبند را نداشته باشد، نوبت آن را «بدون دید تازه» ثبت و رد می‌کند.",
+    "ضربان یا اکسیژن دستی: پل گیت‌وی مقصد را از قوی‌ترین سیگنال انتخاب می‌کند.",
+    "فقط اسکن زمان‌بندی‌شدهٔ همان گیت‌وی معلق می‌شود؛ بقیهٔ گیت‌وی‌ها بی‌وقفه ادامه می‌دهند.",
+    "اگر همان دستبند الان روی همان گیت‌وی زمان‌بندی‌شده باشد، دستی رد می‌شود.",
+    "دستبندی که در حال اسکن بود، اول صف می‌ماند و بعد از پایان دستی از همان نقطه اسکن می‌شود.",
+    "هشدار هم‌زمانی: اگر گیت‌وی دستی با مالک زمان‌بندی‌شده فرق داشته باشد، هنوز جلوی هر دو اتصال گرفته نشده است.",
+]
+
+
+def _stage_chip(stage_label: str, color: str):
+    return ft.Container(
+        content=txt(stage_label, size=11, font=FONT_MED, color=color),
+        bgcolor="#F1F2F4", border_radius=999,
+        padding=ft.Padding.symmetric(horizontal=10, vertical=3))
+
+
+def _logic_gateway_card(g: dict):
+    head_chips = [_stage_chip("آنلاین" if g.get("online") else "آفلاین",
+                              OK if g.get("online") else TEXT_MUTED)]
+    if g.get("paused"):
+        head_chips.append(_stage_chip("معلق: دستی در جریان", "#B4690E"))
+    head = ft.Row([txt(g.get("label") or g.get("gw") or "—", size=14, font=FONT_B, color=INK,
+                       expand=True)] + head_chips,
+                  spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True)
+    lines = []
+    scanning = g.get("scanning") or []
+    lines.append(_pair("در حال اسکن (زمان‌بندی)",
+                       "، ".join(x["name"] for x in scanning) or "—"))
+    manual = g.get("manual") or []
+    lines.append(_pair("اندازه‌گیری دستی",
+                       "، ".join(f"{x['name']} ({MANUAL_STATUS.get(x['status'], x['status'])})"
+                                 for x in manual) or "—",
+                       "#B4690E" if manual else TEXT_MAIN))
+    if g.get("paused"):
+        lines.append(_pair("اسکن معلق از", f"{g.get('pause_name') or '—'}"
+                           + (f" — {_clock(g.get('pause_since'))}" if g.get("pause_since") else "")))
+        lines.append(_pair("ادامه از", g.get("resume_text") or "—", "#B4690E"))
+    rows = []
+    for q in g.get("queue") or []:
+        rows.append(ft.Container(content=ft.Column([
+            ft.Row([txt(q["name"], size=13, font=FONT_MED, color=INK, expand=True),
+                    _stage_chip(q["stage_label"], STAGE_COLOR.get(q["stage"], TEXT_MUTED))],
+                   spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True),
+            txt(q.get("detail") or "", size=11, font=FONT, color=TEXT_MUTED),
+        ], spacing=3, tight=True),
+            padding=ft.Padding.symmetric(vertical=6),
+            border=ft.Border.only(bottom=ft.BorderSide(1, BORDER))))
+    queue_block = ft.Column(rows or [txt("برنامه‌ای برای این گیت‌وی نیست.", size=12, font=FONT,
+                                         color=TEXT_MUTED)], spacing=0)
+    return card(ft.Column([head, ft.Row(lines, spacing=18, wrap=True),
+                           txt("صف این گیت‌وی (به ترتیب)", size=12, font=FONT_MED,
+                               color=TEXT_MUTED),
+                           queue_block], spacing=10), pad=14)
+
+
+def _logic_band_row(b: dict):
+    notes = []
+    if b.get("owner_gw"):
+        notes.append(f"مالک فعلی: {b['owner_gw']}")
+    if b.get("handover_in_s") is not None:
+        notes.append(f"در دید مالک نیست؛ اگر {fa_num(b['handover_in_s'])} ثانیهٔ دیگر دیده نشود، واگذار می‌شود")
+    if b.get("seen_by"):
+        notes.append("دیده‌شده توسط: " + "، ".join(b["seen_by"]))
+    else:
+        notes.append("در دید هیچ گیت‌وی نیست")
+    if b.get("manual_gw"):
+        notes.append(f"اگر دستی زده شود: {b['manual_gw']}")
+    if b.get("double_risk"):
+        notes.append("هشدار: گیت‌وی دستی با مالک زمان‌بندی‌شده فرق دارد؛ هم‌زمانی احتمالی")
+    return ft.Container(content=ft.Column([
+        txt(b.get("name") or "—", size=13, font=FONT_MED, color=INK),
+        txt(" — ".join(notes), size=11, font=FONT,
+            color="#B42318" if b.get("double_risk") else TEXT_MUTED),
+    ], spacing=2, tight=True),
+        padding=ft.Padding.symmetric(vertical=6),
+        border=ft.Border.only(bottom=ft.BorderSide(1, BORDER)))
+
+
 def _band_card(b: dict, now: float):
     label, color = STATE_LABEL.get(b.get("state"), ("—", TEXT_MUTED))
     name = b.get("name") or "بدون کارکن"
@@ -152,6 +238,10 @@ def scan_board_view(app):
     gateways_row = ft.Row(wrap=True, spacing=12, run_spacing=12)
     bands_col = ft.Column(spacing=10)
     results_col = ft.Column(spacing=0)
+    logic_col = ft.Column(spacing=12)
+    logic_bands_col = ft.Column(spacing=0)
+    rules_col = ft.Column([txt(f"{i}. {rule}", size=12, font=FONT, color=TEXT_MAIN)
+                           for i, rule in enumerate(RULES, start=1)], spacing=6)
     placeholder = txt("", size=13, font=FONT, color=TEXT_MUTED)
 
     def _apply(doc):
@@ -159,6 +249,8 @@ def scan_board_view(app):
             mode_txt.value = "پل در دسترس نیست — جدول به‌روز نمی‌شود"
             mode_dot.bgcolor = OFFLINE
             gateways_row.controls = []
+            logic_col.controls = []
+            logic_bands_col.controls = []
             bands_col.controls = [placeholder]
             results_col.controls = []
             placeholder.value = "پل زنده در دسترس نیست؛ بعد از اتصال پل، جدول نشان داده می‌شود."
@@ -175,6 +267,15 @@ def scan_board_view(app):
         active = [b for b in bands if b.get("state") != "off_duty"]
         bands_col.controls = [_band_card(b, now) for b in active] or [
             txt("هیچ مچ‌بندی در برنامه یا در دید گیت‌وی‌ها نیست.", size=13, font=FONT,
+                color=TEXT_MUTED)]
+        logic = doc.get("logic") or {}
+        logic_col.controls = [_logic_gateway_card(g) for g in logic.get("gateways") or []] or [
+            txt("گیت‌وی‌ای برای نمایش منطق نیست.", size=13, font=FONT, color=TEXT_MUTED)]
+        flagged = [b for b in logic.get("bands") or []
+                   if b.get("double_risk") or b.get("handover_in_s") is not None
+                   or not b.get("seen_by")]
+        logic_bands_col.controls = [_logic_band_row(b) for b in flagged] or [
+            txt("همهٔ دستبندهای برنامه در دید مالک‌شان هستند.", size=12, font=FONT,
                 color=TEXT_MUTED)]
         results = doc.get("results") or []
         results_col.controls = [_result_row(r) for r in results] or [
@@ -206,6 +307,9 @@ def scan_board_view(app):
         header,
         note,
         _section("گیت‌وی‌ها و برنامهٔ اسکن", gateways_row),
+        _section("منطق لحظه‌ای هر گیت‌وی: اسکن، صف، معلق و ادامه", logic_col),
+        _section("دستبندهای خارج از دید مالک یا با خطر هم‌زمانی", logic_bands_col),
         _section("مچ‌بندها: مالک فعلی، برنامه و نتیجه", bands_col),
         _section("آخرین نتیجه‌های اسکن (۳۰ مورد)", results_col),
+        _section("قوانین کار در لحظه", rules_col),
     ])

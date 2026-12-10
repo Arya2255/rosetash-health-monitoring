@@ -59,6 +59,7 @@ from tools import gateway_discovery
 from tools.discovery_udp import DISCOVERY_PORT, DiscoveryServer
 if __package__:
     from .band_lease import LeaseTable
+    from .scan_logic import scan_logic
     from . import battery_alerts as battery_policy
     from . import staff_alerts as staff_alert_policy
     from . import manual_measurements as measurement_policy
@@ -67,6 +68,7 @@ if __package__:
     from . import gateway_temp_measure as temp_measure_policy
 else:  # Direct script execution and legacy ``import bridge`` callers.
     from band_lease import LeaseTable
+    from scan_logic import scan_logic
     import battery_alerts as battery_policy
     import staff_alerts as staff_alert_policy
     import manual_measurements as measurement_policy
@@ -720,6 +722,13 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
             if manual:
                 measurement_policy.record_spo2(c, gw, {**doc, "mac": mac},
                                                _decode_spo2(doc.get("spo2_raw")), ts)
+        elif leaf == "event" and doc.get("type") == "scan_paused":
+            # توقف اسکن زمان‌بندی‌شده: دستبند قطع‌شده دیگر در حال اسکن نیست
+            mac = _norm_mac(doc.get("mac"))
+            if _valid_mac(mac):
+                _scan_started.pop(mac, None)
+            c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
+                      (ts, gw, "scan_paused", mac if _valid_mac(mac) else None, payload))
         elif leaf == "event" and doc.get("type") == "scan_started":
             # شروع موفق اسکن. پیام بازپخش‌شدهٔ صف آفلاین بالاتر کنار گذاشته شد.
             mac = _norm_mac(doc.get("mac"))
@@ -2929,6 +2938,7 @@ def scan_board(now: float | None = None) -> dict:
     with _lock:
         c = db()
         owners = _band_leases.owners()
+        resumed_seen: set[str] = set()
         for m in [m for m, v in _scan_started.items() if now - v["since"] > 3600]:
             del _scan_started[m]
         scans = {m: dict(v) for m, v in _scan_started.items()}
@@ -2953,6 +2963,23 @@ def scan_board(now: float | None = None) -> dict:
                 "SELECT gw,state,COUNT(*) AS k FROM health WHERE ts>=? GROUP BY gw,state",
                 (now - 3600,)):
             counts[(r["gw"], r["state"])] = r["k"]
+        # آخرین رویداد توقف/ادامهٔ هر گیت‌وی: اگر آخرین‌اش توقف باشد، اسکن معلق است
+        pauses: dict[str, dict] = {}
+        for r in c.execute(
+                "SELECT ts,gw,kind,mac FROM events WHERE kind IN ('scan_paused','scan_resumed') "
+                "AND ts>=? ORDER BY id DESC LIMIT 300", (now - 900,)):
+            if r["gw"] in pauses or r["gw"] in resumed_seen:
+                continue
+            if r["kind"] == "scan_paused":
+                pauses[r["gw"]] = {"ts": r["ts"], "mac": r["mac"]}
+            else:
+                resumed_seen.add(r["gw"])
+        manual_active = [dict(r) for r in c.execute(
+            "SELECT mac,gateway,status,requested_at FROM manual_measurements "
+            "WHERE status IN ('pending','queued','started') AND expires_at>?", (now,))]
+        logic_gateways = [{"gw": gw, "label": registry.get(gw) or gw,
+                           "online": bool(live.get(gw) and 0 <= now - live[gw] <= GATEWAY_ONLINE_TTL)}
+                          for gw in sorted(set(registry) | set(planned_by_gw))]
     macs = sorted(set(planned_gw) | set(owners) | set(seen) | set(scans))
     bands = []
     for mac in macs:
@@ -2996,8 +3023,11 @@ def scan_board(now: float | None = None) -> dict:
             "done_1h": counts.get((gw, "done"), 0),
             "failed_1h": counts.get((gw, "failed"), 0),
         })
+    logic = scan_logic(now, gateways=logic_gateways, planned=planned_by_gw, owners=owners,
+                       scans={m: s for m, s in scans.items() if now - s["since"] <= SCAN_TIMEOUT_S},
+                       seen=seen, pauses=pauses, manuals=manual_active, names=names)
     return {"ok": True, "generated_at": now, "bands": bands, "gateways": gateways,
-            "results": results}
+            "results": results, "logic": logic}
 
 
 def gateway_temp_measure(doc: dict, now: float | None = None):

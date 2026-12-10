@@ -35,7 +35,7 @@ class LeaseTable:
 
     def owners(self) -> dict:
         """مالک فعلی هر مچ‌بند و زمان واگذاری آن (فقط خواندنی)."""
-        return {mac: {"gw": o["gw"], "since": o.get("since")}
+        return {mac: {"gw": o["gw"], "since": o.get("since"), "seen": o.get("seen")}
                 for mac, o in self._owner.items()}
 
     def assign(self, now: float, candidates: dict) -> dict:
