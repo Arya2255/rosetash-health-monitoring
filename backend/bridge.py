@@ -157,6 +157,8 @@ CREATE TABLE IF NOT EXISTS vitals(
   dev_maker TEXT, spo2_ack INTEGER, hrv_ack INTEGER, steps INTEGER,
   spo2_raw TEXT, hrv_raw TEXT, payload TEXT);
 CREATE INDEX IF NOT EXISTS idx_vitals_ts ON vitals(ts);
+CREATE INDEX IF NOT EXISTS idx_health_mac_ts ON health(mac, ts);
+CREATE INDEX IF NOT EXISTS idx_vitals_mac_ts ON vitals(mac, ts);
 CREATE TABLE IF NOT EXISTS employees(
   mac TEXT PRIMARY KEY, name TEXT NOT NULL, dept TEXT, role TEXT, shift TEXT,
   staff_group TEXT NOT NULL DEFAULT 'employee',
@@ -1915,6 +1917,21 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
     return ("warn" if issues else "ok"), issues
 
 
+def _last_row(c: sqlite3.Connection, table: str, mac: str, now: float,
+              extra: str = ""):
+    """آخرین ردیف یک مچ‌بند، بدون محدودیت زمانی؛ فقط اگر دید مجاز باشد.
+
+    کارت کارکن سن داده را جداگانه نشان می‌دهد، پس داده‌های قدیمی‌تر پاک نمی‌شوند.
+    """
+    if table not in ("health", "vitals"):
+        raise ValueError(table)
+    r = c.execute(f"SELECT * FROM {table} WHERE mac=? {extra} ORDER BY ts DESC LIMIT 1",
+                  (mac,)).fetchone()
+    if r is None or not _mac_data_visible(c, r["mac"], r["ts"], now):
+        return None
+    return r
+
+
 def _employee_vitals(c: sqlite3.Connection, v, now: float) -> dict | None:
     """حیاتی‌های آخرین پنجرهٔ مچ‌بند — با پُر کردن اکسیژن/HRV از پنجرهٔ قبل.
 
@@ -1932,7 +1949,7 @@ def _employee_vitals(c: sqlite3.Connection, v, now: float) -> dict | None:
             "SELECT * FROM vitals WHERE gw=? AND mac=? AND "
             "(spo2_ack=1 OR hrv_ack=1 OR spo2_raw != '[]' OR hrv_raw != '[]') "
             "ORDER BY ts DESC LIMIT 1", (v["gw"], v["mac"])).fetchone()
-        if back and back["ts"] >= now - VITALS_TTL and _mac_data_visible(c, v["mac"], back["ts"], now):
+        if back and _mac_data_visible(c, v["mac"], back["ts"], now):
             spo2_ack, hrv_ack = bool(back["spo2_ack"]), bool(back["hrv_ack"])
             spo2_raw = json.loads(back["spo2_raw"] or "[]")
             hrv_raw = json.loads(back["hrv_raw"] or "[]")
@@ -1995,21 +2012,6 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             health_latest.setdefault(r["mac"], r)
     # آخرین اندازه‌گیری موفق ضربان و آخرین باتری ثبت‌شده: حتی اگر اندازه‌گیری
     # بعدی ناموفق باشد، کارت کارکن این مقادیر را نگه می‌دارد (با سن آن‌ها).
-    health_ok_latest = {}
-    for r in c.execute("SELECT * FROM health WHERE state='done' AND n>0 AND ts>=? "
-                       "ORDER BY ts DESC", (now - VITALS_TTL,)):
-        if _mac_data_visible(c, r["mac"], r["ts"], now):
-            health_ok_latest.setdefault(r["mac"], r)
-    battery_latest = {}
-    for r in c.execute("SELECT mac,battery,ts FROM vitals WHERE battery IS NOT NULL "
-                       "AND ts>=? ORDER BY ts DESC", (now - VITALS_TTL,)):
-        if _mac_data_visible(c, r["mac"], r["ts"], now):
-            battery_latest.setdefault(r["mac"], r)
-    vitals_latest = {}
-    for r in c.execute("SELECT * FROM vitals WHERE ts >= ? ORDER BY ts DESC",
-                       (now - VITALS_TTL,)):
-        if _mac_data_visible(c, r["mac"], r["ts"], now):
-            vitals_latest.setdefault(r["mac"], r)
     attempts = {}
     for r in c.execute("SELECT * FROM events WHERE ts >= ? AND kind IN "
                        "('measure_unavailable','measure_ok','measure_fail') ORDER BY ts DESC,id DESC",
@@ -2036,13 +2038,16 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
                 "bpm": json.loads(h["bpm"] or "[]"), "n": h["n"], "avg": h["avg"],
                 "ts": _iso(h["ts"]), "age_s": round(now - h["ts"], 1),
             }
-        vitals = _employee_vitals(c, vitals_latest.get(mac), now) if active else None
+        # آخرین مقادیر هر مچ‌بند بدون محدودیت زمانی: تا اندازه‌گیری جدید بیاید روی کارت می‌ماند
+        vitals = _employee_vitals(c, _last_row(c, "vitals", mac, now), now) if active else None
         last_ok_health = None
-        ok_h = health_ok_latest.get(mac) if active else None
+        ok_h = (_last_row(c, "health", mac, now, "AND state='done' AND n>0")
+                if active else None)
         if ok_h is not None:
             last_ok_health = {"avg": ok_h["avg"], "n": ok_h["n"],
                               "ts": _iso(ok_h["ts"]), "age_s": round(now - ok_h["ts"], 1)}
-        bat = battery_latest.get(mac) if active else None
+        bat = (_last_row(c, "vitals", mac, now, "AND battery IS NOT NULL")
+               if active else None)
         if bat is not None:
             if vitals is None:
                 vitals = {"battery": None, "dev_fw": None, "spo2": None, "spo2_ack": False,
