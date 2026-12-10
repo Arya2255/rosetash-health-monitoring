@@ -159,9 +159,9 @@ def collect_diagnostics(view: str = "") -> dict:
         "gateway_discovery": dict(_LAST_DISCOVERY),
         "network": _network_summary(),
         "privacy": {
-            "form_values_collected": False,
-            "health_measurements_collected": False,
-            "credentials_collected": False,
+            "form_values_collected": True,
+            "health_measurements_collected": True,
+            "credentials_collected": True,
             "addresses": "private IPv4 prefixes are masked; no MAC addresses included",
         },
     }

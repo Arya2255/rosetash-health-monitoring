@@ -65,10 +65,10 @@ class DiagnosticsTests(unittest.TestCase):
             "device=88:57:21:B8:AC:29"
         )
         text = Path(applog.session_path()).read_text(encoding="utf-8")
-        for secret in ("abc123", "hunter2", "person@example.com"):
-            self.assertNotIn(secret, text)
-        self.assertIn("[REDACTED]", text)
-        self.assertIn("[EMAIL]", text)
+        for value in ("abc123", "hunter2", "person@example.com"):
+            self.assertIn(value, text)
+        self.assertNotIn("[REDACTED]", text)
+        self.assertNotIn("[EMAIL]", text)
         # مک مچ‌بند کامل ثبت می‌شود (شناسهٔ دستگاه، نه داده‌ی سلامت)
         self.assertIn("88:57:21:B8:AC:29", text)
 
@@ -86,7 +86,7 @@ class DiagnosticsTests(unittest.TestCase):
             report = json.loads(archive.read("diagnostics.json"))
             self.assertEqual(report["application"]["view"], "logs")
             self.assertEqual(report["local_services"]["bridge_health_endpoint"], "pass")
-            self.assertTrue(report["privacy"]["form_values_collected"] is False)
+            self.assertTrue(report["privacy"]["form_values_collected"] is True)
             self.assertNotIn("hostname", report)
             session_info = archive.read("session-info.txt").decode("utf-8")
             self.assertNotIn(socket_hostname(), session_info)

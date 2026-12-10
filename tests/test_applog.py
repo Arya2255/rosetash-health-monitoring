@@ -97,7 +97,7 @@ check("پیام خطای اصلی در رد", "ValueError" in joined and "راز
 # ── ۴) مک مچ‌بند کامل در لاگ ──
 check("مک کامل و بزرگ‌حرف", applog.mac_text("88:57:21:b8:ac:29") == "88:57:21:B8:AC:29")
 check("مک خالی", applog.mac_text("") == "")
-check("قواعد حریم خصوصی در لاگ", any("قواعد حریم خصوصی" in l for l in open(applog.session_path(), encoding="utf-8").read().splitlines()))
+check("لاگ بدون قواعد پوشاندن است", "حریم خصوصی" not in open(applog.session_path(), encoding="utf-8").read())
 
 # ── ۵) قلاب خطای نادیده‌گرفته‌شده ──
 seen = {}

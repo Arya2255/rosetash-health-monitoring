@@ -264,15 +264,15 @@ def logs_view(app):
         size=12, font=FONT, color=TEXT_MUTED)
     dir_txt = txt("پوشهٔ لاگ: " + str(st["dir"]), size=11, font=FONT,
                   color=TEXT_MUTED, selectable=True)
-    privacy_txt = txt(
-        "قواعد حریم خصوصی: رمز، توکن و داده‌های سلامت ثبت نمی‌شوند؛ شناسهٔ مچ‌بند (مک) کامل ثبت می‌شود؛ نام کارکن در لاگ نیست. فهرست کامل در ابتدای هر لاگ و در فایل privacy-rules.txt خروجی است.",
+    full_log_txt = txt(
+        "لاگ کامل است: هیچ مقداری پوشانده نمی‌شود، از جمله رمز، توکن، ایمیل، ضربان و SpO2. فایل خروجی را فقط برای پشتیبانی مورد اعتماد بفرستید.",
         size=11, font=FONT, color=TEXT_MUTED)
 
     # نکته: Row(wrap=True) فرزند expand=True را نمی‌پذیرد (خطای Flutter)؛
     # پس نوار دکمه‌ها جدا و ردیف اصلی با کمک flow ساخته می‌شود.
     info_row = flow(app, [
         ft.Container(content=ft.Column(
-            [diagnostics_txt, usb_txt, stats_txt, dir_txt, privacy_txt], spacing=3),
+            [diagnostics_txt, usb_txt, stats_txt, dir_txt, full_log_txt], spacing=3),
                      expand=True),
         ft.Row([refresh_btn, self_check_btn, export_btn],
                spacing=8, tight=True, wrap=True),

@@ -11,9 +11,9 @@
   - نگهداری: فقط MAX_SESSIONS سشن آخر می‌ماند؛ قدیمی‌ترها پاک می‌شوند
   - خروجی زیپ پشتیبانی: چند سشن اخیر + فایل توضیح session-info.txt
 
-حریم خصوصی: هیچ مقدار خام سلامت (ضربان، اکسیژن و…) در لاگ نوشته
-نمی‌شود. شناسهٔ مچ‌بند در صورت نیاز با mask_mac کوتاه می‌شود و فقط
-بازهٔ اول و آخر مک باقی می‌ماند.
+لاگ کامل است: هیچ مقداری پوشانده نمی‌شود (رمز، توکن، ایمیل، ضربان،
+SpO2 و مک مچ‌بند همه نوشته می‌شوند). فایل خروجی را فقط برای پشتیبانی
+مورد اعتماد بفرستید.
 
 قواعد مثل live.py: فقط کتابخانهٔ استاندارد، هرگز استثنا بیرون نمی‌دهد —
 لاگ نباید خودش برنامه را زمین بزند. متغیرهای محیطی (هر دو املای
@@ -38,7 +38,7 @@ import zipfile
 from datetime import datetime
 
 APP_NAME = "rosetash-health-monitoring"
-VERSION_FALLBACK = "0.8.3"
+VERSION_FALLBACK = "0.8.4"
 
 LOG_PREFIX = "app-"
 MAX_BYTES = 256 * 1024      # سقف حجم هر فایل سشن
@@ -59,32 +59,9 @@ _UI_EVENT_LOCK = threading.Lock()
 _HEADER_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \| (\w+)\s* \| (\S+) \| (.*)$")
 _RANK = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
-_REDACTIONS = (
-    (re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"),
-     r"\1 [REDACTED]"),
-    (re.compile(
-        r"(?i)\b(token|secret|password|passwd|api[_-]?key|authorization|"
-        r"cookie|credential)\b(\s*[:=]\s*)([\"']?)[^\s,;\"']+"),
-     r"\1\2[REDACTED]"),
-    (re.compile(
-        r"(?i)([?&](?:access_token|refresh_token|token|secret|password|"
-        r"api_key|key|code)=)[^&\s]+"),
-     r"\1[REDACTED]"),
-    (re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@"),
-     r"\1[REDACTED]@"),
-    (re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I),
-     "[EMAIL]"),
-    # توکن بات بله: شکل «شناسه:رشته» — هرگز در لاگ یا خروجی نرود
-    (re.compile(r"\b\d{5,}:[A-Za-z0-9_-]{20,}\b"), "[BOT-TOKEN]"),
-)
-
-
 def redact_text(value) -> str:
-    """Redact common credentials and direct identifiers from log text."""
-    text = str(value)
-    for pattern, replacement in _REDACTIONS:
-        text = pattern.sub(replacement, text)
-    return text
+    """متن کامل برمی‌گرداند؛ هیچ مقداری پوشانده نمی‌شود (درخواست کاربر)."""
+    return str(value)
 
 
 class _RedactingFormatter(logging.Formatter):
@@ -127,15 +104,6 @@ def _norm_level(level) -> str:
     """یکسان‌سازی نام سطح — WARN یعنی WARNING."""
     name = str(level or "").upper()
     return "WARNING" if name == "WARN" else name
-
-
-PRIVACY_RULES = [
-    "۱. رمز، توکن، کلید API و توکن ربات بله هرگز در لاگ نوشته نمی‌شود.",
-    "۲. مقدار فرم‌ها، ضربان، SpO2 و هر داده‌ی سلامت فرد در لاگ نیست؛ فقط نتیجه‌ی کار ثبت می‌شود.",
-    "۳. نشانی ایمیل با [EMAIL] پوشانده می‌شود.",
-    "۴. شناسهٔ مچ‌بند (مک) کامل در لاگ ثبت می‌شود؛ این شناسهٔ دستگاه است، نه داده‌ی سلامت.",
-    "۵. نام کارکن و برچسب مچ‌بند هم در لاگ ثبت می‌شود.",
-]
 
 
 def mac_text(mac) -> str:
@@ -217,8 +185,6 @@ def setup(directory=None, force: bool = False):
                 # دو اجرا در همان ثانیه — با شناسهٔ پردازه جدا شود
                 path = os.path.join(d, LOG_PREFIX + ts + "-" + str(os.getpid()) + ".log")
             logger = _make_logger(path)
-            for rule in PRIVACY_RULES:
-                logger.info("قواعد حریم خصوصی لاگ — %s", rule)
             _SESSION.update({
                 "path": path, "logger": logger, "disabled": False,
                 "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -294,32 +260,30 @@ def exception(msg, *args):
 
 
 _EVENT_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
-_EVENT_FORBIDDEN = ("password", "pass", "token", "secret", "value", "phone",
-                    "email", "name", "otp", "code", "pin", "key", "hr", "spo2")
 
 
 def _event_value(key: str, value) -> str:
-    """مقدار کوتاه و بی‌فاصلهٔ یک فیلد رویداد؛ نشانی مچ‌بند ماسک می‌شود."""
+    """مقدار کامل و بی‌فاصلهٔ یک فیلد رویداد (فقط فاصله‌ها به _ تبدیل می‌شوند)."""
     if key.endswith("mac"):
         text = mac_text(value)
     else:
         text = redact_text(value)
     text = re.sub(r"\s+", "_", str(text).strip())
-    return text[:60] or "-"
+    return text or "-"
 
 
 def event(section: str, action: str, ok=None, **fields) -> None:
     """یک خط ساخت‌یافته برای نتیجهٔ یک کار؛ مثلا: event("گیت‌وی", "ذخیره", ok=True, gw="gw-1").
 
-    بخش و کار کوتاه‌اند؛ فیلدها فقط کلیدهای ساده‌اند و کلیدهای حساس
-    (رمز، توکن، مقدار سلامت، نام، ایمیل…) هرگز نوشته نمی‌شوند.
+    بخش و کار کوتاه‌اند؛ فیلدها کلیدهای ساده‌اند. همهٔ مقادیر، از جمله
+    رمز و داده‌های سلامت، کامل نوشته می‌شوند.
     """
     try:
         result = "-" if ok is None else ("ok" if ok else "fail")
         parts = []
         for key in sorted(fields):
             k = str(key).lower()
-            if not _EVENT_KEY_RE.match(k) or any(bad in k for bad in _EVENT_FORBIDDEN):
+            if not _EVENT_KEY_RE.match(k):
                 continue
             parts.append(f"{k}={_event_value(k, fields[key])}")
         head = f"رویداد {_event_value('section', section)} / {_event_value('action', action)} — {result}"
@@ -333,8 +297,8 @@ def event(section: str, action: str, ok=None, **fields) -> None:
 
 
 def ui_interaction(view, event_name: str, control_name: str,
-                   action: str = "", target_id=None) -> None:
-    """Record UI action metadata only; never include submitted values."""
+                   action: str = "", target_id=None, value=None) -> None:
+    """ثبت یک کار روی صفحه؛ مقدار فرم (اگر باشد) هم کامل نوشته می‌شود."""
     global _UI_EVENT_COUNT
     try:
         clean_view = re.sub(r"[^A-Za-z0-9_-]", "", str(view or "unknown"))[:40]
@@ -348,17 +312,11 @@ def ui_interaction(view, event_name: str, control_name: str,
         if not clean_event or not clean_control:
             return
         with _UI_EVENT_LOCK:
-            if clean_event == "on_change":
-                key = (target_id, clean_view, clean_control)
-                now = __import__("time").monotonic()
-                if now - _UI_EVENT_TIMES.get(key, 0.0) < 2.0:
-                    return
-                _UI_EVENT_TIMES[key] = now
-                if len(_UI_EVENT_TIMES) > 512:
-                    _UI_EVENT_TIMES.clear()
             _UI_EVENT_COUNT += 1
-        info("ui-interaction view=%s event=%s control=%s action=%s value=omitted",
-             clean_view, clean_event, clean_control, clean_action or "unspecified")
+        # مقدار فرم کامل و دقیق نوشته می‌شود؛ فقط خط‌شکنی‌ها یک‌خطی می‌شوند
+        shown = "-" if value is None else str(value).replace("\r", "\\r").replace("\n", "\\n")
+        info("ui-interaction view=%s event=%s control=%s action=%s value=[%s]",
+             clean_view, clean_event, clean_control, clean_action or "unspecified", shown)
     except Exception:
         pass
 
@@ -366,6 +324,14 @@ def ui_interaction(view, event_name: str, control_name: str,
 def ui_event_count() -> int:
     with _UI_EVENT_LOCK:
         return _UI_EVENT_COUNT
+
+
+def _control_value(e):
+    """مقدار کنترلی که رویداد را ساخته (متن فرم، وضعیت کلید و…)."""
+    try:
+        return getattr(getattr(e, "control", None), "value", None)
+    except Exception:
+        return None
 
 
 def instrument_ui(root, view: str) -> int:
@@ -407,7 +373,7 @@ def instrument_ui(root, view: str) -> int:
             def _wrap(handler, event, kind, semantic, target):
                 if inspect.iscoroutinefunction(handler):
                     async def _async_handler(e):
-                        ui_interaction(view, event, kind, semantic, target)
+                        ui_interaction(view, event, kind, semantic, target, _control_value(e))
                         try:
                             return await handler(e)
                         except Exception:
@@ -417,7 +383,7 @@ def instrument_ui(root, view: str) -> int:
                     wrapped = _async_handler
                 else:
                     def _handler(e):
-                        ui_interaction(view, event, kind, semantic, target)
+                        ui_interaction(view, event, kind, semantic, target, _control_value(e))
                         try:
                             result = handler(e)
                         except Exception:
@@ -610,7 +576,7 @@ def _session_info_text(directory: str, files) -> str:
         "",
         "هر فایل app-*.log یک اجرای برنامه است؛ تازه‌ترین سشن بیشترین مهر زمانی را دارد.",
         "سطرهای ادامه‌دار بدون مهر زمانی، بدنهٔ traceback سطر بالای خود هستند.",
-    ] + [""] + PRIVACY_RULES) + "\n"
+    ]) + "\n"
 
 
 EXTRA_TAIL_BYTES = 1024 * 1024   # از هر لاگ سرویس فقط انتهای آن (حداکثر ۱ مگابایت)
@@ -716,7 +682,6 @@ def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
                 zf.writestr(name, text)
             zf.writestr("errors-summary.txt", _error_summary(texts))
             zf.writestr("esp32-usb-status.json", json.dumps(_usb_status(), ensure_ascii=False, indent=2))
-            zf.writestr("privacy-rules.txt", "\n".join(PRIVACY_RULES) + "\n")
             zf.writestr(
                 "diagnostics.json",
                 json.dumps(diagnostics_snapshot(view=view), ensure_ascii=False, indent=2),

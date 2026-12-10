@@ -568,6 +568,7 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                 # نشانگر نقشه بدون انتظار برای پیام status بعدی به‌روز شود.
                 temperature, humidity = _sensor_reading(doc)
                 if temperature is not None and humidity is not None:
+                    log(f"temp reply gw={gw} temperature={temperature} humidity={humidity}")
                     c.execute(
                         "INSERT INTO gateways(gw,temperature,humidity) VALUES(?,?,?) "
                         "ON CONFLICT(gw) DO UPDATE SET temperature=excluded.temperature, "
@@ -619,6 +620,8 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                 # دما/رطوبت فقط وقتی پذیرفته می‌شود که هر دو با هم و در بازهٔ
                 # منطقی باشند؛ مقدار ناقص یا بیرون از بازه دور ریخته می‌شود.
                 temperature, humidity = _sensor_reading(doc)
+                if temperature is not None and humidity is not None:
+                    log(f"sensor gw={gw} temperature={temperature} humidity={humidity}")
                 c.execute(
                     "INSERT INTO gateways(gw,zone,fw,ip,rssi,uptime_s,bands_seen,adv_seen,"
                     "last_seen,payload,temperature,humidity) "
@@ -649,6 +652,9 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                  json.dumps(doc.get("bpm") or []), doc.get("n"), doc.get("avg"), payload))
             c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
                       (ts, gw, "health", mac, payload))
+            log(f"health gw={gw} mac={mac} state={doc.get('state')} fail={doc.get('fail')} "
+                f"wearing={doc.get('wearing')} ended={doc.get('ended')} "
+                f"bpm={doc.get('bpm')} n={doc.get('n')} avg={doc.get('avg')}")
         elif leaf == "vitals":
             mac = _norm_mac(doc.get("mac"))
             manual = _manual_result_for(c, gw, {**doc, "mac": mac}, ts)
@@ -673,6 +679,10 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                  json.dumps(doc.get("hrv_raw") or []), payload))
             c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
                       (ts, gw, "vitals", mac, payload))
+            log(f"vitals gw={gw} mac={mac} battery={level} "
+                f"spo2={_decode_spo2(doc.get('spo2_raw'))} spo2_raw={doc.get('spo2_raw')} "
+                f"hrv_raw={doc.get('hrv_raw')} steps={doc.get('steps')} "
+                f"spo2_ack={doc.get('spo2_ack')} hrv_ack={doc.get('hrv_ack')}")
             if manual:
                 measurement_policy.record_spo2(c, gw, {**doc, "mac": mac},
                                                _decode_spo2(doc.get("spo2_raw")), ts)

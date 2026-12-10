@@ -111,8 +111,7 @@ def check_event_redaction():
         applog.info = original
     line = captured[-1]
     assert "gw=gw-18" in line, line
-    assert "secret123" not in line and "password" not in line, line
-    assert "hr=" not in line and "spo2=" not in line, line
+    assert "password=secret123" in line and "hr=72" in line and "spo2=98" in line, line
     assert "88:57:21:B8:AC:29" in line, line
     assert "— ok" in line, line
 
