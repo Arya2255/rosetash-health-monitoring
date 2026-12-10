@@ -1835,13 +1835,25 @@ def _employee_vitals(c: sqlite3.Connection, v, now: float) -> dict | None:
     }
 
 
+def _gateway_zone_map(c: sqlite3.Connection) -> dict:
+    """نام منطقهٔ هر گیت‌وی: اول ثبت گیت‌وی، و اگر خالی بود، نامی که خود گیت‌وی گزارش کرده.
+
+    گیت‌وی‌ای که در ثبت گیت‌وی‌ها منطقه ندارد، با نام منطقهٔ پیام وضعیتش نشان داده می‌شود.
+    """
+    zones = {r["gw"]: r["zone"] for r in c.execute(
+        "SELECT gw, zone FROM gateways WHERE zone IS NOT NULL AND zone <> ''")}
+    for r in c.execute("SELECT gw, zone FROM gateway_registry "
+                       "WHERE kind='installed' AND zone IS NOT NULL AND zone <> ''"):
+        zones[r["gw"]] = r["zone"]
+    return zones
+
+
 def _last_presence_map(c: sqlite3.Connection) -> dict:
     """آخرین دید ثبت‌شدهٔ هر مچ‌بند، حتی وقتی الان خارج از دید گیت‌وی‌هاست."""
+    zones = _gateway_zone_map(c)
     out = {}
-    for r in c.execute(
-            "SELECT b.mac,b.gw,b.rssi,b.seen_at,g.zone FROM bands b "
-            "LEFT JOIN gateway_registry g ON g.gw=b.gw WHERE b.seen_at IS NOT NULL"):
-        out[_norm_mac(r["mac"])] = {"gw": r["gw"], "zone": r["zone"],
+    for r in c.execute("SELECT mac,gw,rssi,seen_at FROM bands WHERE seen_at IS NOT NULL"):
+        out[_norm_mac(r["mac"])] = {"gw": r["gw"], "zone": zones.get(r["gw"]),
                                     "rssi": r["rssi"], "seen_epoch": float(r["seen_at"])}
     return out
 
@@ -1863,7 +1875,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     breg = {r["mac"]: r for r in c.execute("SELECT mac, label FROM band_registry")}
     last_map = _last_presence_map(c)
     seen = _fresh_bands(c, now)
-    zones = {r["gw"]: r["zone"] for r in c.execute("SELECT gw, zone FROM gateway_registry WHERE kind='installed'")}
+    zones = _gateway_zone_map(c)
     health_latest = {}
     for r in c.execute("SELECT * FROM health WHERE ts >= ? ORDER BY ts DESC",
                        (now - HEALTH_TTL,)):
@@ -1961,7 +1973,7 @@ def _bands_known_view(c: sqlite3.Connection, now: float) -> list[dict]:
     reg = {r["mac"]: r for r in c.execute("SELECT * FROM band_registry")}
     historical = {r["mac"]: r for r in c.execute("SELECT * FROM bands")}
     seen = _fresh_bands(c, now)
-    zones = {r["gw"]: r["zone"] for r in c.execute("SELECT gw, zone FROM gateway_registry WHERE kind='installed'")}
+    zones = _gateway_zone_map(c)
     emp = {r["mac"]: r["name"] for r in c.execute("SELECT mac, name FROM employees")}
     rows = []
     for mac in sorted(set(reg) | set(historical) | set(emp)):

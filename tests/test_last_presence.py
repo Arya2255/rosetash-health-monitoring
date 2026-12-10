@@ -54,7 +54,7 @@ c.commit()
 check("هشدار تازه باز شد", len(opened) == 1)
 view = bridge.operational_alert_policy.view(c, NOW)
 alert = view["alerts_active"][0]
-check("هشدار آخرین موقعیت را دارد", alert["last_location"] == GW or alert["last_location"] == "سالن A")
+check("هشدار آخرین موقعیت را دارد", alert["last_location"] == "سالن A")
 check("هشدار زمان آخرین حضور را دارد", alert["last_seen"] is not None)
 check("مکان هشدار همان آخرین موقعیت است", alert["location"] == alert["last_location"])
 
