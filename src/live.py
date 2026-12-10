@@ -627,8 +627,11 @@ def set_gateway_alarm(gw: str, state: str, *, actor: str, notify: bool = False) 
     state = str(state or "").strip().lower()
     if state not in ("on", "off"):
         return False, "وضعیت آژیر باید روشن یا خاموش باشد"
+    # پل بدنهٔ درخواست را با امضا می‌سنجد و «actor» داخل بدنه باید همان امضاکننده باشد؛
+    # بدون آن هر فرمان دستی آژیر با «هویت تأیید نشد» رد می‌شد.
+    actor = str(actor or "").strip().lower()
     return _post_json("/api/gateways/alarm",
-                      {"gw": str(gw or "").strip().lower(), "state": state,
+                      {"actor": actor, "gw": str(gw or "").strip().lower(), "state": state,
                        "notify": bool(notify)}, actor=actor)
 
 
