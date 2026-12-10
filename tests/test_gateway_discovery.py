@@ -253,231 +253,34 @@ def _controls_text(root):
     return "\n".join(values)
 
 
-class GatewayUiDiscoveryTests(unittest.IsolatedAsyncioTestCase):
-    async def test_registered_search_result_keeps_registry_and_heartbeat_status(self):
-        import data
-        app = _GatewayUiApp()
-        found = dict(_DEVICE, ip="10.2.3.4", mqtt_connected=True)
-        registered = dict(found, registered=True, kind="installed",
-                          label="Registered test", online=False, live=False)
-        with patch.object(data, "discover_gateways", return_value=(True, [found])), \
-                patch.object(gateways_ui, "live_gateways",
-                             side_effect=[[registered], [registered]]) as live:
-            page = gateways_ui.gateways_view(app)
-            await _button(page, "gateway:discover").on_click(None)
-            self.assertEqual(live.call_args.kwargs, {"force": True})
-            results = _button(page, "gateway:discovery-results")
-            self.assertNotIn("کشفشده", _controls_text(results))
-            self.assertIn("نصبشده", _controls_text(results))
-            self.assertIn("بروکر MQTT متصل", _controls_text(results))
-            self.assertNotIn("آنلاین", _controls_text(results))
-            self.assertFalse(any(getattr(c, "data", None) == "gateway:define:" + found["gw"]
-                                 for c in _controls(results)))
 
-    async def test_bridge_absence_does_not_show_sample_gateways(self):
-        import data
-        app = _GatewayUiApp()
+class GatewayPageHasNoNetworkDiscoveryTests(unittest.IsolatedAsyncioTestCase):
+    """جستجوی شبکه از صفحهٔ گیت‌وی‌ها حذف شده است؛ فقط دفتر پل نمایش داده می‌شود."""
+
+    async def test_gateways_page_hides_network_search_and_sightings(self):
+        sys.path.insert(0, str(ROOT / "src"))
+        import views.gateways as gateways_ui
+        app = _GatewayUiApp(role="owner")
+        registered = {"gw": "gw-reg", "label": "reg", "registered": True,
+                      "kind": "installed", "online": True}
+        seen = {"gw": "gw-seen", "label": "", "registered": False,
+                "kind": "installed", "network_seen": True, "online": False}
+        unregistered = {"gw": "gw-new", "label": "", "registered": False,
+                        "kind": "installed", "online": True}
+        with patch.object(gateways_ui, "live_gateways",
+                          return_value=[registered, seen, unregistered]):
+            page = gateways_ui.gateways_view(app)
+        self.assertFalse(any(getattr(c, "data", None) == "gateway:discover"
+                             for c in _controls(page)))
+        text = _controls_text(page)
+        self.assertNotIn("کشف شبکهٔ محلی", text)
+        self.assertNotIn("کشف‌شده از شبکه", text)
+        self.assertNotIn("جستجوی گیت‌وی در شبکه", text)
+
+    async def test_bridge_absence_still_shows_honest_message(self):
+        sys.path.insert(0, str(ROOT / "src"))
+        import views.gateways as gateways_ui
+        app = _GatewayUiApp(role="owner")
         with patch.object(gateways_ui, "live_gateways", return_value=None):
             page = gateways_ui.gateways_view(app)
         self.assertIn("پل محلی در دسترس نیست", _controls_text(page))
-        for sample in data.MAP_GATEWAYS:
-            for field in ("gw", "label"):
-                if sample.get(field):
-                    self.assertNotIn(str(sample[field]).replace("\u200c", ""),
-                                     _controls_text(page))
-
-    async def test_only_authenticated_gateway_manager_can_discover_when_bridge_up(self):
-        sys.path.insert(0, str(ROOT / "src"))
-        import views.gateways as gateways_ui
-        for role, logged_in, live, enabled in (
-                ("owner", True, True, True), ("viewer", True, True, False),
-                ("owner", False, True, False), ("owner", True, False, False)):
-            with self.subTest(role=role, logged_in=logged_in, live=live):
-                app = _GatewayUiApp(role=role, live=live)
-                app.state["logged_in"] = logged_in
-                with patch.object(gateways_ui, "live_gateways",
-                                  return_value=[] if live else None):
-                    page = gateways_ui.gateways_view(app)
-                button = _button(page, "gateway:discover")
-                self.assertEqual(button.visible, enabled)
-                self.assertEqual(button.disabled, not enabled)
-
-    async def test_repeated_clicks_send_one_search_and_report_rejection(self):
-        sys.path.insert(0, str(ROOT / "src"))
-        import data
-        import views.gateways as gateways_ui
-        app = _GatewayUiApp()
-        response = threading.Event()
-        entered = threading.Event()
-        calls = []
-
-        def blocked_search(*, actor):
-            calls.append(actor)
-            entered.set()
-            if not response.wait(2):
-                raise TimeoutError("test did not unblock fake discovery")
-            return False, "network discovery failed"
-
-        with patch.object(data, "discover_gateways", side_effect=blocked_search,
-                          create=True), patch.object(gateways_ui, "live_gateways",
-                                                    return_value=[]):
-            page = gateways_ui.gateways_view(app)
-            button = _button(page, "gateway:discover")
-            app.page.tasks.append(asyncio.create_task(button.on_click(None)))
-            app.page.tasks.append(asyncio.create_task(button.on_click(None)))
-            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
-            self.assertTrue(button.disabled)
-            self.assertEqual(calls, ["manager@example.test"])
-            response.set()
-            await asyncio.gather(*app.page.tasks)
-            self.assertEqual(app.rendered, 0)
-            self.assertEqual(button.content, "جستجوی گیت‌وی در شبکه")
-            self.assertIn("network discovery failed", _controls_text(page))
-
-    async def test_stale_completion_does_not_update_replaced_view(self):
-        sys.path.insert(0, str(ROOT / "src"))
-        import data
-        import views.gateways as gateways_ui
-        app = _GatewayUiApp()
-        response = threading.Event()
-        entered = threading.Event()
-
-        def blocked_search(*, actor):
-            entered.set()
-            if not response.wait(2):
-                raise TimeoutError("test did not unblock fake discovery")
-            return True, [{"gw": "gw-test-8", "ip": "10.2.3.4",
-                           "fw": "fw-8", "mac": "02:10:20:30:40:58",
-                           "transport": "ethernet", "mqtt_connected": False}]
-
-        with patch.object(data, "discover_gateways", side_effect=blocked_search,
-                          create=True), patch.object(gateways_ui, "live_gateways",
-                                                    return_value=[]):
-            page = gateways_ui.gateways_view(app)
-            app.page.tasks.append(asyncio.create_task(
-                _button(page, "gateway:discover").on_click(None)))
-            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
-            app.state["view"] = "map"
-            response.set()
-            await asyncio.gather(*app.page.tasks)
-            self.assertEqual(app.rendered, 0)
-            self.assertEqual(app.page.updates, 1)
-
-    async def test_search_counts_only_this_result_and_define_requires_confirmation(self):
-        sys.path.insert(0, str(ROOT / "src"))
-        import data
-        import views.gateways as gateways_ui
-        from components import gateway_form
-
-        found = {"gw": "gw-test-8", "ip": "10.2.3.4", "fw": "fw-8",
-                 "mac": "02:10:20:30:40:58", "transport": "ethernet",
-                 "mqtt_connected": False}
-        live_rows = [dict(found, registered=False, network_seen=False,
-                          network_ip=None, network_mac=None,
-                          network_mqtt_connected=None, online=False, live=False)]
-        app = _GatewayUiApp()
-        app.page.show_dialog = lambda dialog: app.page.dialogs.append(dialog)
-        searches = []
-        form_opened = []
-
-        with patch.object(data, "discover_gateways",
-                          side_effect=lambda *, actor: (searches.append(actor) or
-                                                        (True, [found])), create=True), \
-                patch.object(gateways_ui, "live_gateways", side_effect=[[], live_rows]), \
-                patch.object(gateways_ui, "open_gateway_form",
-                             side_effect=lambda *args, **kwargs:
-                             form_opened.append((args, kwargs))):
-            page = gateways_ui.gateways_view(app)
-            search = _button(page, "gateway:discover")
-            app.page.tasks.append(asyncio.create_task(search.on_click(None)))
-            await asyncio.gather(*app.page.tasks)
-            self.assertEqual(searches, ["manager@example.test"])
-            self.assertIn("۱ گیتوی در شبکه دیده شد", _controls_text(page))
-            self.assertEqual(_controls_text(page).count("گیتوی در شبکه دیده شد"), 1)
-            self.assertIn("بروکر MQTT جدا", _controls_text(page))
-
-            define = _button(page, "gateway:define:gw-test-8")
-            define.on_click(None)
-            self.assertTrue(app.page.dialogs)
-            self.assertFalse(form_opened, "a discovery sighting must not register itself")
-            dialog = app.page.dialogs[-1]
-            self.assertIn("10.2.3.4", _walk_text(dialog))
-            self.assertIn("fw-8", _walk_text(dialog))
-            dialog.actions[1].on_click(None)
-            self.assertEqual(len(form_opened), 1)
-
-    async def test_empty_search_does_not_count_preexisting_network_sightings(self):
-        sys.path.insert(0, str(ROOT / "src"))
-        import data
-        import views.gateways as gateways_ui
-        app = _GatewayUiApp()
-        prior = [{"gw": "gw-old", "network_seen": True, "registered": False}]
-        with patch.object(data, "discover_gateways", return_value=(True, []),
-                          create=True), patch.object(gateways_ui, "live_gateways",
-                                                     side_effect=[prior, prior]):
-            page = gateways_ui.gateways_view(app)
-            app.page.tasks.append(asyncio.create_task(
-                _button(page, "gateway:discover").on_click(None)))
-            await asyncio.gather(*app.page.tasks)
-            self.assertIn("در این جستجو گیتویای پاسخ نداد", _controls_text(page))
-
-
-class _MemoryConnection(Connection):
-    def __init__(self, loop):
-        super().__init__()
-        self.loop = loop
-        self.executor = ThreadPoolExecutor(max_workers=2)
-        self.pubsubhub = PubSubHub(loop, self.executor)
-        self.messages = []
-
-    def encode(self, message):
-        return msgpack.packb(message, default=configure_encode_object_for_msgpack(BaseControl))
-
-    def send_message(self, message):
-        self.messages.append(self.encode(message))
-
-
-class MountedGatewayDiscoveryTests(unittest.IsolatedAsyncioTestCase):
-    async def test_unmounted_or_replaced_view_ignores_late_discovery_result(self):
-        import data
-        for replacement in (False, True):
-            with self.subTest(replacement=replacement):
-                connection = _MemoryConnection(asyncio.get_running_loop())
-                session = Session(connection)
-                connection.encode(session.get_page_patch())
-                app = _GatewayUiApp()
-                app.page = session.page
-                released, entered = threading.Event(), threading.Event()
-
-                def blocked_search(*, actor):
-                    entered.set()
-                    if not released.wait(2):
-                        raise TimeoutError("test did not release discovery")
-                    return True, [dict(_DEVICE)]
-
-                try:
-                    with patch.object(data, "discover_gateways", side_effect=blocked_search), \
-                            patch.object(gateways_ui, "live_gateways", return_value=[]) as live:
-                        root = gateways_ui.gateways_view(app)
-                        app.page.add(root)
-                        button = _button(root, "gateway:discover")
-                        task = asyncio.create_task(session.dispatch_event(button._i, "click", None))
-                        self.assertTrue(await asyncio.to_thread(entered.wait, 1))
-                        self.assertTrue(root._gateway_mounted)
-                        next_root = gateways_ui.gateways_view(app) if replacement else None
-                        app.page.controls = [next_root] if next_root else []
-                        app.page.update()
-                        self.assertTrue(root._gateway_disposed)
-                        released.set()
-                        await asyncio.wait_for(task, 2)
-                        self.assertFalse(any(call.kwargs.get("force") for call in live.call_args_list))
-                        if replacement:
-                            self.assertFalse(_button(next_root, "gateway:discover").disabled)
-                            self.assertFalse(_button(next_root, "gateway:discovery-status").visible)
-                finally:
-                    released.set()
-                    connection.executor.shutdown(wait=True)
-
-
-if __name__ == "__main__":
-    unittest.main()

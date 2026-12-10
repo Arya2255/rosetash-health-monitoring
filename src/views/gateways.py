@@ -6,8 +6,6 @@
 
   - تعریف‌شده‌ها: نام، شناسه، منطقه، آنلاین/آفلاین و
     چیده‌شدن روی نقشه — با ویرایش، حذف و میان‌بر «روی نقشه».
-  - کشف‌شده‌ها: گیت‌وی‌هایی که در شبکه دیده شده‌اند ولی هنوز تعریف نشده‌اند
-    — با دکمهٔ «تعریف» با همان شناسهٔ موجود در شبکه.
   - نبود پل: پیام نبود اطلاعات واقعی — بدون گیت‌وی نمونه.
 
 جابه‌جایی پین‌ها روی نقشه در صفحهٔ «نقشه کارخانه» و حالت «چیدن» انجام
@@ -30,7 +28,6 @@ from components.gateway_form import (
 )
 from components.gateway_diagnostics import gateway_diagnostics_card
 
-_DISCOVERED = "#9AA0A6"
 _BG_OK = "#E6F4EB"
 _BG_WARN = "#FCF0DC"
 _BG_GRAY = "#F1F2F4"
@@ -232,7 +229,7 @@ def _demo_banner():
 
 
 def gateways_view(app):
-    """صفحهٔ «گیت‌وی‌ها» — دفتر گیت‌وی پل + کشف‌شده‌های شبکه."""
+    """صفحهٔ «گیت‌وی‌ها» — دفتر گیت‌وی پل (بدون جستجوی شبکه)."""
     # نقش کاربر
     my_role = app.state.get("role", "viewer")
     can_edit = bool(app.state.get("logged_in") and can_manage_gateways(my_role))
@@ -241,8 +238,6 @@ def gateways_view(app):
     bridge_up = rows is not None
     rows = rows or []
     registered = [r for r in rows if r.get("registered") is not False]
-    discovered = [r for r in rows if r.get("registered") is False
-                  and not r.get("network_seen")]
 
     def _refresh():
         app.render()
@@ -254,14 +249,6 @@ def gateways_view(app):
     # A view token prevents a result arriving after navigation updating stale UI.
     view_token = object()
     app.state["gateway_discovery_view_token"] = view_token
-    discovery_status = txt("", size=12, font=FONT, color=TEXT_MUTED, visible=False,
-                           data="gateway:discovery-status")
-    discovered_rows = [r for r in rows if r.get("network_seen")
-                       and r.get("registered") is False]
-    discovery_error = txt("", size=12, font=FONT, color=OFFLINE, visible=False,
-                          data="gateway:discovery-error")
-    discovery_list = ft.Column([], spacing=8, data="gateway:discovery-results")
-    discovery_busy = {"value": False}
     origin_view = app.state.get("view")
     origin_actor = app.state.get("admin_email")
 
@@ -281,137 +268,6 @@ def gateways_view(app):
                 and app.state.get("role", "viewer") == my_role
                 and bool(app.state.get("logged_in")
                          and can_manage_gateways(app.state.get("role", ""))))
-
-    def _draw_discovered(items):
-        discovery_list.controls = []
-        for item in items:
-            # Overlay discovery metadata without changing this gateway's actual
-            # registry state or MQTT-heartbeat status.
-            network_item = dict(item)
-            network_item["network_seen"] = True
-            network_item["network_mqtt_connected"] = item.get(
-                "network_mqtt_connected", item.get("mqtt_connected"))
-            network_item["network_ip"] = item.get("network_ip", item.get("ip"))
-            network_item["network_mac"] = item.get("network_mac", item.get("mac"))
-            define = None
-            if can_edit and item.get("registered") is not True:
-                def define_from_network(e, item=item):
-                    if _discovery_is_current() and not discovery_busy["value"]:
-                        _confirm_network_define(app, item, rows, _refresh,
-                                                _discovery_is_current)
-
-                define = define_from_network
-            discovery_list.controls.append(_gw_card_row(
-                network_item, actions=False, can_edit=can_edit, on_define=define))
-
-    _draw_discovered(discovered_rows)
-
-    async def _discover_gateways(e):
-        nonlocal rows
-        if not _discovery_is_current() or discovery_busy["value"]:
-            return
-        if not bridge_up:
-            return
-        discovery_busy["value"] = True
-        discover_btn.disabled = True
-        discovery_status.value = "در حال جستجوی گیت‌وی‌های شبکه…"
-        discovery_status.visible = True
-        discovery_error.visible = False
-        discovery_error.value = ""
-        discovery_list.controls = []
-        app.page.update()
-        try:
-            discover = getattr(gateway_data, "discover_gateways", None)
-            if not callable(discover):
-                discovery_error.value = "جستجوی شبکه هنوز از لایهٔ داده در دسترس نیست."
-                discovery_error.visible = True
-                discovery_status.value = "جستجوی شبکه کامل نشد."
-                return
-            result = await asyncio.to_thread(discover, actor=origin_actor)
-            if not _discovery_is_current():
-                return
-            if not isinstance(result, tuple) or len(result) != 2:
-                discovery_error.value = "پاسخ پل برای جستجوی گیت‌وی معتبر نیست"
-                discovery_error.visible = True
-                discovery_status.value = "جستجوی شبکه کامل نشد."
-                return
-            ok, devices = result
-            if not ok or not isinstance(devices, list):
-                discovery_error.value = str(devices or "جستجوی شبکه ناموفق بود")
-                discovery_error.visible = True
-                discovery_status.value = "جستجوی شبکه کامل نشد."
-                return
-            # Read the persisted network observation back through the data facade.
-            fresh = await asyncio.to_thread(live_gateways, force=True)
-            if not _discovery_is_current():
-                return
-            if fresh is None:
-                discovery_error.value = "مشاهدهٔ جستجو ذخیره شد، اما تازه‌سازی پل شکست خورد."
-                discovery_error.visible = True
-                discovery_status.value = "نتیجهٔ تازه از پل در دسترس نیست."
-                return
-            current_rows = list(fresh)
-            rows = current_rows
-            current_by_gw = {str(row.get("gw")): row for row in current_rows}
-            displayed = []
-            seen_gws = set()
-            for device in devices or []:
-                if not isinstance(device, dict) or not device.get("gw"):
-                    continue
-                gid = str(device["gw"])
-                if gid in seen_gws:
-                    continue
-                seen_gws.add(gid)
-                merged = dict(current_by_gw.get(gid) or {})
-                if gid not in current_by_gw:
-                    merged.update({"registered": False, "kind": "installed"})
-                merged.update({
-                    "gw": gid,
-                    "network_seen": True,
-                    "network_ip": device.get("ip"),
-                    "network_mac": device.get("mac"),
-                    "network_mqtt_connected": device.get("mqtt_connected"),
-                })
-                if device.get("fw"):
-                    merged["network_fw"] = device["fw"]
-                displayed.append(merged)
-            _draw_discovered(displayed)
-            discovery_status.value = (
-                f"{fa_num(len(displayed))} گیت‌وی در شبکه دیده شد."
-                if displayed else "در این جستجو گیت‌وی‌ای پاسخ نداد.")
-        except Exception:
-            if _discovery_is_current():
-                discovery_error.value = "جستجوی گیت‌وی انجام نشد؛ اتصال پل را بررسی کنید."
-                discovery_error.visible = True
-                discovery_status.value = "جستجوی شبکه کامل نشد."
-        finally:
-            if _discovery_is_current():
-                discovery_busy["value"] = False
-                discover_btn.disabled = False
-                app.page.update()
-
-    discover_btn = ft.Button(
-        "جستجوی گیت‌وی در شبکه", icon=ft.Icons.SEARCH, data="gateway:discover",
-        disabled=not (bridge_up and can_edit), visible=bridge_up and can_edit,
-        tooltip=(None if bridge_up and can_edit else
-                 "فقط مدیر گیت‌وی‌ها می‌تواند جستجو کند" if not can_edit else
-                 "برای جستجو، پل محلی باید در دسترس باشد"),
-        style=ft.ButtonStyle(
-            bgcolor=WHITE, color=INK,
-            shape=ft.RoundedRectangleBorder(radius=R_BTN),
-            side=ft.BorderSide(1, BORDER),
-        ),
-        on_click=_discover_gateways if can_edit else None,
-    )
-    discovery_card = card(ft.Column([
-        ft.Row([
-            ft.Icon(ft.Icons.WIFI_TETHERING, size=16, color=INK),
-            txt("کشف شبکهٔ محلی", size=14, font=FONT_B, color=INK),
-            ft.Container(expand=True),
-            discover_btn,
-        ], spacing=8),
-        discovery_status, discovery_error, discovery_list,
-    ], spacing=8), pad=12)
 
     new_btn = ft.Button(
         "گیت‌وی جدید",
@@ -501,63 +357,11 @@ def gateways_view(app):
         list_col,
     ], spacing=10), pad=14)
 
-    # ── کشف‌شده‌های شبکه ──
-    blocks = [header, discovery_card,
-              gateway_diagnostics_card(app, rows, _discovery_is_current)]
+    blocks = [header, gateway_diagnostics_card(app, rows, _discovery_is_current)]
     if not bridge_up:
         blocks.append(_demo_banner())
     blocks.append(counters)
     blocks.append(registered_card)
-    if discovered:
-        disc_col = ft.Column([], spacing=8)
-        for item in discovered:
-            gid = str(item.get("gw") or "")
-
-            def _define(e, gid=gid, item=item):
-                if not _discovery_is_current():
-                    return
-                open_gateway_form(
-                    app, gw=gid,
-                    row={"gw": gid, "kind": "installed",
-                         "zone": item.get("zone") or ""},
-                    rows=rows, on_saved=_refresh)
-
-            sub = "این گیت‌وی داده می‌فرستد ولی هنوز تعریف نشده"
-            if item.get("zone"):
-                sub += f" — منطقهٔ {item['zone']}"
-            disc_col.controls.append(ft.Container(
-                content=ft.Row([
-                    ft.Container(
-                        width=34, height=34, border_radius=10, bgcolor=_BG_GRAY,
-                        alignment=ft.alignment.Alignment(0, 0),
-                        content=ft.Icon(ft.Icons.WIFI_TETHERING, size=18,
-                                        color=_DISCOVERED),
-                    ),
-                    ft.Column([
-                        txt(gid, size=13.5, font=FONT_MED, color=INK),
-                        txt(sub + " — تعریفش کن تا روی نقشه جا بگیرد.",
-                            size=11, font=FONT, color=TEXT_MUTED),
-                    ], spacing=2, expand=True),
-                    ft.Button(
-                        "تعریف", icon=ft.Icons.ADD,
-                        style=ft.ButtonStyle(
-                            bgcolor=WHITE, color=INK,
-                            shape=ft.RoundedRectangleBorder(radius=R_BTN),
-                            side=ft.BorderSide(1, BORDER),
-                        ),
-                        disabled=not can_edit,
-                        on_click=_define if can_edit else None),
-                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                bgcolor=WHITE, border_radius=R_CARD,
-                border=ft.Border.all(1, BORDER), shadow=SHADOW, padding=12))
-        blocks.append(card(ft.Column([
-            ft.Row([
-                ft.Icon(ft.Icons.WIFI_TETHERING, size=16, color=WARN),
-                txt("کشف‌شده از شبکه — هنوز تعریف نشده", size=14,
-                    font=FONT_B, color=INK),
-            ], spacing=6),
-            disc_col,
-        ], spacing=10), pad=14))
 
     # ── میان‌بر نقشه ──
     blocks.append(card(ft.Row([
