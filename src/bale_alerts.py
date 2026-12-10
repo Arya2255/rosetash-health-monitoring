@@ -39,17 +39,19 @@ def _save_seen(ids: list[str]) -> None:
         applog.warning("ذخیرهٔ فهرست هشدارهای ارسال‌شده به بله انجام نشد")
 
 
-def _message(episode: dict, name: str) -> str:
+def _message(episode: dict, name: str, location: str = "") -> str:
     when = datetime.fromtimestamp(float(episode.get("opened_at") or 0)).strftime("%Y-%m-%d %H:%M")
     place = " — ".join(p for p in (episode.get("dept"), episode.get("line")) if p) or "نامشخص"
     lines = [f"هشدار: {episode.get('issue') or 'نامشخص'}", f"واحد: {place}"]
     if name:
         lines.append(f"فرد: {name}")
+    lines.append(f"آخرین موقعیت: {location or 'نامشخص'}")
     lines.append(f"زمان: {when}")
     return "\n".join(lines)
 
 
-def notify_new_episodes(episodes: dict, names_by_mac: dict | None = None, extra=()) -> int:
+def notify_new_episodes(episodes: dict, names_by_mac: dict | None = None, extra=(),
+                        places_by_mac: dict | None = None) -> int:
     """هشدارهای تازه را می‌فرستد؛ تعداد ارسال‌های موفق را برمی‌گرداند.
 
     بار اول (فایل فهرست نیست) فقط علامت‌گذاری می‌شود؛ هشدارهای قدیمی‌تر از
@@ -58,7 +60,7 @@ def notify_new_episodes(episodes: dict, names_by_mac: dict | None = None, extra=
     if not _LOCK.acquire(blocking=False):
         return 0
     try:
-        return _notify(episodes, names_by_mac, extra)
+        return _notify(episodes, names_by_mac, extra, places_by_mac)
     finally:
         _LOCK.release()
 
@@ -87,7 +89,7 @@ def notify_text(text: str, kind: str = "هشدار", extra=()) -> int:
     return sent
 
 
-def _notify(episodes: dict, names_by_mac: dict | None, extra=()) -> int:
+def _notify(episodes: dict, names_by_mac: dict | None, extra=(), places_by_mac=None) -> int:
     if not get_bale_token():
         return 0
     targets = _all_targets(extra)
@@ -103,7 +105,8 @@ def _notify(episodes: dict, names_by_mac: dict | None, extra=()) -> int:
             continue
         if not first_run:
             name = (names_by_mac or {}).get(str(episode.get("source_mac") or "").lower(), "")
-            text = _message(episode, name)
+            place = (places_by_mac or {}).get(str(episode.get("source_mac") or "").lower(), "")
+            text = _message(episode, name, place)
             for target in targets:
                 if bale.send_and_log(target["id"], text, kind=str(episode.get("issue") or "هشدار")):
                     sent += 1

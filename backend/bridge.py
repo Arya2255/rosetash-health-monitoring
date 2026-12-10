@@ -2341,11 +2341,30 @@ def _vibration_limit(capabilities: dict) -> int:
     return 0
 
 
-def _start_bale_notify(episodes: dict, names: dict, extra: list | None = None) -> None:
+def _bale_place(person: dict) -> str:
+    """موقعیت برای پیام بله: زون فعلی اگر در دید است، وگرنه آخرین دید با ساعت."""
+    if not isinstance(person, dict):
+        return ""
+    zone = str(person.get("zone") or "").strip()
+    if zone and person.get("location"):
+        return f"{zone} (در دید گیت‌وی)"
+    last = person.get("last_presence") if isinstance(person.get("last_presence"), dict) else {}
+    place = str(last.get("zone") or last.get("gw") or "").strip()
+    epoch = last.get("seen_epoch")
+    if not place:
+        return ""
+    if isinstance(epoch, (int, float)) and epoch > 0:
+        return f"{place} — ساعت {datetime.fromtimestamp(epoch).strftime('%H:%M')}"
+    return place
+
+
+def _start_bale_notify(episodes: dict, names: dict, extra: list | None = None,
+                       places: dict | None = None) -> None:
     """هشدار بله در رشتهٔ جدا؛ حلقهٔ هشدار منتظر شبکه نمی‌ماند."""
     def _run():
         try:
-            bale_alerts.notify_new_episodes(episodes, names, extra=extra or ())
+            bale_alerts.notify_new_episodes(episodes, names, extra=extra or (),
+                                            places_by_mac=places or {})
         except Exception:
             applog.warning("ارسال هشدار به بله ناموفق بود")
     threading.Thread(target=_run, name="bale-notify", daemon=True).start()
@@ -2371,7 +2390,8 @@ def dispatch_alert_notifications(now: float | None = None) -> dict:
             _start_bale_notify({k: dict(v) for k, v in episodes.items()
                                 if v["source_group"] != "gateway"}, {
                 str(e.get("mac") or "").lower(): str(e.get("name") or "")
-                for e in employees if e.get("name")}, staff_targets)
+                for e in employees if e.get("name")}, staff_targets, {
+                str(e.get("mac") or "").lower(): _bale_place(e) for e in employees})
             by_mac = {str(row.get("mac") or "").lower(): row for row in employees}
             for episode in episodes.values():
                 if episode["source_group"] == "gateway":
@@ -2753,8 +2773,9 @@ def _publish_alarm(gw: str, state: str, actor: str) -> tuple[bool, str]:
     return True, ""
 
 
-def _start_gas_bale(label: str, extra: list | None = None) -> None:
-    text = f"هشدار نشت گاز — {label}\nآژیر گیت‌وی به‌صورت خودکار روشن شد."
+def _start_gas_bale(label: str, extra: list | None = None, zone: str = "") -> None:
+    place = f"\nآخرین موقعیت: {zone or 'نامشخص'}"
+    text = f"هشدار نشت گاز — {label}{place}\nآژیر گیت‌وی به‌صورت خودکار روشن شد."
 
     def _run():
         try:
@@ -2797,7 +2818,7 @@ def dispatch_gas_siren(now: float | None = None) -> dict:
         _gas_siren_latched.add(gw)
         actions[gw] = "on"
         log(f"gas detected gw={gw}: auto siren ON")
-        _start_gas_bale(row.get("label") or gw, staff_targets)
+        _start_gas_bale(row.get("label") or gw, staff_targets, row.get("zone") or "")
     return actions
 
 

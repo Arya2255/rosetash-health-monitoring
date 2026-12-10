@@ -171,6 +171,24 @@ class App:
             self._apply_chrome()
             self.render()
 
+    def _alert_count(self):
+        """همان هشدارهایی که صفحهٔ هشدارها نشان می‌دهد (باز یا تأییدشده)."""
+        return len([a for a in self.alerts_active
+                    if a.get("status", "open") in ("open", "acknowledged")])
+
+    def refresh_nav_badge(self):
+        """عدد قرمز «هشدارها» را بدون عوض‌کردن بخش به‌روز می‌کند."""
+        holder = (self.ui or {}).get("sidebar")
+        if self.mode != "desktop" or holder is None:
+            return
+        try:
+            holder.content = build_sidebar(
+                active_navigation_view(self.state["view"], ensure_profile_origin(self.state)),
+                self.go, self._alert_count(), role=self._navigation_role())
+            holder.update()
+        except Exception as exc:
+            applog.warning("به‌روزرسانی عدد هشدارها در منو ناموفق — %s", str(exc)[:120])
+
     def open_menu(self, e=None):
         """منوی کشویی موبایل — با آیتم‌های همیشگی و وضعیت فعال جاری."""
         def _nav(key):
@@ -184,7 +202,7 @@ class App:
             self.page.drawer = build_drawer(
                 active_navigation_view(
                     self.state["view"], ensure_profile_origin(self.state)),
-                _nav, len(self.alerts_active), role=self._navigation_role())
+                _nav, self._alert_count(), role=self._navigation_role())
             self.page.update()
         except Exception:
             pass
@@ -333,7 +351,7 @@ class App:
                 holder.content = build_sidebar(
                     active_navigation_view(
                         self.state["view"], ensure_profile_origin(self.state)),
-                    self.go, len(self.alerts_active), role=self._navigation_role())
+                    self.go, self._alert_count(), role=self._navigation_role())
         builder = BUILDERS.get(self.state["view"], dashboard_view)
         try:
             self.content_holder.content = builder(self)
@@ -674,6 +692,7 @@ def main(page: ft.Page):
     async def clock_loop():
         last_check = 0.0
         last_alert_check = 0.0
+        last_badge = None
         last_lock_check = -1e9
         last_lock_logged = None
         previous_online = None
@@ -697,6 +716,10 @@ def main(page: ft.Page):
                 if now - last_alert_check >= 5:
                     last_alert_check = now
                     await asyncio.to_thread(app.refresh_live_alerts)
+                    count = app._alert_count()
+                    if count != last_badge:
+                        last_badge = count
+                        app.refresh_nav_badge()
                 if now - last_check >= 5:
                     last_check = now
                     # تورِ اطمینانِ چیدمان — اگر عرض صفحه بی‌رویداد عوض شده

@@ -292,8 +292,8 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
         rm_btn.visible = bool(photo_state["bytes"]
                               or (cur_url and not photo_state["cleared"]))
 
-    def _on_pick_result(e: ft.FilePickerResultEvent):
-        files = e.files or []
+    def _on_pick_result(files):
+        files = files or []
         if not files:
             return
         f = files[0]
@@ -325,7 +325,9 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
         _refresh_photo()
         _update()
 
-    def _pick(e):
+    async def _pick(e):
+        # Flet 1.x: pick_files کوروتین است و فهرست فایل‌ها را برمی‌گرداند؛
+        # بدون await هیچ پنجره‌ای باز نمی‌شد و خطایی هم دیده نمی‌شد.
         fp = getattr(app, "_file_picker", None)
         if fp is None:
             fp = ft.FilePicker()
@@ -334,14 +336,16 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
                 app.page.services.append(fp)
             except Exception:
                 pass
-        fp.on_result = _on_pick_result
         try:
-            fp.pick_files(dialog_title="انتخاب عکس پرسنلی",
-                          allow_multiple=False,
-                          file_type=ft.FilePickerFileType.IMAGE,
-                          with_data=True)
-        except Exception:
-            _err("انتخابگر فایل در این حالت پشتیبانی نمی‌شود")
+            files = await fp.pick_files(dialog_title="انتخاب عکس پرسنلی",
+                                        allow_multiple=False,
+                                        file_type=ft.FilePickerFileType.IMAGE,
+                                        with_data=True)
+        except Exception as exc:
+            applog.warning("انتخاب عکس کارکن ناموفق — %s", str(exc)[:160])
+            _err("انتخابگر فایل باز نشد؛ دوباره امتحان کن")
+            return
+        _on_pick_result(files)
 
     def _remove_photo(e):
         photo_state["bytes"] = None
