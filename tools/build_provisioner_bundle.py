@@ -91,6 +91,7 @@ def arduino_cli() -> str:
 
 def mklittlefs() -> str:
     cands = [
+        DIST / "tools" / "windows-amd64" / "mklittlefs.exe",
         DIST / "tools" / "linux-x86_64" / "mklittlefs",
         *sorted(glob.glob(str(Path.home() / ".arduino15" / "packages" / "esp32"
                                   / "tools" / "mklittlefs" / "*" / "mklittlefs"))),

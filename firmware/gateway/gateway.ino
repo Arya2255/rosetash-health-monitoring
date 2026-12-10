@@ -90,6 +90,7 @@ static MqttLink mqtt;
 static uint32_t last_presence_ms = 0;
 static uint32_t last_status_ms = 0;
 static uint32_t last_dht_read_ms = 0;
+static const uint32_t kSensorPeriodMs = 2000;  // DHT11 minimum sample gap
 static bool dht_read_done = false;
 static bool dht_valid = false;
 static float dht_temperature = 0.0f;
@@ -164,8 +165,8 @@ static void pickNextBand() {
 
 // خواندن سنسور DHT11.
 //
-// DHT11 برای دو خوانش پیاپی حداقل ۲ ثانیه فاصله می‌خواهد. پنجرهٔ سلامت
-// پیش‌فرض هر ۱۰ دقیقه باز می‌شود، پس در هر پنجره یک نمونهٔ تازه داریم.
+// DHT11 برای دو خوانش پیاپی حداقل ۲ ثانیه فاصله می‌خواهد. حلقهٔ اصلی هر
+// ۲ ثانیه یک خوانش تازه می‌گیرد (مستقل از پنجرهٔ سلامت ۱۰ دقیقه‌ای).
 // اگر درخواستی زودتر از ۲ ثانیه بعد از خوانش قبلی برسد، به‌جای خواندن
 // ناموفق آخرین مقدار معتبر (حداکثر ۲ ثانیه کهنه) دوباره به‌کار می‌رود.
 //
@@ -307,6 +308,21 @@ void loop() {
     last_presence_ms = now;
     ble.pruneStale(now, 60000);
     mqtt.publishPresence(ble);
+  }
+
+  // B0) دما و رطوبت: خوانش هر ۲ ثانیه، مستقل از پنجرهٔ سلامت. اگر مقدار
+  // عوض شود، status فوری می‌رود تا برنامه زود به‌روز شود.
+  if (!dht_read_done || uint32_t(now - last_dht_read_ms) >= kSensorPeriodMs) {
+    const float prev_t = dht_temperature;
+    const float prev_h = dht_humidity;
+    const bool prev_valid = dht_valid;
+    if (readDht(now) == 1) {
+      mqtt.setSensorReading(true, dht_temperature, dht_humidity);
+      if (!prev_valid || fabsf(dht_temperature - prev_t) >= 0.05f ||
+          fabsf(dht_humidity - prev_h) >= 0.05f) {
+        mqtt.requestStatusPublish();
+      }
+    }
   }
 
   // B) sequential health windows. No catch-up overlap when a cycle overruns.
