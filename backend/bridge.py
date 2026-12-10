@@ -821,7 +821,7 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
             c.execute("UPDATE employees SET staff_group=? WHERE mac=?", (doc["staff_group"], mac))
         c.execute("UPDATE band_registry SET inactive_since=NULL WHERE mac=?", (mac,))
         c.commit()
-    log(f"employee saved mac={mac}")
+    log(f"employee saved mac={mac} name={name!r}")
     _scan_policy_wake.set()
     return True, ""
 
@@ -1028,8 +1028,10 @@ def remove_employee(mac) -> tuple[bool, str]:
         return False, "invalid mac"
     with _lock:
         c = db()
-        if c.execute("SELECT 1 FROM employees WHERE mac=?", (mac,)).fetchone() is None:
+        emp_row = c.execute("SELECT name FROM employees WHERE mac=?", (mac,)).fetchone()
+        if emp_row is None:
             return False, "not found"
+        emp_name = emp_row[0] or ""
         now = time.time()
         with c:
             c.execute("INSERT INTO band_registry(mac,label,note,created_at,updated_at,inactive_since) "
@@ -1043,7 +1045,7 @@ def remove_employee(mac) -> tuple[bool, str]:
                           "bands", "band_observations", "manual_measurements"):
                 c.execute("DELETE FROM " + table + " WHERE mac=?", (mac,))
     _delete_photos(mac)
-    log(f"employee removed mac={mac}")
+    log(f"employee removed mac={mac} name={emp_name!r}")
     _scan_policy_wake.set()
     return True, ""
 
@@ -1178,7 +1180,7 @@ def upsert_band(doc: dict) -> tuple[bool, str]:
             "updated_at=excluded.updated_at",
             (mac, label, note, now, now))
         c.commit()
-    log(f"band saved mac={mac}")
+    log(f"band saved mac={mac} label={label!r}")
     return True, ""
 
 
@@ -1193,11 +1195,13 @@ def remove_band(mac) -> tuple[bool, str]:
                         (mac,)).fetchone()
         if emp is not None:
             return False, "assigned"
+        band_row = c.execute("SELECT label FROM band_registry WHERE mac=?", (mac,)).fetchone()
+        band_label = (band_row[0] if band_row is not None else "") or ""
         cur = c.execute("DELETE FROM band_registry WHERE mac=?", (mac,))
         c.commit()
     if cur.rowcount == 0:
         return False, "not found"
-    log(f"band removed mac={mac}")
+    log(f"band removed mac={mac} label={band_label!r}")
     return True, ""
 
 

@@ -116,7 +116,8 @@ def employees_view(app):
             "mac": employee["mac"], "actor": app.state["admin_email"],
             "scan_paused": paused,
         })
-        applog.event("پایش کارکن", "توقف" if paused else "فعال", ok=ok, mac=employee.get("mac"))
+        applog.event("پایش کارکن", "توقف" if paused else "فعال", ok=ok, mac=employee.get("mac"),
+                     worker=employee.get("name") or "")
         app.snack(("پایش متوقف شد؛ تا فعال‌سازی دستی متوقف می‌ماند" if paused else
                    "توقف دستی برداشته شد؛ پایش تابع ساعت کاری است") if ok else error)
         if ok:
