@@ -38,7 +38,7 @@ import zipfile
 from datetime import datetime
 
 APP_NAME = "rosetash-health-monitoring"
-VERSION_FALLBACK = "0.8.1"
+VERSION_FALLBACK = "0.8.2"
 
 LOG_PREFIX = "app-"
 MAX_BYTES = 256 * 1024      # سقف حجم هر فایل سشن
@@ -70,10 +70,10 @@ _REDACTIONS = (
         r"(?i)([?&](?:access_token|refresh_token|token|secret|password|"
         r"api_key|key|code)=)[^&\s]+"),
      r"\1[REDACTED]"),
-    (re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I),
-     "[EMAIL]"),
     (re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@"),
      r"\1[REDACTED]@"),
+    (re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I),
+     "[EMAIL]"),
     # توکن بات بله: شکل «شناسه:رشته» — هرگز در لاگ یا خروجی نرود
     (re.compile(r"\b\d{5,}:[A-Za-z0-9_-]{20,}\b"), "[BOT-TOKEN]"),
 )
