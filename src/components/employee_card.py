@@ -7,7 +7,7 @@ from theme import (
     BORDER, DANGER, DANGER_BG, FONT, FONT_B, FONT_MED, FONT_SB, INFO, INK,
     R_CARD, TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_num, txt,
 )
-from components.common import ISSUE_LABELS, SHADOW, avatar_circle, rel_age, status_chip
+from components.common import ISSUE_LABELS, SHADOW, avatar_circle, clock_text, rel_age, status_chip
 from components.monitoring import monitoring_reason_text
 
 STATUS_ORDER = {"danger": 0, "warn": 1, "ok": 2, "off": 3}
@@ -40,9 +40,9 @@ def employee_card(emp, on_click):
     seen_text = rel_age(emp.get("last_seen_age_s"))
     last = emp.get("last_presence") or {}
     if not emp.get("present") and last:
-        # خارج از دید: آخرین منطقه و زمان حضور ثبت‌شده نشان داده می‌شود
+        # خارج از دید: آخرین منطقه و ساعت دقیق آخرین حضور نشان داده می‌شود
         location = last.get("zone") or last.get("gw") or "—"
-        seen_text = "آخرین حضور " + seen_text
+        seen_text = "آخرین حضور " + clock_text(last.get("seen_at"))
     note = " — ".join(str(ISSUE_LABELS.get(i) or i) for i in (emp.get("issues") or []))
     monitor_text = monitoring_reason_text(emp)
 

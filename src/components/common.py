@@ -160,6 +160,21 @@ ISSUE_LABELS = {
 }
 
 
+def clock_text(iso_value):
+    """زمان دقیق یک رویداد به متن فارسی — «۱۲:۴۵» امروز، «۱۴۰۵-۰۹-۱۹ ۱۲:۴۵» بقیه."""
+    if not iso_value:
+        return "—"
+    from datetime import datetime
+    try:
+        moment = datetime.fromisoformat(str(iso_value)).astimezone()
+    except ValueError:
+        return "—"
+    now = datetime.now().astimezone()
+    text = (moment.strftime("%H:%M") if moment.date() == now.date()
+            else moment.strftime("%Y-%m-%d %H:%M"))
+    return fa_num(text)
+
+
 def rel_age(seconds):
     """سن رؤیت به متن کوتاه — «۷ ثانیه پیش»."""
     if seconds is None:

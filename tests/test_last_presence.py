@@ -72,3 +72,16 @@ person2 = dict(emp, mac=MAC2, name="مریم احمدی", status="warn",
                last_presence=dict(emp["last_presence"]))
 view2 = bridge._sync_operational_alerts(c, [person, person2], [], NOW + 4)
 check("پل هشدار تازه را از مسیر همگام‌سازی ثبت کرد", len(view2["alerts_active"]) == 2)
+
+# ساعت دقیق آخرین حضور (نه «۱۵ دقیقه پیش») برای کارت و داشبورد
+check("آخرین حضور زمان ISO دارد", (emp.get("last_presence") or {}).get("seen_at") is not None)
+sys.path.insert(0, os.path.join(ROOT, "src"))
+from datetime import datetime  # noqa: E402
+from components import common  # noqa: E402
+stamp = datetime.now().astimezone().replace(hour=9, minute=5, second=0, microsecond=0)
+check("امروز فقط ساعت نمایش داده می‌شود", common.clock_text(stamp.isoformat()) == "۰۹:۰۵")
+from datetime import timedelta  # noqa: E402
+older = (stamp - timedelta(days=2)).isoformat()
+check("روز دیگر تاریخ هم نمایش داده می‌شود", "-" in common.clock_text(older)
+      and common.clock_text(older).endswith(common.fa_num(stamp.strftime("%H:%M"))))
+check("مقدار خالی خط تیره است", common.clock_text(None) == "—")
