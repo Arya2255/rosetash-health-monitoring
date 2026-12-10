@@ -40,6 +40,12 @@ class BleCentral {
 
   void begin(uint16_t scan_interval_ms, uint16_t scan_window_ms,
              uint32_t measure_timeout_ms);
+  // Second instance for manual HR/SpO2: its own worker and GATT client, no scan.
+  // Runs beside the scheduled scan; NimBLE is initialised once by begin().
+  void beginManual(uint32_t measure_timeout_ms);
+  // Scan lane forwards policy changes to the manual lane.
+  void linkManual(BleCentral* manual) { manual_lane_ = manual; }
+  bool importSighting(const Sighting& src);
 
   void setScanPolicy(const roztash::ScanPolicy& policy, uint32_t received_ms);
   void stopScanPolicy();
@@ -149,6 +155,8 @@ class BleCentral {
   void workerLoop();
   void finishJob(JobState st, Fail f);
   NimBLEClient* clientFor(const NimBLEAddress& addr);
+  bool connectGated(NimBLEClient* c, const NimBLEAddress& addr, bool discover);
+  BleCentral* manual_lane_ = nullptr;
 
   // sightings — mutated from the BLE task, guarded by mux_
   Sighting sightings_[kMaxBands]{};

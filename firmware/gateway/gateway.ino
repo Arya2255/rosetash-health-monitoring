@@ -29,7 +29,7 @@
 #include "discovery.h"
 #include "broker_discovery_retry.h"
 
-const char* kFwVersion = "0.5.6-dht11";
+const char* kFwVersion = "0.5.7-manual-parallel";
 
 // ── سیم‌بندی ──
 // W5500 از پین‌های ۹ تا ۱۳ استفاده می‌کند. سه ماژول زیر روی پین‌های آزاد:
@@ -84,6 +84,7 @@ static const uint16_t kVitalsEveryN = 1;
 
 static GatewayConfig cfg;
 static BleCentral ble;
+static BleCentral ble_manual;  // manual HR/SpO2 lane: own connection beside the scan
 static MqttLink mqtt;
 
 static uint32_t last_presence_ms = 0;
@@ -139,10 +140,19 @@ static void resolveMqttHost() {
 
 // Consume one assigned MAC, even when absent or a connection fails. Advancing
 // by MAC snapshot avoids slot reuse/expiry making an employee repeat or vanish.
+// A band is held by a lane from job start until its result is cleared.
+static bool bandHeld(const BleCentral& lane, const char* mac) {
+  return (lane.healthBusy() || lane.jobFinished()) && strcmp(lane.jobMac(), mac) == 0;
+}
+
 static void pickNextBand() {
   roztash::PolicyMac mac{};
   const uint32_t now = millis();
   if (!health_schedule.next(mqtt.policy(), now, mac)) return;
+  if (bandHeld(ble_manual, mac.data())) {
+    mqtt.publishEvent("measure_fail", mac.data(), "band_busy_manual");
+    return;
+  }
   if (!ble.hasFreshSighting(mac.data(), now)) {
     mqtt.publishEvent("measure_unavailable", mac.data(), "no fresh advertisement within 60s");
     return;
@@ -194,6 +204,8 @@ static void setupWatchdog() {
 static void normalBegin() {
   ble.begin(cfg.scan_interval_ms, cfg.scan_window_ms,
             (uint32_t)cfg.measure_timeout_s * 1000UL);
+  ble.linkManual(&ble_manual);
+  ble_manual.beginManual((uint32_t)cfg.measure_timeout_s * 1000UL);
 
   // سنسور دما و رطوبت DHT11 — پین داده با مقاومت بالاکش (pull-up) بیرونی
   // ۴٫۷ کیلواهم به ۳٫۳ ولت. کتابخانه خودش پین را ورودی می‌کند.
@@ -227,6 +239,22 @@ void setup() {
   mqtt.begin(cfg, ble, health_schedule);  // W5500 DHCP, then leased BLE policy
   normalBegin();
   Serial.println("[gw] ready");
+}
+
+static void finishManualJob() {
+  if (ble_manual.jobRevoked() || !mqtt.policy().allowsHealth(ble_manual.jobMac(), millis())) {
+    mqtt.finishManualMeasure("measure_reject", "policy_revoked");
+    return;
+  }
+  const bool health_published = mqtt.publishHealth(ble_manual);
+  mqtt.publishVitals(ble_manual);
+  if (ble_manual.state() == BleCentral::JobState::Done && ble_manual.validHrSampleCount() > 0 &&
+      health_published)
+    mqtt.finishManualMeasure("measure_done");
+  else
+    mqtt.finishManualMeasure("measure_fail", ble_manual.state() != BleCentral::JobState::Done
+        ? "health_job_failed" : (ble_manual.validHrSampleCount() == 0
+            ? "no_hr_samples" : "health_publish_failed"));
 }
 
 void loop() {
@@ -325,20 +353,6 @@ void loop() {
             : !mqtt.policy().allows(ble.jobMac(), millis())))
           mqtt.rejectVibration("policy_revoked", ble.vibrateAcks());
         else mqtt.finishVibration(false, ble.vibrateAcks());
-      } else if (ble.wasManualMeasure()) {
-        if (ble.jobRevoked() || !mqtt.policy().allowsHealth(ble.jobMac(), millis())) {
-          mqtt.finishManualMeasure("measure_reject", "policy_revoked");
-        } else {
-          const bool health_published = mqtt.publishHealth(ble);
-          mqtt.publishVitals(ble);
-          if (ble.state() == BleCentral::JobState::Done && ble.validHrSampleCount() > 0 &&
-              health_published)
-            mqtt.finishManualMeasure("measure_done");
-          else
-            mqtt.finishManualMeasure("measure_fail", ble.state() != BleCentral::JobState::Done
-                ? "health_job_failed" : (ble.validHrSampleCount() == 0
-                    ? "no_hr_samples" : "health_publish_failed"));
-        }
       } else if (ble.wasDiagnosticProbe()) {
         mqtt.finishDiagnosticProbe(ble);
       } else if (ble.jobRevoked() || !mqtt.policy().allows(ble.jobMac(), millis())) {
@@ -356,8 +370,6 @@ void loop() {
       // Commands get a turn between jobs; never overlap a health connection.
       char act[16] = {0};
       char cmac[20] = {0};
-      char request_id[65] = {0};
-      bool vitals = false;
       bool emergency = false;
       uint8_t repeats = 1;
       uint8_t completed_pulses = 0;
@@ -370,12 +382,6 @@ void loop() {
         if (!started)
           mqtt.rejectActiveDiagnostic(diagnostic.action == roztash::DiagnosticAction::Scan
               ? "diagnostic_scan_unavailable" : "diagnostic_sighting_not_fresh_or_busy");
-      } else if (mqtt.takeManualMeasure(cmac, sizeof cmac, &vitals, request_id,
-                                 sizeof request_id)) {
-        if (!ble.startHealth(cmac, vitals, request_id))
-          mqtt.finishManualMeasure("measure_fail", "job_could_not_start");
-        else
-          mqtt.manualMeasureStarted();
       } else if (mqtt.takeCommand(act, sizeof act, cmac, sizeof cmac, &emergency,
                            &repeats, &completed_pulses)) {
         if (strcmp(act, "vibrate") == 0) {
@@ -383,6 +389,28 @@ void loop() {
             mqtt.rejectVibration("off_duty_unseen_or_busy");
         } else mqtt.publishEvent("cmd_unknown", cmac, act);
       } else if (health_schedule.active()) pickNextBand();
+    }
+  }
+
+  // B2) manual HR/SpO2 lane: its own connection, runs beside the scheduled scan.
+  if (ble_manual.jobFinished()) {
+    finishManualJob();
+    ble_manual.clearJob();
+  } else if (!ble_manual.healthBusy()) {
+    char cmac[20] = {0};
+    char request_id[65] = {0};
+    bool vitals = false;
+    if (mqtt.takeManualMeasure(cmac, sizeof cmac, &vitals, request_id, sizeof request_id)) {
+      if (bandHeld(ble, cmac)) {
+        Serial.printf("[manual] rejected %s: band busy with scheduled job\n", cmac);
+        mqtt.finishManualMeasure("measure_reject", "band_busy_scheduled");
+      } else if (!ble_manual.startHealth(cmac, vitals, request_id)) {
+        mqtt.finishManualMeasure("measure_fail", "job_could_not_start");
+      } else {
+        Serial.printf("[manual] job started: %s request=%s vitals=%d\n", cmac, request_id,
+                      (int)vitals);
+        mqtt.manualMeasureStarted();
+      }
     }
   }
 

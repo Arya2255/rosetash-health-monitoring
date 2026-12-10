@@ -22,6 +22,16 @@ static const NimBLEUUID kDevFwChr((uint16_t)0x2A28);
 static const NimBLEUUID kDevHwChr((uint16_t)0x2A27);
 static const NimBLEUUID kDevMakerChr((uint16_t)0x2A29);
 
+// One outgoing connect at a time across the scheduled and manual lanes.
+static SemaphoreHandle_t s_connect_gate = nullptr;
+static SemaphoreHandle_t connectGate() {
+  if (!s_connect_gate) s_connect_gate = xSemaphoreCreateMutex();
+  return s_connect_gate;
+}
+static bool connectGateBusy() {
+  return s_connect_gate && uxSemaphoreGetCount(s_connect_gate) == 0;
+}
+
 // --- callbacks --------------------------------------------------------------
 class BleCentral::ScanCb : public NimBLEScanCallbacks {
  public:
@@ -52,6 +62,7 @@ void BleCentral::begin(uint16_t scan_interval_ms, uint16_t scan_window_ms,
   scan_->setMaxResults(0);      // callback only, no NimBLE advertiser cache
   notifications_ = xQueueCreate(16, sizeof(Notification));
   lifecycle_ = xSemaphoreCreateMutex();
+  connectGate();
   // Stable client objects: cancellation can safely use the current pointer
   // while the worker is blocked in connect/discovery; only attributes rotate.
   for (auto& slot : clients_) {
@@ -71,6 +82,36 @@ void BleCentral::begin(uint16_t scan_interval_ms, uint16_t scan_window_ms,
   Serial.println("[ble] ready; passive scan disabled until leased policy arrives");
 }
 
+// Manual lane: same GATT path, its own worker, client pool, notify queue and
+// policy/sighting copy. It never scans; the scan lane forwards to it.
+void BleCentral::beginManual(uint32_t measure_timeout_ms) {
+  measure_timeout_ms_ = measure_timeout_ms;
+  connectGate();
+  notifications_ = xQueueCreate(16, sizeof(Notification));
+  lifecycle_ = xSemaphoreCreateMutex();
+  for (auto& slot : clients_) {
+    slot.client = NimBLEDevice::createClient();
+    if (slot.client) {
+      slot.client->setConnectTimeout(kConnectTimeoutMs);
+      slot.client->setConnectRetries(0);
+    }
+  }
+  if (!notifications_ || !lifecycle_ ||
+      xTaskCreate(workerEntry, "manual-gatt", 8192, this, 1, &worker_) != pdPASS) {
+    worker_ = nullptr;
+    Serial.println("[ble] manual worker unavailable");
+    return;
+  }
+  if (xTaskCreate(controlEntry, "manual-policy", 4096, this, 1, nullptr) != pdPASS) {
+    worker_ = nullptr;  // no policy monitor: fail closed
+    control_ready_ = false;
+    Serial.println("[ble] manual policy monitor unavailable");
+    return;
+  }
+  control_ready_ = true;
+  Serial.println("[ble] manual lane ready");
+}
+
 // --- leased policy and task coordination ------------------------------------
 void BleCentral::setScanPolicy(const roztash::ScanPolicy& policy, uint32_t received_ms) {
   portENTER_CRITICAL(&mux_);
@@ -84,6 +125,7 @@ void BleCentral::setScanPolicy(const roztash::ScanPolicy& policy, uint32_t recei
                             : policy_.allows(job_mac_, millis()))
       : policy_.allowsHealth(job_mac_, millis()))) cancelled_ = true;
   portEXIT_CRITICAL(&mux_);
+  if (manual_lane_) manual_lane_->setScanPolicy(policy, received_ms);
 }
 
 void BleCentral::stopScanPolicy() {
@@ -92,6 +134,7 @@ void BleCentral::stopScanPolicy() {
   for (auto& s : sightings_) s = Sighting{};
   if (job_mac_[0] && !diagnostic_probe_mode_) cancelled_ = true;
   portEXIT_CRITICAL(&mux_);
+  if (manual_lane_) manual_lane_->stopScanPolicy();
 }
 
 bool BleCentral::scanPolicyAllows(const char* mac) const {
@@ -184,7 +227,8 @@ void BleCentral::poll() {
   }
   // NimBLE may stop scanning during initiation. Resume even while collecting
   // GATT data from one band so other permitted advertisers remain observable.
-  if (!connecting_.load() && !scan_->isScanning() && now - last_scan_retry_ms_ >= 1000) {
+  if (!connecting_.load() && !connectGateBusy() && !scan_->isScanning() &&
+      now - last_scan_retry_ms_ >= 1000) {
     last_scan_retry_ms_ = now;
     scan_->start(0, false, false);
   }
@@ -380,7 +424,23 @@ void BleCentral::onResult(const NimBLEAdvertisedDevice* dev) {
     s.rssi = rssi;
     s.seen_ms = now;
   }
+  const Sighting forwarded = slot >= 0 ? sightings_[slot] : Sighting{};
   portEXIT_CRITICAL(&mux_);
+  if (manual_lane_) manual_lane_->importSighting(forwarded);
+}
+
+bool BleCentral::importSighting(const Sighting& src) {
+  if (!src.used) return false;
+  portENTER_CRITICAL(&mux_);
+  int slot = -1, free_slot = -1;
+  for (int i = 0; i < kMaxBands; ++i) {
+    if (sightings_[i].used && strcmp(sightings_[i].mac, src.mac) == 0) { slot = i; break; }
+    if (!sightings_[i].used && free_slot < 0) free_slot = i;
+  }
+  if (slot < 0) slot = free_slot;
+  if (slot >= 0) sightings_[slot] = src;
+  portEXIT_CRITICAL(&mux_);
+  return slot >= 0;
 }
 
 int BleCentral::sightingCount() {
@@ -540,6 +600,17 @@ NimBLEClient* BleCentral::clientFor(const NimBLEAddress& addr) {
   return c;
 }
 
+// Both lanes share one outgoing-connect slot: NimBLE accepts a single connect at a time.
+bool BleCentral::connectGated(NimBLEClient* c, const NimBLEAddress& addr, bool discover) {
+  SemaphoreHandle_t gate = connectGate();
+  xSemaphoreTake(gate, portMAX_DELAY);
+  connecting_ = true;
+  const bool connected = c->isConnected() || c->connect(addr, discover);
+  connecting_ = false;
+  xSemaphoreGive(gate);
+  return connected;
+}
+
 // Shared preamble for both job kinds: take the sighting slot, connect and
 // subscribe to the notify characteristic. On any failure the job is finished
 // as Failed (so the caller only returns false).
@@ -568,9 +639,7 @@ bool BleCentral::beginJob(const char* mac) {
   portEXIT_CRITICAL(&mux_);
   if (!jobAllowed()) { finishJob(JobState::Failed, Fail::Policy); return false; }
   const bool warm = clients_[warm_idx_].discovered;
-  connecting_ = true;
-  const bool connected = c->isConnected() || c->connect(addr, !warm);
-  connecting_ = false;
+  const bool connected = connectGated(c, addr, !warm);
   if (!jobAllowed()) { finishJob(JobState::Failed, Fail::Policy); return false; }
   if (!connected) {
     Serial.printf("[ble] connect failed: %s\n", mac);
@@ -676,9 +745,7 @@ bool BleCentral::runDiagnosticProbe(const char* mac) {
   job_client_ = c;
   portEXIT_CRITICAL(&mux_);
   const bool warm = clients_[warm_idx_].discovered;
-  connecting_ = true;
-  const bool connected = c->isConnected() || c->connect(addr, !warm);
-  connecting_ = false;
+  const bool connected = connectGated(c, addr, !warm);
   if (!connected) {
     Serial.printf("[ble] diagnostic connect failed: %s\n", mac);
     finishJob(JobState::Failed, Fail::Connect);
