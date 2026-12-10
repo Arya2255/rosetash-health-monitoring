@@ -3,6 +3,8 @@
 
 import asyncio
 
+import applog
+
 import flet as ft
 
 from theme import (
@@ -210,6 +212,9 @@ def alerts_view(app):
                 app.page.update()
             except RuntimeError:
                 return
+            except Exception as exc:
+                # یک خطای نمایش نباید حلقهٔ به‌روزرسانی را بی‌صدا بکشد؛ ثبت و ادامه
+                applog.warning("صفحهٔ هشدارها: خطا در به‌روزرسانی — %s", str(exc)[:160])
 
     if hasattr(app.page, "run_task"):
         app.page.run_task(loop)

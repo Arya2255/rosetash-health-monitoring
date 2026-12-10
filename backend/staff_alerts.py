@@ -53,9 +53,18 @@ def ensure_schema(connection):
                            "ADD COLUMN required_pulses INTEGER NOT NULL DEFAULT 3")
 
 
-def sync_episodes(connection, employees, now):
-    """Open one episode per active registered band/issue and close recovered ones."""
+def sync_episodes(connection, employees, now, gas_gateways=()):
+    """Open one episode per active registered band/issue and close recovered ones.
+
+    gas_gateways: گیت‌وی‌هایی که الان نشت گاز دارند؛ هر کدام یک اپیزود «gateway» دارد.
+    """
     active = {}
+    for gw in gas_gateways or ():
+        gw = str(gw or "").strip()
+        if gw:
+            # گیت‌وی منبع است، نه کارکن: ستون‌های شرکت/واحد/خط خالی می‌مانند
+            active[f"gas:{gw}"] = ({"company": "", "dept": "", "line": "",
+                                    "staff_group": "gateway"}, f"gateway:{gw}", "gas_detected")
     for person in employees or ():
         if (not isinstance(person, dict) or person.get("registered") is not True
                 or person.get("status") not in ("warn", "danger")):

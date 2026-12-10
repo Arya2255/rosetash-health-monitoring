@@ -83,7 +83,7 @@ visible_battery_alerts = battery_policy.visible_alerts
 from admin_roles import (can_manage_employee_scanning, can_manage_gateways,
                          can_manage_employee_schedules, can_delete_employees, get_role)
 from personnel import STAFF_GROUP_LABELS
-from alert_contacts import alert_recipients
+from alert_contacts import alert_recipients, gas_recipients
 import bale_alerts
 from employee_schedule import (DAY_KEYS, MAX_ACTIVE_MACS, TEHRAN, active_employee_macs,
                                eligible_employee, is_scheduled,
@@ -242,7 +242,8 @@ def db() -> sqlite3.Connection:
                              ("scan_pause_by", "TEXT"), ("scan_pause_at", "REAL"),
                              ("scan_resume_at", "REAL"),
                              ("schedule_updated_by", "TEXT"),
-                             ("schedule_updated_at", "REAL")):
+                             ("schedule_updated_at", "REAL"),
+                             ("bale_id", "INTEGER")):
             if col not in cols:
                 _db.execute(f"ALTER TABLE employees ADD COLUMN {col} {coltype}")
         gcols = {r[1] for r in _db.execute("PRAGMA table_info(gateway_registry)")}
@@ -531,6 +532,22 @@ def _band_location(b) -> dict | None:
             "rssi": b["rssi"], "seen_at": _iso(b["seen_at"])}
 
 
+# آخرین وضعیت رله و گاز که گیت‌وی گزارش کرده — برای لاگ کردن تغییرها.
+_flag_seen: dict[tuple[str, str], bool] = {}
+_FLAG_LABELS = {"alarm_on": "رلهٔ آژیر", "gas_detected": "سنسور گاز"}
+
+
+def _log_gateway_flag_change(gw: str, doc: dict) -> None:
+    """هر تغییر رله/گاز را که گیت‌وی گزارش می‌کند یک‌بار در لاگ می‌نویسد (برای عیب‌یابی سیم‌کشی)."""
+    for key, label in _FLAG_LABELS.items():
+        if not isinstance(doc.get(key), bool):
+            continue
+        value = doc[key]
+        if _flag_seen.get((gw, key)) != value:
+            _flag_seen[(gw, key)] = value
+            log(f"{label} gw={gw}: {'روشن' if value else 'خاموش'} (گزارش گیت‌وی)")
+
+
 def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
     """یک پیام MQTT را در پایگاه داده ثبت می‌کند.
 
@@ -638,6 +655,7 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                     (gw, doc.get("zone"), doc.get("fw"), doc.get("ip"), doc.get("rssi"),
                      doc.get("uptime_s"), doc.get("bands_seen"), doc.get("adv_seen"), ts, payload,
                      temperature, humidity))
+            _log_gateway_flag_change(gw, doc)
             c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
                       (ts, gw, "status", None, payload))
         elif leaf == "health":
@@ -758,6 +776,13 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
         return False, "name required"
     if "staff_group" in doc and doc["staff_group"] not in STAFF_GROUP_LABELS:
         return False, "invalid staff group"
+    # شناسهٔ عددی بله: فقط برای سرپرست، HSE و سرشیفت؛ "" یعنی پاک‌کردن، غایب یعنی دست‌نخورده
+    bale_new = None
+    if "bale_id" in doc:
+        raw_bale = str(doc.get("bale_id") or "").strip()
+        if raw_bale and not re.fullmatch(r"[0-9]{3,15}", raw_bale):
+            return False, "invalid bale id"
+        bale_new = int(raw_bale) if raw_bale else 0
 
     # عکس پرسنلی: data URI → ذخیرهٔ فایل؛ "" → پاک‌کردن؛ غایب → دست‌نخورده
     photo_new = None  # None یعنی «دست نزن»
@@ -833,6 +858,10 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
              pause_by, pause_at, resume_at, schedule_by, schedule_at, now, now))
         if "staff_group" in doc:
             c.execute("UPDATE employees SET staff_group=? WHERE mac=?", (doc["staff_group"], mac))
+        if bale_new is not None:
+            c.execute("UPDATE employees SET bale_id=? WHERE mac=?", (bale_new or None, mac))
+        if "staff_group" in doc and doc["staff_group"] not in STAFF_BALE_GROUPS:
+            c.execute("UPDATE employees SET bale_id=NULL WHERE mac=?", (mac,))
         c.execute("UPDATE band_registry SET inactive_since=NULL WHERE mac=?", (mac,))
         c.commit()
     log(f"employee saved mac={mac} name={name!r}")
@@ -1505,6 +1534,22 @@ def gateways_registry_list() -> list[dict]:
     return [dict(r) for r in rows if _is_listed_gateway_row(r)]
 
 
+STAFF_BALE_GROUPS = ("hse", "supervisor", "shift_leader")
+
+
+def _staff_bale_targets(c: sqlite3.Connection) -> list[dict]:
+    """سرپرست، HSE و سرشیفتی که شناسهٔ بله دارند: [{email, id}] برای ارسال هشدار."""
+    out, seen = [], set()
+    for row in c.execute(
+            "SELECT name,bale_id FROM employees WHERE bale_id>0 AND staff_group IN (?,?,?)",
+            STAFF_BALE_GROUPS).fetchall():
+        if row["bale_id"] in seen:
+            continue
+        seen.add(row["bale_id"])
+        out.append({"email": row["name"] or "", "id": int(row["bale_id"])})
+    return out
+
+
 def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
     """ادغام دفتر گیت‌وی‌ها با وضعیت زنده — خوراک بخش «گیت‌وی‌ها» و نقشه.
 
@@ -1939,6 +1984,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "role": e["role"] if e else None,
             "shift": e["shift"] if e else None,
             "staff_group": e["staff_group"] if e else None,
+            "bale_id": e["bale_id"] if e else None,
             "weekly_schedule": monitoring["weekly_schedule"],
             "scheduled_now": monitoring["scheduled_now"],
             "scan_allowed": active if e else False,
@@ -2295,11 +2341,11 @@ def _vibration_limit(capabilities: dict) -> int:
     return 0
 
 
-def _start_bale_notify(episodes: dict, names: dict) -> None:
+def _start_bale_notify(episodes: dict, names: dict, extra: list | None = None) -> None:
     """هشدار بله در رشتهٔ جدا؛ حلقهٔ هشدار منتظر شبکه نمی‌ماند."""
     def _run():
         try:
-            bale_alerts.notify_new_episodes(episodes, names)
+            bale_alerts.notify_new_episodes(episodes, names, extra=extra or ())
         except Exception:
             applog.warning("ارسال هشدار به بله ناموفق بود")
     threading.Thread(target=_run, name="bale-notify", daemon=True).start()
@@ -2314,14 +2360,25 @@ def dispatch_alert_notifications(now: float | None = None) -> dict:
         with _lock:
             c = db()
             employees = _employees_view(c, moment)
+            gateways_now = _gateways_view(c, moment)
             # Keep alert episodes and request expiry current with no UI open.
-            _sync_operational_alerts(c, employees, _gateways_view(c, moment), moment)
-            episodes = staff_alert_policy.sync_episodes(c, employees, moment)
-            _start_bale_notify({k: dict(v) for k, v in episodes.items()}, {
+            _sync_operational_alerts(c, employees, gateways_now, moment)
+            gas_gateways = [r["gw"] for r in gateways_now
+                            if r.get("registered") and r.get("gas_detected") is True]
+            episodes = staff_alert_policy.sync_episodes(
+                c, employees, moment, gas_gateways=gas_gateways)
+            staff_targets = _staff_bale_targets(c)
+            _start_bale_notify({k: dict(v) for k, v in episodes.items()
+                                if v["source_group"] != "gateway"}, {
                 str(e.get("mac") or "").lower(): str(e.get("name") or "")
-                for e in employees if e.get("name")})
+                for e in employees if e.get("name")}, staff_targets)
             by_mac = {str(row.get("mac") or "").lower(): row for row in employees}
             for episode in episodes.values():
+                if episode["source_group"] == "gateway":
+                    # نشت گاز: همهٔ مچ‌بندهای HSE، سرپرست و سرشیفت
+                    staff_alert_policy.add_recipients(
+                        c, episode, gas_recipients(employees), moment)
+                    continue
                 source = by_mac.get(episode["source_mac"])
                 if source:
                     staff_alert_policy.add_recipients(
@@ -2696,12 +2753,12 @@ def _publish_alarm(gw: str, state: str, actor: str) -> tuple[bool, str]:
     return True, ""
 
 
-def _start_gas_bale(label: str) -> None:
+def _start_gas_bale(label: str, extra: list | None = None) -> None:
     text = f"هشدار نشت گاز — {label}\nآژیر گیت‌وی به‌صورت خودکار روشن شد."
 
     def _run():
         try:
-            sent = bale_alerts.notify_text(text, kind="نشت گاز")
+            sent = bale_alerts.notify_text(text, kind="نشت گاز", extra=extra or ())
             log(f"gas Bale notice sent to {sent} admin(s)")
         except Exception:
             applog.warning("ارسال هشدار گاز به بله ناموفق بود")
@@ -2719,6 +2776,8 @@ def dispatch_gas_siren(now: float | None = None) -> dict:
     with _lock:
         rows = [r for r in _gateways_view(db(), moment) if r.get("registered")]
     detected = {r["gw"]: r for r in rows if r.get("gas_detected") is True}
+    with _lock:
+        staff_targets = _staff_bale_targets(db())
     for gw in list(_gas_siren_latched):
         if gw not in detected:
             _gas_siren_latched.discard(gw)
@@ -2738,7 +2797,7 @@ def dispatch_gas_siren(now: float | None = None) -> dict:
         _gas_siren_latched.add(gw)
         actions[gw] = "on"
         log(f"gas detected gw={gw}: auto siren ON")
-        _start_gas_bale(row.get("label") or gw)
+        _start_gas_bale(row.get("label") or gw, staff_targets)
     return actions
 
 

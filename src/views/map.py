@@ -40,6 +40,7 @@ _COLOR = {"installed": OK}
 _DISCOVERED = "#9AA0A6"   # گیت‌وی کشف‌شده از شبکه که هنوز تعریف نشده
 _ENTRY_COLOR = "#5B6B7B"
 _RELAY_COLOR = "#FFB300"  # حلقهٔ نارنجی پین: گیت‌وی رلهٔ آژیر دارد
+_GAS_COLOR = "#D92D20"    # پین گیت‌وی که الان نشت گاز دارد: قرمز
 _BAND_COLOR = "#1A5FB4"
 _PIN = 24          # قطر پین نشانگر
 _CHIP_W = 82       # عرض برچسب زیر پین
@@ -135,7 +136,9 @@ def _log_online_change(item):
 
 
 def _gw_color(item):
-    """رنگ پین و ردیف گیت‌وی: کشف‌شده یا نصب‌شدهٔ آفلاین طوسی، آنلاین سبز."""
+    """رنگ پین و ردیف گیت‌وی: نشت گاز قرمز، کشف‌شده یا آفلاین طوسی، آنلاین سبز."""
+    if item.get("gas_detected") is True:
+        return _GAS_COLOR
     if item.get("registered") is False:
         return _DISCOVERED
     if item.get("kind") == "installed" and not item.get("online"):

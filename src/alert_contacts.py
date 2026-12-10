@@ -78,6 +78,16 @@ def resolve_alert_contact(alert, employees, *, groups=None):
     return {**person, 'mac': mac, 'contact_group': group, 'contact_label': _GROUP_LABELS[group]}
 
 
+def gas_recipients(employees):
+    """نشت گاز: همهٔ مچ‌بندهای ثبت‌شدهٔ HSE، سرپرست و سرشیفت."""
+    out = {}
+    for person in employees or []:
+        if _valid(person) and _group(person) in ('hse', 'supervisor', 'shift_leader'):
+            mac = person['mac'].lower()
+            out.setdefault(mac, {**person, 'mac': mac})
+    return list(out.values())
+
+
 def alert_recipients(source, employees):
     """All HSE, plus the local shift lead/supervisor for an ordinary worker."""
     recipients = {p['mac']: p for p in hse_contacts(employees)}

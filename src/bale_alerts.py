@@ -49,7 +49,7 @@ def _message(episode: dict, name: str) -> str:
     return "\n".join(lines)
 
 
-def notify_new_episodes(episodes: dict, names_by_mac: dict | None = None) -> int:
+def notify_new_episodes(episodes: dict, names_by_mac: dict | None = None, extra=()) -> int:
     """هشدارهای تازه را می‌فرستد؛ تعداد ارسال‌های موفق را برمی‌گرداند.
 
     بار اول (فایل فهرست نیست) فقط علامت‌گذاری می‌شود؛ هشدارهای قدیمی‌تر از
@@ -58,26 +58,39 @@ def notify_new_episodes(episodes: dict, names_by_mac: dict | None = None) -> int
     if not _LOCK.acquire(blocking=False):
         return 0
     try:
-        return _notify(episodes, names_by_mac)
+        return _notify(episodes, names_by_mac, extra)
     finally:
         _LOCK.release()
 
 
-def notify_text(text: str, kind: str = "هشدار") -> int:
-    """یک پیام ساده به همهٔ ادمین‌های دارای شناسهٔ بله؛ تعداد موفق را برمی‌گرداند."""
+def _all_targets(extra=()) -> list[dict]:
+    """ادمین‌های فرعی به‌علاوهٔ سرپرست/HSE/سرشیفت دارای شناسهٔ بله، بدون تکرار شناسه."""
+    seen, out = set(), []
+    for target in list(bale_targets()) + [t for t in extra or () if isinstance(t, dict)]:
+        if isinstance(target.get("id"), int) and target["id"] > 0 and target["id"] not in seen:
+            seen.add(target["id"])
+            out.append(target)
+    return out
+
+
+def notify_text(text: str, kind: str = "هشدار", extra=()) -> int:
+    """یک پیام ساده به همهٔ گیرنده‌های دارای شناسهٔ بله؛ تعداد موفق را برمی‌گرداند."""
     if not get_bale_token():
         return 0
     sent = 0
-    for target in bale_targets():
+    targets = _all_targets(extra)
+    if not targets:
+        applog.warning("بله: گیرنده‌ای با شناسهٔ بله برای «%s» وجود ندارد", kind)
+    for target in targets:
         if bale.send_and_log(target["id"], text, kind=kind):
             sent += 1
     return sent
 
 
-def _notify(episodes: dict, names_by_mac: dict | None) -> int:
+def _notify(episodes: dict, names_by_mac: dict | None, extra=()) -> int:
     if not get_bale_token():
         return 0
-    targets = bale_targets()
+    targets = _all_targets(extra)
     if not targets:
         return 0
     first_run = not os.path.exists(SEEN_FILE)

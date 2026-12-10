@@ -238,6 +238,11 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
         options=[ft.DropdownOption(key=key, text=label) for key, label in STAFF_GROUPS],
     )
     note_f = ft.TextField(label="یادداشت", value=emp.get("note") or "", text_size=13)
+    bale_f = ft.TextField(
+        label="شناسهٔ عددی بله (فقط سرپرست، HSE و سرشیفت)",
+        value=str(emp.get("bale_id") or ""), text_size=13,
+        keyboard_type=ft.KeyboardType.NUMBER, data="employee:bale-id",
+        hint_text="ربات بله باید یک بار با /start باز شده باشد")
     can_monitor = monitoring_admin(app)
     schedule_editor = WeeklyScheduleEditor(app, emp.get("weekly_schedule") or {},
                                            enabled=can_monitor)
@@ -360,7 +365,7 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
 
     controls = [photo_block, name_f, company_f, birth_dd]
     controls += band_controls
-    controls += [group_f, dept_f, line_f, role_f, shift_f, note_f, *monitor_controls,
+    controls += [group_f, bale_f, dept_f, line_f, role_f, shift_f, note_f, *monitor_controls,
                  ft.Divider(height=1, color=BORDER), sec_med, cond_f, med_f]
 
     def _save(e):
@@ -409,6 +414,7 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
             "shift": shift_f.value or "صبح",
             "staff_group": group_f.value or "employee",
             "note": (note_f.value or "").strip(),
+            "bale_id": (bale_f.value or "").strip(),
             "conditions": (cond_f.value or "").strip(),
             "medications": (med_f.value or "").strip(),
         }

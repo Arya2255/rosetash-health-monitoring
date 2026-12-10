@@ -5,7 +5,7 @@ import flet as ft
 import applog
 
 from theme import (
-    BORDER, FONT, FONT_B, FONT_MED, INK, R_BTN, TEXT_MUTED, WHITE, txt,
+    BORDER, BRAND_RED, FONT, FONT_B, FONT_MED, INK, R_BTN, TEXT_MUTED, WHITE, txt,
 )
 from components.common import card, kv_row
 from views.logs import export_logs  # noqa: E402
@@ -283,11 +283,31 @@ def settings_view(app):
             autocorrect=False, enable_suggestions=False, expand=True,
         )
 
+        ids_holder = ft.Column([], spacing=4)
+
         def _save_token(e):
             ok, msg = save_bale_token(token_field.value or "")
             token_field.value = ""
+            if ok:
+                # توکن بلافاصله با getMe سنجیده می‌شود تا خطای توکن همان‌جا دیده شود
+                _good, note = bale_api.check_token()
+                msg = f"{msg} — {note}"
             app.snack(msg)
             app.render()
+
+        def _find_ids(e):
+            ok, res = bale_api.recent_users()
+            if not ok:
+                ids_holder.controls = [txt(res, size=12, font=FONT_MED, color=BRAND_RED)]
+            elif not res:
+                ids_holder.controls = [txt(
+                    "هنوز کسی به ربات پیام نداده است. در بله ربات را باز کنید و /start بزنید، "
+                    "سپس دوباره این دکمه را بزنید.", size=12, font=FONT, color=TEXT_MUTED)]
+            else:
+                ids_holder.controls = [txt(
+                    f"{u['name'] or 'بی‌نام'} — شناسه: {u['id']}", size=12, font=FONT_MED,
+                    color=INK) for u in res]
+            app.page.update()
 
         def _clear_token(e):
             ok, msg = clear_bale_token()
@@ -313,7 +333,11 @@ def settings_view(app):
                 ft.OutlinedButton("حذف توکن", height=40, on_click=_clear_token,
                                   style=ft.ButtonStyle(color=INK,
                                                        shape=ft.RoundedRectangleBorder(radius=R_BTN))),
-            ]),
+                ft.OutlinedButton("پیدا کردن شناسهٔ بله", height=40, on_click=_find_ids,
+                                  style=ft.ButtonStyle(color=INK,
+                                                       shape=ft.RoundedRectangleBorder(radius=R_BTN))),
+            ], wrap=True, spacing=8),
+            ids_holder,
             ft.Divider(height=1, color=BORDER),
             txt("هشدارهای ارسال‌شده به بله (آخرین ۲۰ مورد)", size=13, font=FONT_B, color=INK),
             *(log_rows or [txt("هنوز هشداری ارسال نشده است", size=11, font=FONT, color=TEXT_MUTED)]),

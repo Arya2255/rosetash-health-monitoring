@@ -50,6 +50,59 @@ def send_message(chat_id: int, text: str) -> tuple[bool, str]:
     return False, "بله پیام را نپذیرفت"
 
 
+def _call(method: str, payload: dict | None = None):
+    """یک فراخوانی API بله؛ (ok, نتیجه یا پیام خطا). توکن هرگز در پیام خطا نمی‌آید."""
+    token = get_bale_token()
+    if not token:
+        return False, "توکن بله تنظیم نشده است"
+    body = json.dumps(payload or {}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{API_BASE}/bot{token}/{method}", data=body,
+        headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            doc = json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            return False, f"بله توکن را نپذیرفت (کد {e.code}) — توکن را دوباره بررسی کنید"
+        return False, f"پاسخ بله: کد {e.code}"
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return False, _redact(f"ارتباط با بله برقرار نشد: {type(e).__name__}", token)
+    if doc.get("ok") is not True:
+        return False, "بله درخواست را نپذیرفت"
+    return True, doc.get("result")
+
+
+def check_token() -> tuple[bool, str]:
+    """توکن را با getMe می‌سنجد و نام ربات را برمی‌گرداند."""
+    ok, res = _call("getMe", {})
+    if not ok:
+        return False, res
+    res = res if isinstance(res, dict) else {}
+    name = res.get("username") or res.get("first_name") or "بی‌نام"
+    return True, f"توکن معتبر است — ربات: {name}"
+
+
+def recent_users(limit: int = 20) -> tuple[bool, list[dict] | str]:
+    """کسانی که اخیراً به ربات پیام داده‌اند (از جمله /start) با شناسهٔ عددی‌شان.
+
+    اگر ربات وب‌هوک داشته باشد، Bale به‌جای این فهرست خطا می‌دهد.
+    """
+    ok, res = _call("getUpdates", {"limit": 100})
+    if not ok:
+        return False, res
+    seen: dict[int, dict] = {}
+    for upd in res if isinstance(res, list) else []:
+        msg = (upd or {}).get("message") or {}
+        chat = msg.get("chat") or {}
+        cid = chat.get("id")
+        if isinstance(cid, int) and not isinstance(cid, bool) and cid > 0:
+            name = " ".join(p for p in (chat.get("first_name"), chat.get("last_name")) if p)
+            seen[cid] = {"id": cid, "name": name or chat.get("username") or "",
+                         "text": str(msg.get("text") or "")[:30]}
+    return True, list(seen.values())[-limit:]
+
+
 def _log(entry: dict) -> None:
     try:
         os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
