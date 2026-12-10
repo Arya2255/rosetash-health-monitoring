@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>نقشه کارهای اخیر روزتاش — کارها، کد و نتایج</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Tahoma, "Segoe UI", sans-serif; background: #f7f8fa; color: #222; margin: 0; padding: 24px; direction: rtl; }
+  h1 { font-size: 20px; margin: 0 0 8px; color: #1f3a5f; text-align: center; }
+  .subtitle { text-align: center; color: #555; margin-bottom: 24px; font-size: 13px; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  svg { width: 100%; height: 560px; display: block; margin: 0 auto 24px; background: #fff; border: 1px solid #d8dee6; border-radius: 10px; }
+  .legend { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-bottom: 20px; font-size: 12px; color: #444; }
+  .leg-item { display: flex; align-items: center; gap: 6px; }
+  .leg-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+  th, td { border: 1px solid #d8dee6; padding: 7px 9px; text-align: right; vertical-align: top; }
+  th { background: #1f3a5f; color: #fff; font-size: 12px; }
+  tr:nth-child(even) { background: #f2f4f8; }
+  .commit { font-family: monospace; font-size: 11px; color: #6a4c93; white-space: nowrap; }
+  .status { font-weight: 700; }
+  .ok { color: #2e7d32; }
+  .note { color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>شش کار / عیب‌زدایی اخیر — ارتباط با کد و نتیجه</h1>
+  <div class="subtitle">تکمیلی برای خروجی Graphify (graph.html). هر کار را به فایل(های) کد مربوطه و به نتیجه رسیدگی وصل می‌کند.</div>
+
+  <div class="legend">
+    <div class="leg-item"><span class="leg-dot" style="background:#1f3a5f"></span> کار / کامیت</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#6a4c93"></span> فایل کد</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#2e7d32"></span> نتیجه / وضعیت</div>
+  </div>
+
+  <svg id="g" viewBox="0 0 1100 560" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto">
+        <path d="M0,0 L0,7 L7,3.5 Z" fill="#9aa5b1"/>
+      </marker>
+    </defs>
+    <!-- edges -->
+    <g stroke="#9aa5b1" stroke-width="1.6" fill="none" marker-end="url(#arr)">
+      <path d="M 130 95 Q 300 95 430 150" />
+      <path d="M 130 180 Q 300 180 430 150" />
+      <path d="M 130 265 Q 300 265 430 150" />
+      <path d="M 130 350 Q 300 350 430 150" />
+      <path d="M 130 435 Q 300 435 430 150" />
+      <path d="M 130 520 Q 300 520 430 150" />
+      <path d="M 470 150 Q 650 150 770 95" />
+      <path d="M 470 150 Q 650 150 770 180" />
+      <path d="M 470 150 Q 650 150 770 265" />
+      <path d="M 470 150 Q 650 150 770 350" />
+      <path d="M 470 150 Q 650 150 770 435" />
+      <path d="M 470 150 Q 650 150 770 520" />
+    </g>
+
+    <!-- task nodes -->
+    <g fill="#1f3a5f">
+      <circle cx="130" cy="95" r="14"/>
+      <circle cx="130" cy="180" r="14"/>
+      <circle cx="130" cy="265" r="14"/>
+      <circle cx="130" cy="350" r="14"/>
+      <circle cx="130" cy="435" r="14"/>
+      <circle cx="130" cy="520" r="14"/>
+    </g>
+    <text x="150" y="99" font-size="12.5" fill="#1f3a5f" font-weight="700">۱. c89cff3 — نسخه فلش ESP32</text>
+    <text x="150" y="184" font-size="12.5" fill="#1f3a5f" font-weight="700">۲. f05b331 — منوهای دراپ‌다ون</text>
+    <text x="150" y="269" font-size="12.5" fill="#1f3a5f" font-weight="700">۳. 6c9b73b — border.all</text>
+    <text x="150" y="354" font-size="12.5" fill="#1f3a5f" font-weight="700">۴. c58e58d — نقشه کارخانه</text>
+    <text x="150" y="439" font-size="12.5" fill="#1f3a5f" font-weight="700">۵. fba00d2 — پین pyyaml</text>
+    <text x="150" y="524" font-size="12.5" fill="#1f3a5f" font-weight="700">۶. 82da3fc — backend + ابزار HSE</text>
+
+    <!-- code node -->
+    <g fill="#6a4c93">
+      <rect x="410" y="120" width="40" height="60" rx="5"/>
+    </g>
+    <text x="430" y="150" font-size="12" fill="#fff" text-anchor="middle" font-weight="700">کد</text>
+
+    <!-- outcome nodes -->
+    <g fill="#2e7d32">
+      <rect x="750" y="75" width="40" height="30" rx="4"/>
+      <rect x="750" y="160" width="40" height="30" rx="4"/>
+      <rect x="750" y="245" width="40" height="30" rx="4"/>
+      <rect x="750" y="330" width="40" height="30" rx="4"/>
+      <rect x="750" y="415" width="40" height="30" rx="4"/>
+      <rect x="750" y="500" width="40" height="30" rx="4"/>
+    </g>
+    <text x="770" y="90" font-size="11.5" fill="#2e7d32" font-weight="700">ثبت شد ✓</text>
+    <text x="770" y="175" font-size="11.5" fill="#2e7d32" font-weight="700">در HSE کار می‌کند ✓</text>
+    <text x="770" y="260" font-size="11.5" fill="#2e7d32" font-weight="700">بدون خطا اجرا می‌شود ✓</text>
+    <text x="770" y="345" font-size="11.5" fill="#2e7d32" font-weight="700">نشان نسبی + صفحه کامل ✓</text>
+    <text x="770" y="430" font-size="11.5" fill="#2e7d32" font-weight="700">نصب روی پایتون ۳٫۱۵ ✓</text>
+    <text x="770" y="515" font-size="11.5" fill="#2e7d32" font-weight="700">ما.backend + ابزار تست ✓</text>
+  </svg>
+
+  <table>
+    <thead><tr><th>کد کامیت</th><th>کار / عیب</th><th>فایل(های) کد مربوطه</th><th>نتیجه رسیدگی</th></tr></thead>
+    <tbody>
+      <tr><td class="commit">c89cff3</td><td>نسخه فریم‌ورگ بسته فلش ESP32 نامناسب بود</td><td><code>distribution/gateway-provisioner/manifest.json</code> (۱ خط)</td><td class="status ok">نسخه ۰٫۵٫۶-esp32-diagnostics ثبت شد؛ هشدار flash-package درست خوانده می‌شود.</td></tr>
+      <tr><td class="commit">f05b331</td><td>منوهای دراپ‌داون با API قدیمی Flet خطا می‌دادند</td><td>employee_form.py, gateway_diagnostics.py, gateway_form.py, bands.py, definitions.py, diagnostics.py, employees.py, provisioning.py (۸ فایل)</td><td class="status ok">ft.dropdown.Option جایگزین شد؛ منوی گیت‌وی بلوتوث در HSE کار می‌کند.</td></tr>
+      <tr><td class="commit">6c9b73b</td><td>ft.border.all در نسخه Flet روی HSE معتبر نبود</td><td>src/views/esp32_live.py, src/views/network_fix.py (۲ فایل)</td><td class="status ok">ft.Border.all جایگزین شد؛ برنامه بدون خطای Flet اجرا می‌شود.</td></tr>
+      <tr><td class="commit">c58e58d</td><td>نقشه کارخانه و نمایش کامل صفحه نیاز به به‌روزرسانی داشت</td><td>src/views/map.py, src/map_data.py, src/assets/factory-map.png, requirements.txt</td><td class="status ok">نقشه استاتیک کارخانه با نشان‌های نسبی x/y و نگارش کامل صفحه.</td></tr>
+      <tr><td class="commit">fba00d2</td><td>pyyaml روی پایتون ۳٫۱۵ (HSE) نصب نمی‌شد</td><td>requirements.txt (۱ خط)</td><td class="status ok">پین به‌روزرسانی شد؛ نصب روی پایتون ۳٫۱۵ موفق است.</td></tr>
+      <tr><td class="commit">82da3fc</td><td>ما.backend و ابزارهای تست برای HSE وجود نداشت</td><td>src/backend/bridge.py, battery_alerts.py, gateway_diagnostics.py, operational_alerts.py, staff_alerts.py, manual_measurements.py; src/tools/discovery_udp.py, gateway_discovery.py; ۲ فایل spec (۱۲ فایل)</td><td class="status ok">ما.backend و ابزارهای کشف گیت‌وی اضافه شد؛ برای تست HSE آماده است.</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note">نام‌ها و فایل‌ها مستقیماً از تاریخچه گیت ریپازیتوری استخراج شده‌اند. Graphify تمام وابستگی‌های کد را نمایش می‌دهد؛ این نقشه فقط ۶ مورد اخیر را با کد و نتیجه وصل می‌کند تا خواندن آسان‌تر باشد.</p>
+</div>
+</body>
+</html>

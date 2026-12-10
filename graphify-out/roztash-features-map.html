@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>وضعیت ویژگی‌های نرم‌افزار روزتاش — شاخه feat/roztash-alerts-windows</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Tahoma, "Segoe UI", sans-serif; background: #f7f8fa; color: #222; margin: 0; padding: 24px; direction: rtl; }
+  h1 { font-size: 20px; margin: 0 0 6px; color: #1f3a5f; text-align: center; }
+  .subtitle { text-align: center; color: #555; margin-bottom: 22px; font-size: 13px; }
+  .wrap { max-width: 1150px; margin: 0 auto; }
+  svg { width: 100%; height: 700px; display: block; margin: 0 auto 26px; background: #fff; border: 1px solid #d8dee6; border-radius: 10px; }
+  .legend { display: flex; gap: 22px; justify-content: center; flex-wrap: wrap; margin-bottom: 18px; font-size: 12.5px; }
+  .leg-item { display: flex; align-items: center; gap: 8px; }
+  .leg-dot { width: 12px; height: 12px; border-radius: 6px; display: inline-block; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+  th, td { border: 1px solid #d8dee6; padding: 7px 9px; text-align: right; vertical-align: top; }
+  th { background: #1f3a5f; color: #fff; font-size: 12px; }
+  tr:nth-child(even) { background: #f2f4f8; }
+  .commit { font-family: Consolas, monospace; font-size: 11px; color: #6a4c93; white-space: nowrap; }
+  .status { font-weight: 700; }
+  .done { color: #2e7d32; }
+  .tested { color: #1565c0; }
+  .open { color: #b23a2e; }
+  .note { color: #666; font-size: 12px; margin-top: 10px; line-height: 1.5; }
+  .cat { font-size: 12px; font-weight: 700; letter-spacing: 0.4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>وضعیت ویژگی‌های نرم‌افزار روزتاش — شاخه <code>feat/roztash-alerts-windows</code></h1>
+  <div class="subtitle">بررسی کد (src/، backend/، views/، components/، provisioner.py، live.py، map.py و غیره) و تاریخچه کامیت‌های گیت؛ هر ویژگی به یکی از سه وضعیت وصل می‌شود.</div>
+
+  <div class="legend">
+    <div class="leg-item"><span class="leg-dot" style="background:#2e7d32"></span> درست شده (fixed/done) — کد کامیت و push شده</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#1565c0"></span> تست شده (tested) — روی HSE یا VPS تایید شده</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#b23a2e"></span> مشکل دارد / تموم نشده (problematic/unfinished)</div>
+  </div>
+
+  <svg id="g" viewBox="0 0 1150 700" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto">
+        <path d="M0,0 L0,7 L7,3.5 Z" fill="#9aa5b1"/>
+      </marker>
+    </defs>
+    <!-- edges: feature -> status -->
+    <g stroke="#9aa5b1" stroke-width="1.6" fill="none" marker-end="url(#arr)">
+      <!-- DONE column -> done status -->
+      <path d="M 150 90 Q 400 90 560 90" />
+      <path d="M 150 170 Q 400 170 560 90" />
+      <path d="M 150 250 Q 400 250 560 90" />
+      <path d="M 150 330 Q 400 330 560 90" />
+      <path d="M 150 410 Q 400 410 560 90" />
+      <path d="M 150 490 Q 400 490 560 90" />
+      <path d="M 150 570 Q 400 570 560 90" />
+      <path d="M 150 650 Q 400 650 560 90" />
+      <!-- TESTED column -> tested status -->
+      <path d="M 410 90 Q 650 90 810 330" />
+      <path d="M 410 170 Q 650 170 810 330" />
+      <!-- OPEN column -> open status -->
+      <path d="M 670 90 Q 900 90 1060 570" />
+      <path d="M 670 170 Q 900 170 1060 570" />
+      <path d="M 670 250 Q 900 250 1060 570" />
+      <path d="M 670 330 Q 900 330 1060 570" />
+      <path d="M 670 410 Q 900 410 1060 570" />
+    </g>
+
+    <!-- status nodes -->
+    <g fill="#2e7d32"><rect x="540" y="70" width="40" height="40" rx="8"/></g>
+    <text x="560" y="96" font-size="12" fill="#fff" text-anchor="middle" font-weight="700">درست شده</text>
+    <g fill="#1565c0"><rect x="790" y="310" width="40" height="40" rx="8"/></g>
+    <text x="810" y="336" font-size="12" fill="#fff" text-anchor="middle" font-weight="700">تست شده</text>
+    <g fill="#b23a2e"><rect x="1040" y="550" width="40" height="40" rx="8"/></g>
+    <text x="1060" y="576" font-size="12" fill="#fff" text-anchor="middle" font-weight="700">تموم نشده</text>
+
+    <!-- DONE feature nodes -->
+    <g fill="#2e7d32">
+      <circle cx="150" cy="90" r="13"/>
+      <circle cx="150" cy="170" r="13"/>
+      <circle cx="150" cy="250" r="13"/>
+      <circle cx="150" cy="330" r="13"/>
+      <circle cx="150" cy="410" r="13"/>
+      <circle cx="150" cy="490" r="13"/>
+      <circle cx="150" cy="570" r="13"/>
+      <circle cx="150" cy="650" r="13"/>
+    </g>
+    <text x="170" y="94" font-size="12" fill="#2e7d32" font-weight="700">۱. ورود/جلسه و نقش ادمین</text>
+    <text x="170" y="174" font-size="12" fill="#2e7d32" font-weight="700">۲. مدیریت گیت‌وی + ثبت گیت‌وی جدید</text>
+    <text x="170" y="254" font-size="12" fill="#2e7d32" font-weight="700">۳. اتصال زنده ESP32 + مچ‌بند بلوتوث</text>
+    <text x="170" y="334" font-size="12" fill="#2e7d32" font-weight="700">۴. نقشه کارخانه + نشان نسبی x/y</text>
+    <text x="170" y="414" font-size="12" fill="#2e7d32" font-weight="700">۵. رفع کلاس‌های Flet (Dropdown/border)</text>
+    <text x="170" y="494" font-size="12" fill="#2e7d32" font-weight="700">۶. بریج داده در حالت سورس (۱۸۸۴/۸۷۲۶)</text>
+    <text x="170" y="574" font-size="12" fill="#2e7d32" font-weight="700">۷. ابزار runtime + منیفست (mosquitto/cloudflared/esptool…)</text>
+    <text x="170" y="654" font-size="12" fill="#2e7d32" font-weight="700">۸. graphifyy + graph.html (استخراج کد)</text>
+
+    <!-- TESTED feature nodes -->
+    <g fill="#1565c0">
+      <circle cx="410" cy="90" r="13"/>
+      <circle cx="410" cy="170" r="13"/>
+    </g>
+    <text x="430" y="94" font-size="12" fill="#1565c0" font-weight="700">الف. اجرای برنامه و لاگ/OTP (HSE)</text>
+    <text x="430" y="174" font-size="12" fill="#1565c0" font-weight="700">ب. ورود saved session + منوی گیت‌وی بلوتوث</text>
+
+    <!-- OPEN feature nodes -->
+    <g fill="#b23a2e">
+      <circle cx="670" cy="90" r="13"/>
+      <circle cx="670" cy="170" r="13"/>
+      <circle cx="670" cy="250" r="13"/>
+      <circle cx="670" cy="330" r="13"/>
+      <circle cx="670" cy="410" r="13"/>
+    </g>
+    <text x="690" y="94" font-size="12" fill="#b23a2e" font-weight="700">A. سرور DHCP داخل برنامه</text>
+    <text x="690" y="174" font-size="12" fill="#b23a2e" font-weight="700">B. هشدار بله + شماره تماس ادمین فرعی</text>
+    <text x="690" y="254" font-size="12" fill="#b23a2e" font-weight="700">C. سنسور DHT11 دما/رطوبت روی نقشه</text>
+    <text x="690" y="334" font-size="12" fill="#b23a2e" font-weight="700">D. امضای دیجیتال خروجی EXE</text>
+    <text x="690" y="414" font-size="12" fill="#b23a2e" font-weight="700">E. کلیک نهایی GUI دکمه «گیت‌وی جدید» (HSE)</text>
+  </svg>
+
+  <table>
+    <thead><tr><th>ویژگی</th><th>وضعیت</th><th>فایل(های) کد / کامیت</th><th>منبع و توضیح</th></tr></thead>
+    <tbody>
+      <tr><td>۱. ورود/جلسه و نقش ادمین (login, admin_roles, session)</td><td class="status done">درست شده</td><td><code>src/login.py</code>, <code>src/admin_roles.py</code>, <code>src/main.py</code> (بازیابی سشن)</td><td>ورود با saved session (i.s.1377.1999@gmail.com) تایید شد؛ نقش owner → can_edit=True فعال «گیت‌وی جدید». منبع: گزارش قبلی (seq 2794/2876).</td></tr>
+      <tr><td>۲. مدیریت گیت‌وی‌ها + ثبت گیت‌وی جدید (gateways, provisioning, gateway_form)</td><td class="status done">درست شده</td><td><code>src/views/gateways.py</code>, <code>src/views/provisioning.py</code>, <code>src/components/gateway_form.py</code> — کامیت <span class="commit">f05b331</span></td><td><span class="commit">f05b331</span>: ft.DropdownOption → ft.dropdown.Option در ۸ فایل. منوی گیت‌وی بلوتوث در HSE کار می‌کند (seq 2474).</td></tr>
+      <tr><td>۳. اتصال زنده ESP32 + مچ‌بندهای بلوتوث (esp32_live, bands, ble_bands, live)</td><td class="status done">درست شده</td><td><code>src/views/esp32_live.py</code>, <code>src/views/bands.py</code>, <code>src/views/ble_bands.py</code>, <code>src/views/live.py</code> — کامیت <span class="commit">6c9b73b</span></td><td><span class="commit">6c9b73b</span>: ft.border.all → ft.Border.all (۲ فایل). نسخه ۰٫۱٫۲ CHANGELOG: اتصال زنده ESP32 و مچ‌بند بلوتوث اضافه شد.</td></tr>
+      <tr><td>۴. نقشه کارخانه + نشان نسبی x/y (map, map_data, factory-map.png)</td><td class="status done">درست شده</td><td><code>src/views/map.py</code>, <code>src/map_data.py</code>, <code>src/assets/factory-map.png</code> — کامیت <span class="commit">c58e58d</span></td><td><span class="commit">c58e58d</span>: نقشه افقی کارخانه، نشان نسبی x/y ۰..۱، نگارش تمام‌صفحه. دما/رطوبت DHT11 هنوز افزوده نشده.</td></tr>
+      <tr><td>۵. رفع کلاس‌های Flet (DropdownOption → dropdown.Option, border.all → Border.all)</td><td class="status done">درست شده</td><td>۸ فایل dropdown + ۲ فایل border — کامیت <span class="commit">f05b331</span> و <span class="commit">6c9b73b</span></td><td>اجرای سرور تایید شد: برنامه باز می‌شود، خطای flet/border.all/DropdownOption وجود ندارد.</td></tr>
+      <tr><td>۶. بریج داده در حالت سورس (ROZTASH_PORTABLE=1 → mosquitto ۱۸۸۴ + بریج ۸۷۲۶)</td><td class="status done">درست شده</td><td><code>src/portable_runtime.py</code> (start_bridge/start_broker), <code>src/backend/bridge.py</code> — کامیت <span class="commit">82da3fc</span></td><td>بر架构: پورت ۱۸۸۴ و ۸۷۲۶ در حالت listened؛ bridge_up=True → «گیت‌وی جدید» فعال. تایید شده با netstat (dev machine + HSE).</td></tr>
+      <tr><td>۷. ابزار runtime + منیفست (mosquitto, cloudflared, esptool, mklittlefs, libwinpthread)</td><td class="status done">درست شده</td><td><code>runtime/windows/</code> + <code>runtime-manifest.json</code> (۲۳ ورودی) — کامیت <span class="commit">0a73764</span>؛ spec فایل‌ها datas آپدیت شد</td><td>mosquitto، cloudflared، esptool.exe، mklittlefs.exe، libwinpthread-1.dll به سورس اضافه شدند؛ خروجی EXE نمی‌شکند (stage_runtime در اجرا استیج می‌کند).</td></tr>
+      <tr><td>۸. بازسازی manifest فلش / نسخه فریم‌ورگ (flash-package)</td><td class="status done">درست شده</td><td><code>distribution/gateway-provisioner/manifest.json</code> — کامیت <span class="commit">c89cff3</span></td><td><span class="commit">c89cff3</span>: نسخه ۰٫۵٫۶-esp32-diagnostics ثبت شد؛ هشدار flash-package با chesp ESP32-S3 / ۱۶MB درست خوانده می‌شود.</td></tr>
+      <tr><td>۹. graphifyy + graph.html (استخراج و تجسم کد بیس)</td><td class="status done">درست شده</td><td>پکیج <code>graphifyy</code> ۰٫۹٫۱۲۷ در .venv (پایتون ۳٫۱۳.۱۷); خروجی <code>graphify-out/graph.json</code> (۳۵۲۲ گره، ۸۵۱۵ لبه، ۱۵۹ جامعه) + graph.html</td><td>نصب و اجرا تایید شد (seq 2928/2934). استخراج کامل معنایی نیاز به کلید API LLM دارد (تنظیم نشده). خروجی EXE تحت تأثیر نیست.</td></tr>
+      <tr><td>الف. اجرای برنامه و لاگ/OTP روی HSE</td><td class="status tested">تست شده</td><td><code>src/main.py</code>, <code>src/applog.py</code>; متغیرهای PYTHONHTTPSVERIFY=0, ROZTASH_OTP_CONSOLE_DEBUG=1, ROZTASH_PORTABLE=1</td><td>برنامه اجرا شد، خطای Flet 없었다، OTP چاپ شد، port ۸۷۲۶ listened (netstat) و bridge_up=True (seq 2794/2876/2896).</td></tr>
+      <tr><td>ب. ورود saved session + منوی گیت‌وی بلوتوث</td><td class="status tested">تست شده</td><td><code>src/login.py</code>, <code>src/admin_roles.py</code>; saved session i.s.1377.1999@gmail.com</td><td>ورود با saved session تایید شد؛ دکمه «گیت‌وی جدید» برای owner فعال (can_edit=True). کلیک نهایی GUI هنوز تست نشده.</td></tr>
+      <tr><td>A. سرور DHCP داخل برنامه</td><td class="status open">تموم نشده</td><td><code>src/dhcp_server.py</code> — وجود ندارد (در Program阶段); کد آماده در پیام ۳۰۵۶ (DHCPDISCOVER→DHCPOFFER, DHCPREQUEST→DHCPACK)</td><td>در انتظار تایید تغییر IP نیتک به ۱۹۲.۱۶۸.۱۰۰.۱ (ادمین، قطع اتصال م huitième). اتصایل به start_services() تحت ROZTASH_PORTABLE=1 برنامه‌ریزی شده؛ Firmware ESP32-W5500ね نیاز دارد؟ — پاسخ نشده.</td></tr>
+      <tr><td>ب. هشدار بله (Bale) + شماره تماس ادمین فرعی</td><td class="status open">تموم نشده</td><td>کد مربوطه در ریپازیتوری وجود ندارد</td><td>نیاز به جمع‌آوری chat_id ادمین فرعی (/start یا دستی)، متغیر BALE_BOT_TOKEN، تشخیص python-bale-bot vs urllib.request و سازگاری پایتون ۳٫۱۵. تحقیق انجام شد، کد نی اضافه نشده (seq 2731/2736).</td></tr>
+      <tr><td>ج. سنسور DHT11 دما/رطوبت روی نقشه</td><td class="status open">تموم نشده</td><td>کد مربوطه در ریپازیتوری وجود ندارد</td><td>آدرس MQTT LAN HSE تایید نشده، فیلد env در بریج منتظر تصمیم، سخت‌افزار ESP32-S3 (DHT11) تست نشده. پیشنهاد: نگاشت bleibt استاتیک و برچسب دما/رطوبت adicionال (seq 2762/2764).</td></tr>
+      <tr><td>د. امضای دیجیتال خروجی EXE</td><td class="status open">تموم نشده</td><td>فایل spec (RosetashHealthMonitoring.spec, roztash.spec) — امضا نشده</td><td>بازسازی EXE با PyInstaller ۶٫۲۲٫۳ انجام شد؛ امضای دیجیتال انجام نشده.</td></tr>
+      <tr><td>ه. کلیک نهایی GUI دکمه «گیت‌وی جدید» روی HSE</td><td class="status open">تموم نشده</td><td>منطق کد تایید شده؛کلیک GUI از طریق ابزار کنترل دسکتاپ تایید نشده</td><td>bridge_up confirmed، اما کلک نهایی دکمه از طریق GUI روی HSE انجام نگردیده (بدون ابزار کنترل دسکتاپ در این breathed).</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note"><b>منابع:</b> کدپای محلی <code>C:/Users/Administrator/Desktop/rosetash-health-monitoring</code> (شاخه <code>feat/roztash-alerts-windows</code>، HEAD = <span class="commit">0a73764</span>)، تاریخچه کامیت‌های گیت (<code>git log</code>/<code>git show</code>)، گزارش‌های قبلی Research Desk و معمار (seq 2731–2996)، گزارش تست HSE (seq 2794–2985). وضعیت «تست شده» بر اساس گزارش‌های تیم است؛ «درست شده» بر اساس کامیت push‌شده به گیتHub.</p>
+</div>
+</body>
+</html>
