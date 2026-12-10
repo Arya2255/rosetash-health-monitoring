@@ -113,14 +113,23 @@ EVENTS_KEEP = 3000
 HEALTH_KEEP = 5000
 VITALS_KEEP = 2000
 
-# آستانه‌های وضعیت کارکن — پیش‌فرض محافظه‌کارانه، در آینده قابل تنظیم
-HR_WARN_HIGH = 105.0     # ضربان میانگین بالای این عدد → هشدار
-HR_WARN_LOW = 50.0       # ضربان میانگین زیر این عدد → هشدار
-HR_DANGER_HIGH = 120.0   # از این عدد به بعد → اضطراری
-HR_DANGER_LOW = 45.0     # تا این عدد → اضطراری
-SPO2_WARN = 94           # اکسیژن ≤ ۹۴ → هشدار
-SPO2_DANGER = 92         # اکسیژن < ۹۲ → اضطراری
-BATTERY_WARN = 20        # درصد باتری مچ‌بند ≤ این عدد → هشدار
+# آستانه‌های وضعیت کارکن — پیش‌فرض محافظه‌کارانه؛ کاربر از تنظیمات تغییر می‌دهد
+# و در جدول monitoring_settings با کلید thr_<نام> ذخیره می‌شود.
+THRESHOLD_DEFAULTS = {
+    "hr_warn_high": 105.0,    # ضربان میانگین بالای این عدد → هشدار
+    "hr_warn_low": 50.0,      # ضربان میانگین زیر این عدد → هشدار
+    "hr_danger_high": 120.0,  # از این عدد به بالا → اضطراری
+    "hr_danger_low": 45.0,    # تا این عدد → اضطراری
+    "spo2_warn": 94.0,        # اکسیژن ≤ این عدد → هشدار
+    "spo2_danger": 92.0,      # اکسیژن < این عدد → اضطراری
+    "battery_warn": 20.0,     # درصد باتری ≤ این عدد → هشدار
+}
+THRESHOLD_LIMITS = {
+    "hr_warn_high": (60.0, 200.0), "hr_warn_low": (30.0, 100.0),
+    "hr_danger_high": (60.0, 220.0), "hr_danger_low": (20.0, 100.0),
+    "spo2_warn": (70.0, 100.0), "spo2_danger": (50.0, 100.0),
+    "battery_warn": (5.0, 50.0),
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events(
@@ -215,6 +224,7 @@ def db() -> sqlite3.Connection:
         measurement_policy.ensure_schema(_db)
         operational_alert_policy.ensure_schema(_db)
         diagnostic_policy.ensure_schema(_db)
+        battery_policy.set_warn_percent(int(_thresholds(_db)["battery_warn"]))
         temp_measure_policy.ensure_schema(_db)
         # Backfill real prior sightings for upgrades where a retained LWT had
         # already reset gateways.last_seen before alert tracking existed.
@@ -878,22 +888,77 @@ def _monitoring_settings(c: sqlite3.Connection) -> dict:
 def monitoring_settings() -> dict:
     with _lock:
         settings = _monitoring_settings(db())
+        settings["thresholds"] = _thresholds(db())
         settings["policy_delivery"] = {gw: dict(value) for gw, value in _scan_policy_last.items()}
     return {"ok": True, **settings}
+
+
+def _thresholds(c: sqlite3.Connection) -> dict:
+    """آستانه‌های ذخیرهٔ کاربر؛ کلید ناموجود = پیش‌فرض."""
+    out = dict(THRESHOLD_DEFAULTS)
+    for key in THRESHOLD_DEFAULTS:
+        row = c.execute("SELECT value FROM monitoring_settings WHERE key=?",
+                        ("thr_" + key,)).fetchone()
+        if row is not None:
+            try:
+                out[key] = float(row["value"])
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def _check_thresholds(doc) -> tuple[bool, str, dict]:
+    if not isinstance(doc, dict):
+        return False, "invalid thresholds", {}
+    out = {}
+    for key, (low, high) in THRESHOLD_LIMITS.items():
+        raw = doc.get(key)
+        if isinstance(raw, bool) or raw is None:
+            return False, "invalid thresholds", {}
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return False, "invalid thresholds", {}
+        if not low <= value <= high:
+            return False, "threshold out of range", {}
+        out[key] = value
+    if out["hr_danger_low"] > out["hr_warn_low"] or out["hr_warn_high"] > out["hr_danger_high"]:
+        return False, "threshold order invalid", {}
+    if out["spo2_danger"] > out["spo2_warn"]:
+        return False, "threshold order invalid", {}
+    return True, "", out
 
 
 def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
     actor = str(doc.get("actor") or "").strip().lower()
     if not can_manage_employee_scanning(get_role(actor) if actor else ""):
         return False, "forbidden"
-    interval = doc.get("health_interval_s")
-    if type(interval) is not int or not 60 <= interval <= 86400:
+    has_interval = "health_interval_s" in doc
+    has_thresholds = "thresholds" in doc
+    if not has_interval and not has_thresholds:
         return False, "invalid health interval"
+    interval = doc.get("health_interval_s")
+    if has_interval and (type(interval) is not int or not 60 <= interval <= 86400):
+        return False, "invalid health interval"
+    values = {}
+    if has_thresholds:
+        ok, err, values = _check_thresholds(doc.get("thresholds"))
+        if not ok:
+            return False, err
     with _lock:
         c = db()
-        c.execute("UPDATE monitoring_settings SET value=?,updated_by=?,updated_at=? "
-                  "WHERE key='health_interval_s'", (str(interval), actor, time.time()))
+        if has_interval:
+            c.execute("UPDATE monitoring_settings SET value=?,updated_by=?,updated_at=? "
+                      "WHERE key='health_interval_s'", (str(interval), actor, time.time()))
+        for key, value in values.items():
+            c.execute("INSERT INTO monitoring_settings(key,value,updated_by,updated_at) "
+                      "VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,"
+                      "updated_by=excluded.updated_by,updated_at=excluded.updated_at",
+                      ("thr_" + key, repr(value), actor, time.time()))
+            log(f"threshold changed {key}={value} by {actor}")
         c.commit()
+    if values:
+        battery_policy.set_warn_percent(int(values["battery_warn"]))
     _scan_policy_wake.set()
     return True, ""
 
@@ -1807,7 +1872,8 @@ def _decode_spo2(spo2_raw) -> int | None:
     return None
 
 
-def _employee_status(present: bool, health: dict | None, vitals: dict | None):
+def _employee_status(present: bool, health: dict | None, vitals: dict | None,
+                     th: dict | None = None):
     """وضعیت کارکن از دادهٔ واقعی — (status، فهرست کدهای مشکل).
 
     off = مچ‌بند در دید هیچ گیت‌ویی نیست؛ warn/danger از ضربان، اکسیژن،
@@ -1815,6 +1881,7 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None):
     """
     if not present:
         return "off", []
+    th = th or THRESHOLD_DEFAULTS
     issues: list[str] = []
     avg = None
     if health and health.get("state") == "done" and health.get("n"):
@@ -1826,13 +1893,13 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None):
                 avg = None
     spo2 = (vitals or {}).get("spo2")
     battery = (vitals or {}).get("battery")
-    if avg is not None and avg >= HR_WARN_HIGH:
+    if avg is not None and avg >= th["hr_warn_high"]:
         issues.append("hr_high")
-    if avg is not None and avg <= HR_WARN_LOW:
+    if avg is not None and avg <= th["hr_warn_low"]:
         issues.append("hr_low")
-    if spo2 is not None and spo2 <= SPO2_WARN:
+    if spo2 is not None and spo2 <= th["spo2_warn"]:
         issues.append("spo2_low")
-    if battery is not None and battery <= BATTERY_WARN:
+    if battery is not None and battery <= th["battery_warn"]:
         issues.append("battery_low")
     if (health and health.get("state") == "done"
             and health.get("wearing") is False):
@@ -1840,9 +1907,9 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None):
     if (health and health.get("state") != "done"
             and str(health.get("fail") or "none") != "none"):
         issues.append("measure_fail")
-    danger = ((spo2 is not None and spo2 < SPO2_DANGER)
-              or (avg is not None and avg >= HR_DANGER_HIGH)
-              or (avg is not None and avg <= HR_DANGER_LOW))
+    danger = ((spo2 is not None and spo2 < th["spo2_danger"])
+              or (avg is not None and avg >= th["hr_danger_high"])
+              or (avg is not None and avg <= th["hr_danger_low"]))
     if danger:
         return "danger", issues
     return ("warn" if issues else "ok"), issues
@@ -1917,6 +1984,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     """
     reg = {r["mac"]: r for r in c.execute("SELECT * FROM employees")}
     breg = {r["mac"]: r for r in c.execute("SELECT mac, label FROM band_registry")}
+    thresholds = _thresholds(c)
     last_map = _last_presence_map(c)
     seen = _fresh_bands(c, now)
     zones = _gateway_zone_map(c)
@@ -1925,6 +1993,18 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
                        (now - HEALTH_TTL,)):
         if _mac_data_visible(c, r["mac"], r["ts"], now):
             health_latest.setdefault(r["mac"], r)
+    # آخرین اندازه‌گیری موفق ضربان و آخرین باتری ثبت‌شده: حتی اگر اندازه‌گیری
+    # بعدی ناموفق باشد، کارت کارکن این مقادیر را نگه می‌دارد (با سن آن‌ها).
+    health_ok_latest = {}
+    for r in c.execute("SELECT * FROM health WHERE state='done' AND n>0 AND ts>=? "
+                       "ORDER BY ts DESC", (now - VITALS_TTL,)):
+        if _mac_data_visible(c, r["mac"], r["ts"], now):
+            health_ok_latest.setdefault(r["mac"], r)
+    battery_latest = {}
+    for r in c.execute("SELECT mac,battery,ts FROM vitals WHERE battery IS NOT NULL "
+                       "AND ts>=? ORDER BY ts DESC", (now - VITALS_TTL,)):
+        if _mac_data_visible(c, r["mac"], r["ts"], now):
+            battery_latest.setdefault(r["mac"], r)
     vitals_latest = {}
     for r in c.execute("SELECT * FROM vitals WHERE ts >= ? ORDER BY ts DESC",
                        (now - VITALS_TTL,)):
@@ -1957,7 +2037,21 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
                 "ts": _iso(h["ts"]), "age_s": round(now - h["ts"], 1),
             }
         vitals = _employee_vitals(c, vitals_latest.get(mac), now) if active else None
-        status, issues = _employee_status(present, health, vitals)
+        last_ok_health = None
+        ok_h = health_ok_latest.get(mac) if active else None
+        if ok_h is not None:
+            last_ok_health = {"avg": ok_h["avg"], "n": ok_h["n"],
+                              "ts": _iso(ok_h["ts"]), "age_s": round(now - ok_h["ts"], 1)}
+        bat = battery_latest.get(mac) if active else None
+        if bat is not None:
+            if vitals is None:
+                vitals = {"battery": None, "dev_fw": None, "spo2": None, "spo2_ack": False,
+                          "hrv_ack": False, "hrv_frames": 0, "ts": None, "age_s": None,
+                          "readings_age_s": None}
+            if vitals.get("battery") is None:
+                vitals["battery"] = bat["battery"]
+                vitals["battery_age_s"] = round(now - bat["ts"], 1)
+        status, issues = _employee_status(present, health, vitals, thresholds)
         last = _last_presence_view(last_map.get(mac), now)
         attempt = attempts.get(mac)
         if (active and attempt is not None and attempt["kind"] == "measure_unavailable"
@@ -2002,6 +2096,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
                                 else (last["age_s"] if last else None)),
             "last_presence": last,
             "health": health,
+            "last_ok_health": last_ok_health,
             "vitals": vitals,
             "status": status,
             "issues": issues,

@@ -7,7 +7,8 @@ from theme import (
     BORDER, DANGER, DANGER_BG, FONT, FONT_B, FONT_MED, FONT_SB, INFO, INK,
     R_CARD, TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_num, txt,
 )
-from components.common import ISSUE_LABELS, SHADOW, avatar_circle, clock_text, rel_age, status_chip
+from components.common import (ISSUE_LABELS, SHADOW, avatar_circle, clock_text, person_avatar,
+                               rel_age, status_chip)
 from components.monitoring import monitoring_reason_text
 
 STATUS_ORDER = {"danger": 0, "warn": 1, "ok": 2, "off": 3}
@@ -29,6 +30,13 @@ def employee_card(emp, on_click):
     health = emp.get("health") or {}
     vitals = emp.get("vitals") or {}
     hr = health.get("avg") if health.get("state") == "done" and health.get("n") else None
+    hr_old = False
+    if hr is None:
+        # اندازه‌گیری آخر ناموفق بوده: آخرین ضربان موفق با همان سن نشان داده می‌شود
+        ok_hr = emp.get("last_ok_health") or {}
+        if ok_hr.get("avg") is not None:
+            hr = ok_hr.get("avg")
+            hr_old = True
     hr_txt = fa_num(round(hr)) if hr is not None else "—"
     spo2 = vitals.get("spo2")
     spo2_txt = fa_num(spo2) + "٪" if spo2 is not None else "—"
@@ -48,8 +56,8 @@ def employee_card(emp, on_click):
 
     kids = [
         ft.Row([
-            avatar_circle(name, r=19,
-                          bg="#F9D2D4" if danger else "#E9EBEE",
+            person_avatar(emp, r=19,
+                          fallback_bg="#F9D2D4" if danger else "#E9EBEE",
                           fg=DANGER if danger else TEXT_MAIN),
             ft.Column([
                 txt(name, size=15, font=FONT_SB, color=INK),
@@ -62,7 +70,8 @@ def employee_card(emp, on_click):
         ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         ft.Container(height=2),
         ft.Row([
-            _vital(ft.Icons.MONITOR_HEART, DANGER if (hr or 0) >= 110 else TEXT_MAIN, hr_txt, "ضربان"),
+            _vital(ft.Icons.MONITOR_HEART, DANGER if (hr or 0) >= 110 and not hr_old else TEXT_MAIN,
+                   hr_txt, "ضربان (آخرین موفق)" if hr_old else "ضربان"),
             _vital(ft.Icons.AIR, INFO if not off else TEXT_MUTED, spo2_txt, "اکسیژن"),
             _vital(ft.Icons.BATTERY_FULL, TEXT_MUTED,
                    fa_num(battery) + "٪" if battery is not None else "—", "باتری"),

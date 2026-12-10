@@ -373,36 +373,57 @@ def settings_view(app):
         ], spacing=8), pad=18)
     
     # ── آستانه‌های هشدار — همه ──
-    def th(label, value):
-        return ft.TextField(label=label, value=value, width=132, text_size=13)
+    from data import can_manage_employee_scanning, monitoring_settings, save_monitoring_settings
+    _now = monitoring_settings() or {}
+    _current = _now.get("thresholds") or {}
+    _can_edit = can_manage_employee_scanning(my_role)
+    _fields = [
+        ("hr_warn_high", "ضربان بالا — هشدار", "105"),
+        ("hr_warn_low", "ضربان پایین — هشدار", "50"),
+        ("hr_danger_high", "ضربان بالا — اضطراری", "120"),
+        ("hr_danger_low", "ضربان پایین — اضطراری", "45"),
+        ("spo2_warn", "اکسیژن — هشدار (٪)", "94"),
+        ("spo2_danger", "اکسیژن — اضطراری (٪)", "92"),
+        ("battery_warn", "باتری — هشدار (٪)", "20"),
+    ]
+    threshold_inputs = {}
+    for key, label, fallback in _fields:
+        threshold_inputs[key] = ft.TextField(
+            label=label, value=("%g" % _current[key]) if _current.get(key) is not None else fallback,
+            width=160, text_size=13, keyboard_type=ft.KeyboardType.NUMBER,
+            disabled=not _can_edit, data="threshold:" + key)
+    thresholds_msg = txt("", size=11, font=FONT, color=TEXT_MUTED)
+
+    def _save_thresholds(e):
+        payload = {"actor": app.state.get("admin_email", ""),
+                   "thresholds": {k: (f.value or "").strip() for k, f in threshold_inputs.items()}}
+        ok, err = save_monitoring_settings(payload)
+        if ok:
+            thresholds_msg.value = "آستانه‌ها ذخیره شد؛ وضعیت کارکن‌ها از همین حالا با آن سنجیده می‌شود."
+            thresholds_msg.color = TEXT_MUTED
+            app.snack("آستانه‌های هشدار ذخیره شد")
+        else:
+            thresholds_msg.value = err or "ذخیره نشد"
+            thresholds_msg.color = BRAND_RED
+        app.page.update()
 
     thresholds_card = card(ft.Column([
         txt("آستانه‌های هشدار", size=15, font=FONT_B, color=INK),
-        ft.Row([
-            th("ضربان بالا", "120"),
-            th("ضربان پایین", "50"),
-            th("کمینهٔ اکسیژن (٪)", "92"),
-        ], spacing=10, wrap=True, run_spacing=10),
-        ft.Row([
-            txt("حساسیت تشخیص سقوط", size=13, font=FONT, color=TEXT_MUTED),
-            ft.Container(expand=True),
-            ft.Dropdown(
-                width=120, text_size=13, value="mid",
-                options=[ft.dropdown.Option(key="low", text="کم"),
-                         ft.dropdown.Option(key="mid", text="متوسط"),
-                         ft.dropdown.Option(key="high", text="زیاد")],
-            ),
-        ]),
+        txt("ضربان بین حد هشدار و حد اضطراری قرار دارد؛ اکسیژن و باتری هم همین‌طور.",
+            size=11, font=FONT, color=TEXT_MUTED),
+        ft.Row(list(threshold_inputs.values()), spacing=10, wrap=True, run_spacing=10),
         ft.Row([
             ft.Button(
-                "ذخیرهٔ آستانه‌ها", height=40,
+                "ذخیرهٔ آستانه‌ها", height=40, disabled=not _can_edit,
+                on_click=_save_thresholds,
                 style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
                                      shape=ft.RoundedRectangleBorder(radius=R_BTN)),
-                on_click=lambda e: app.snack("آستانه‌های هشدار ذخیره شد — نمونه"),
             ),
         ]),
-        txt("اعمال روی همهٔ مچ‌بندها — تخصیص به واحد در فاز ۲", size=11,
-            font=FONT, color=TEXT_MUTED),
+        thresholds_msg,
+        txt("اعمال روی همهٔ مچ‌بندها"
+            + ("" if _can_edit else " — فقط مدیرانی که پایش را مدیریت می‌کنند می‌توانند تغییر دهند"),
+            size=11, font=FONT, color=TEXT_MUTED),
     ], spacing=10), pad=18)
 
     # ═══════════ دسترسی از اینترنت — فقط ادمین اصلی ═══════════

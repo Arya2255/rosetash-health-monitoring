@@ -9,6 +9,13 @@ import uuid
 
 WARN_PERCENT = 20
 RECOVER_PERCENT = 30
+
+
+def set_warn_percent(value: int) -> None:
+    """آستانهٔ هشدار باتری از تنظیمات؛ بازیابی همیشه ۱۰ درصد بالاتر است."""
+    global WARN_PERCENT, RECOVER_PERCENT
+    WARN_PERCENT = int(value)
+    RECOVER_PERCENT = min(100, WARN_PERCENT + 10)
 MAX_ATTEMPTS = 3
 RETRY_SECONDS = 120
 RETRY_WINDOW_SECONDS = 480  # stays inside gateway duplicate memory even with command TTL
