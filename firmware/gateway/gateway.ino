@@ -146,6 +146,31 @@ static bool bandHeld(const BleCentral& lane, const char* mac) {
   return (lane.healthBusy() || lane.jobFinished()) && strcmp(lane.jobMac(), mac) == 0;
 }
 
+// Manual HR/SpO2 has priority over the scheduled health window. A scheduled
+// job for another band stops at once and its band returns to the queue; the
+// window resumes from that point when the manual measurement ends.
+static bool scheduled_job_preempted = false;
+
+static void pauseScheduledScan(const char* manual_mac) {
+  health_schedule.pause();
+  if (ble.healthBusy() && !ble.wasVibrate() && !ble.wasDiagnosticProbe()) {
+    Serial.printf("[manual] scheduled scan paused for %s (band %s)\n", manual_mac, ble.jobMac());
+    mqtt.publishEvent("scan_paused", ble.jobMac(), "manual_measure");
+    ble.abortHealthForPreempt();
+    scheduled_job_preempted = true;
+  } else {
+    Serial.printf("[manual] scheduled scan paused for %s\n", manual_mac);
+    mqtt.publishEvent("scan_paused", "", "manual_measure");
+  }
+}
+
+static void resumeScheduledScan() {
+  if (!health_schedule.paused()) return;
+  health_schedule.resume();
+  Serial.println("[manual] scheduled scan resumed");
+  mqtt.publishEvent("scan_resumed", "", "manual_done");
+}
+
 static void pickNextBand() {
   roztash::PolicyMac mac{};
   const uint32_t now = millis();
@@ -383,6 +408,11 @@ void loop() {
         else if (!ble.wearingOk())
           mqtt.publishEvent("wearing_error", ble.jobMac(), "");
       }
+      if (scheduled_job_preempted) {
+        health_schedule.rewindCurrent();
+        scheduled_job_preempted = false;
+        Serial.printf("[manual] band %s returns to the scheduled queue\n", ble.jobMac());
+      }
       ble.clearJob();
     } else {
       // Commands get a turn between jobs; never overlap a health connection.
@@ -414,6 +444,7 @@ void loop() {
   if (ble_manual.jobFinished()) {
     finishManualJob();
     ble_manual.clearJob();
+    resumeScheduledScan();
   } else if (!ble_manual.healthBusy()) {
     char cmac[20] = {0};
     char request_id[65] = {0};
@@ -425,6 +456,7 @@ void loop() {
       } else if (!ble_manual.startHealth(cmac, vitals, request_id)) {
         mqtt.finishManualMeasure("measure_fail", "job_could_not_start");
       } else {
+        pauseScheduledScan(cmac);
         Serial.printf("[manual] job started: %s request=%s vitals=%d\n", cmac, request_id,
                       (int)vitals);
         mqtt.manualMeasureStarted();

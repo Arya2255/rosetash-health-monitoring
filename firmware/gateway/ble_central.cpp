@@ -563,6 +563,20 @@ bool BleCentral::healthBusy() const {
   return worker_active_.load();
 }
 
+void BleCentral::abortHealthForPreempt() {
+  if (!lifecycle_ || !worker_active_.load()) return;
+  xSemaphoreTake(lifecycle_, portMAX_DELAY);
+  portENTER_CRITICAL(&mux_);
+  cancelled_ = true;
+  NimBLEClient* client = job_client_;
+  portEXIT_CRITICAL(&mux_);
+  if (client) {
+    if (client->isConnected()) client->disconnect();
+    else if (connecting_.load()) client->cancelConnect();
+  }
+  xSemaphoreGive(lifecycle_);
+}
+
 bool BleCentral::jobFinished() const {
   return !worker_active_.load() &&
          (state_ == JobState::Done || state_ == JobState::Failed);

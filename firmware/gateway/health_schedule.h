@@ -23,7 +23,7 @@ class HealthSchedule {
   }
   bool openIfDue(const PolicyState& state, uint32_t now) {
     sync(state, now);
-    if (!enabled_ || active_ || uint32_t(now - started_ms_) < interval_ms_) return false;
+    if (paused_ || !enabled_ || active_ || uint32_t(now - started_ms_) < interval_ms_) return false;
     started_ms_ = now;
     ++generation_;
     count_ = state.policy().health_count;
@@ -34,7 +34,7 @@ class HealthSchedule {
   }
   bool next(const PolicyState& state, uint32_t now, PolicyMac& out) {
     sync(state, now);
-    if (!active_) return false;
+    if (!active_ || paused_) return false;
     while (cursor_ < count_) {
       const PolicyMac& mac = snapshot_[cursor_++];
       if (state.allowsHealth(mac.data(), now)) { out = mac; return true; }
@@ -42,6 +42,13 @@ class HealthSchedule {
     active_ = false;
     return false;
   }
+  // Manual measurement pauses the open window; cursor and snapshot are kept,
+  // so resume() continues from the same band.
+  void pause() { paused_ = true; }
+  void resume() { paused_ = false; }
+  bool paused() const { return paused_; }
+  // The band taken by the last next() goes back to the front of the queue.
+  void rewindCurrent() { if (cursor_ > 0) --cursor_; }
   bool active() const { return active_; }
   uint32_t generation() const { return generation_; }
  private:
@@ -49,6 +56,6 @@ class HealthSchedule {
   size_t cursor_ = 0, count_ = 0;
   uint32_t started_ms_ = 0, interval_ms_ = kDefaultHealthIntervalS * 1000UL;
   uint32_t generation_ = 0;
-  bool enabled_ = false, active_ = false;
+  bool enabled_ = false, active_ = false, paused_ = false;
 };
 }  // namespace roztash
