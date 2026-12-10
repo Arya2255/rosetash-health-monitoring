@@ -1,152 +1,183 @@
-# Graph Report - rosetash-health-monitoring  (2026-12-09)
+# Graph Report - manual-parallel  (2026-12-10)
 
 ## Corpus Check
-- 194 files · ~187,162 words
-- Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 67 file(s) not represented in the graph (top: .ino 18, .log 12, .ttf 10)
+- cluster-only mode — file stats not available
 
 ## Summary
-- 3186 nodes · 7584 edges · 142 communities (94 shown, 48 thin omitted)
-- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 679 edges (avg confidence: 0.85)
+- 3559 nodes · 8476 edges · 175 communities (119 shown, 56 thin omitted)
+- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 729 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `575b8c5d`
+- Built from commit: `166bc49f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - sys
-- flet
 - BleCentral
-- Arduino.h
 - LoginUiTests
-- provisioner.py
-- provisioning.py
-- MqttLink
-- bridge.py
-- discovery.cpp
-- .allows
-- json
-- src/live.py
-- with
-- txt
-- DiagnosticCommand
-- time
-- features_probe.py
-- ManualMeasureCommand
-- VibrationCommand
-- tempfile
-- settings_view
-- hashlib
-- map.py
 - data.py
-- open_band_form
-- manifest.json
-- employees_view
-- db
-- remote.py
-- ble_central.cpp
-- test_employees_ui.py
-- .workerLoop
-- views/live.py
-- applog.py
-- bridge_auth.py
-- log
-- fa_num
+- MqttLink
+- flet
 - portable_runtime.py
-- test_gateway_discovery.py
+- remote.py
 - band_battery.py
-- steps
-- test_gateways_ui.py
-- .employee
-- steps
+- bridge.py
+- settings_view
+- ScanPolicy
+- is_phone
+- fa_num
 - gateways_view
-- employee_schedule.py
-- main
-- info
-- band_distance.py
+- Arduino.h
+- DiagnosticCommand
+- VibrationCommand
+- with
+- db
+- employees_view
+- ManualMeasureCommand
+- map.py
+- txt
 - admin_roles.py
-- discover_gateways
-- diagnostics.py
-- App
+- manifest.json
+- tempfile
+- src/main.py
+- ble_central.cpp
+- hashlib
+- json
+- login.py
+- diagnostic_probe_connects_without_any_battery_read
 - open_employee_form
-- IsolatedBridge
+- applog.py
+- App
+- temp_measure_host_test.cpp
+- .presence
+- steps
+- tagged
+- argparse
+- steps
+- App
+- employee_schedule.py
 - backend/battery_alerts.py
-- math
+- band_distance.py
+- test_gateways_ui.py
+- test_gateway_calibration.py
+- ble_policy_host_test.cpp
+- bands_view
+- network_fix.py
+- log
+- provisioner.py
+- discovery.cpp
 - operational_alerts.py
 - BrokerDiscoveryRetry
+- os
+- views/live.py
 - test_bands_ui.py
 - test_definitions_ui.py
-- ble_policy_host_test.cpp
+- ingest
+- error
+- MqttPacketGuard
+- build_provisioner_bundle.py
+- time
+- alert_contacts.py
+- DeliveryTests
 - DiagnosticUITests
+- discover_network_gateways
+- re
+- discover_gateways
 - NimBLEScan
+- socket
 - pubspec.yaml
 - mock_data.py
-- bands_view
-- DeliveryTests
-- DiscoveryServer
-- MqttPacketGuard
-- BatteryAlertTests
-- _host_ip_candidates
-- ingest
+- test_provisioning_ui.py
+- gateway_temp_measure
+- test_frozen_bundle.py
 - main
-- OperationalAlertTests
-- NimBLEClient
-- NimBLEAddress
-- .value
-- backend/gateway_diagnostics.py
-- Vitals
-- ProfileNavigationTests
+- BatteryAlertTests
 - upsert_gateway
+- gateway_monitor.py
+- GatewayDiscoveryTests
+- OperationalAlertTests
+- email_otp.py
+- NimBLEClient
+- Parsed
+- NimBLEAddress
+- ManualMeasurementTests
+- Vitals
+- .value
+- ProfileNavigationTests
+- backend/gateway_diagnostics.py
+- netcheck.py
 - test_multidev_ui.py
+- band_scan_check.py
+- protocol_host_test.cpp
+- definitions_view
+- EmployeeLifecycleTests
+- features_probe.py
+- band_rssi_monitor.py
 - NimBLERemoteCharacteristic
 - FakeApp
-- text
+- main
+- SpO2ManualTests
 - exception
+- DiagnosticsTests
+- GasSensorTests
 - GatewayDiagnosticTests
 - FakePage
 - test_map_live.py
 - MonitoringPolicyTests
+- LeaseTable
+- gateway_discovery_protocol.h
+- gateway_discovery_protocol_host_test.cpp
 - BundleLayoutTests
+- GasSirenTests
+- upsert_employee
+- queue.h
+- GatewayDiscoveryResponder
 - NimBLEDevice.h
 - NimBLEDevice
-- _line_row
+- test_applog.py
+- test_alert_routing.py
+- OperationalHTTPTests
 - BridgeUtf8HttpTests
 - FrozenBundleTests
 - PayloadValidationTests
-- ManualMeasurementTests
 - test_logs_ui.py
+- test_map_zoom.py
 - ClientTests
-- DiscoveryClient
-- test_applog.py
-- OperationalHTTPTests
+- replay_events.py
+- test_band_distance.py
+- battery_protocol_host_test.cpp
+- run_app
 - TestEmailOtp
 - TestEmailOtp
-- _GatewayUiPage
-- ManualMeasurementTests
-- Sighting
+- .test_health_check_rejects_non_object_json
+- test_band_features.py
+- test_band_rssi.py
+- JobState
 - FakeQueue
-- person
+- redact_text
 - _Handler
+- BatteryReplyTests
 - BleAuthorizationTests
 - BleDiscoveryTests
 - Cp1252Console
+- PortableRuntimeTests
 - Stage
-- _ensure
 - AlertContactUiTests
+- BuildFrameTests
 - texts
 - BridgeAuthTests
-- _MemoryConnection
 - PortableBridgeTests
-- PortableRuntimeTests
 - RemoteWebStatusTests
 - start_demo.sh
 - LoopbackIntegration
 - app_version
+- build_littlefs
+- progress_percent
 - LiveAlertStateTests
 - test_sidebar.py
-- OtpConsoleDebugTests
+- build_config
 - WebEntrypointTests
 - run_host_test.sh
 - run_policy_tests.sh
@@ -155,429 +186,529 @@
 - rosetash-health-monitoring
 
 ## God Nodes (most connected - your core abstractions)
-1. `BleCentral` - 147 edges
-2. `txt()` - 125 edges
-3. `fa_num()` - 80 edges
-4. `MqttLink` - 62 edges
-5. `millis()` - 42 edges
-6. `db()` - 37 edges
-7. `card()` - 37 edges
-8. `employees_view()` - 34 edges
-9. `_live_detail()` - 33 edges
-10. `gateways_view()` - 33 edges
+1. `BleCentral` - 150 edges
+2. `txt()` - 127 edges
+3. `fa_num()` - 82 edges
+4. `MqttLink` - 81 edges
+5. `millis()` - 43 edges
+6. `db()` - 41 edges
+7. `card()` - 39 edges
+8. `gateways_view()` - 34 edges
+9. `employees_view()` - 34 edges
+10. `settings_view()` - 33 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `request()` --calls--> `sign_request()`  [INFERRED]
   tests/test_ble_discovery.py → src/bridge_auth.py
-- `_schedule_window_start()` --calls--> `normalize_schedule()`  [INFERRED]
+- `main()` --uses--> `LeaseTable`  [INFERRED]
+  tests/test_band_lease.py → backend/band_lease.py
+- `set_employee_monitoring()` --calls--> `can_manage_employee_schedules()`  [INFERRED]
+  backend/bridge.py → src/admin_roles.py
+- `set_employee_monitoring()` --calls--> `normalize_schedule()`  [INFERRED]
   backend/bridge.py → src/employee_schedule.py
-- `_monitoring_state()` --calls--> `is_scheduled()`  [INFERRED]
-  backend/bridge.py → src/employee_schedule.py
-- `_monitoring_state()` --calls--> `normalize_schedule()`  [INFERRED]
-  backend/bridge.py → src/employee_schedule.py
-- `employee_scan_policy()` --calls--> `active_employee_macs()`  [INFERRED]
-  backend/bridge.py → src/employee_schedule.py
+- `request_measurement()` --calls--> `can_manage_employee_scanning()`  [INFERRED]
+  backend/bridge.py → src/admin_roles.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (142 total, 48 thin omitted)
+## Communities (175 total, 56 thin omitted)
 
-### Community 0 - "sys"
+### Community 1 - "BleCentral"
+Cohesion: 0.03
+Nodes (72): BleCentral, adv_count_, battery_at_, battery_step_, cancelled_, clients_, connecting_, control_ready_ (+64 more)
+
+### Community 2 - "LoginUiTests"
 Cohesion: 0.05
-Nodes (3): send_otp_email(), _send_email_otp(), NoDefaultOperationalDataTests
+Nodes (30): _login_countdown_is_active(), login_view(), _countdown_is_active(), _login_view_is_active(), _on_back(), _on_request_otp(), check_and_send(), _on_resend() (+22 more)
 
-### Community 1 - "flet"
+### Community 3 - "data.py"
+Cohesion: 0.05
+Nodes (35): sign_request(), _on_click(), _run(), acknowledge_alert(), delete_band(), delete_catalog(), delete_employee(), delete_gateway() (+27 more)
+
+### Community 4 - "MqttLink"
 Cohesion: 0.06
-Nodes (42): att_chip(), avatar_circle(), back_button(), kv_row(), mini_caption(), person_avatar(), pill(), stat_card() (+34 more)
+Nodes (26): failName(), MqttLink, alarm_on_, alarm_pending_, alarm_want_on_, base_, ble_, buffer_ready_ (+18 more)
 
-### Community 2 - "BleCentral"
-Cohesion: 0.02
-Nodes (72): BleCentral, adv_count_, cancelled_, clients_, connecting_, control_ready_, counter_, diagnostic_probe_mode_ (+64 more)
-
-### Community 3 - "Arduino.h"
-Cohesion: 0.05
-Nodes (32): configLoad(), copyStr(), validGatewayId(), diagnosticRequestId(), parseDiagnosticCommand(), buildGatewayDiscoveryReply(), GatewayDiscoveryInfo, fw (+24 more)
-
-### Community 4 - "LoginUiTests"
-Cohesion: 0.06
-Nodes (27): ensure_has_role(), _login_countdown_is_active(), login_view(), _countdown_is_active(), _login_view_is_active(), _on_back(), _on_request_otp(), check_and_send() (+19 more)
-
-### Community 5 - "provisioner.py"
-Cohesion: 0.05
-Nodes (31): alert_recipients(), _group(), hse_contacts(), _match_score(), _norm(), resolve_alert_contact(), _scope(), _valid() (+23 more)
-
-### Community 6 - "provisioning.py"
+### Community 5 - "flet"
 Cohesion: 0.07
-Nodes (33): section_header(), validate_gw_id(), _bundle_card(), _chip(), _field(), _help_card(), _identity_compatible(), _identity_warnings() (+25 more)
+Nodes (41): battery_alert_panel(), battery_delivery_text(), card(), section_header(), manual_alarm_card(), _relay_button(), validate_gw_id(), _action_btn() (+33 more)
 
-### Community 7 - "MqttLink"
-Cohesion: 0.08
-Nodes (19): failName(), MqttLink, base_, ble_, buffer_ready_, cfg_, diagnostics_, incoming_policy_ (+11 more)
-
-### Community 8 - "bridge.py"
-Cohesion: 0.08
-Nodes (29): _band_location(), _bands_known_view(), _decode_spo2(), dispatch_alert_notifications(), dispatch_battery_alerts(), employee_scan_policy(), _employee_status(), _employee_vitals() (+21 more)
-
-### Community 9 - "discovery.cpp"
+### Community 6 - "portable_runtime.py"
 Cohesion: 0.05
-Nodes (27): DiscoveryClient, PollResult, Failure, Idle, Pending, Success, started_ms_, udp_ (+19 more)
+Nodes (30): start_tunnel_when_ready(), bridge_healthy(), configure_state(), hidden_process(), initialize(), LocalServices, port_open(), portable_enabled() (+22 more)
 
-### Community 10 - ".allows"
+### Community 7 - "remote.py"
 Cohesion: 0.09
-Nodes (26): HealthSchedule, count_, cursor_, enabled_, interval_ms_, snapshot_, started_ms_, manualMeasureAllowed() (+18 more)
+Nodes (39): add_email(), allowed_emails(), autostart(), _bin_name(), _bin_path(), bin_ready(), _cf(), _cfg_path() (+31 more)
 
-### Community 11 - "json"
+### Community 8 - "band_battery.py"
 Cohesion: 0.06
-Nodes (19): _adapter_candidates(), _bridge_health(), _check_port(), _diagnose(), _get_ethernet_adapters(), _is_windows(), _log_file(), network_fix_view() (+11 more)
+Nodes (24): DiscoveryTests, battery_request(), build_frame(), checksum(), connect(), crc16(), crc8(), encode_seq() (+16 more)
 
-### Community 12 - "src/live.py"
+### Community 9 - "bridge.py"
+Cohesion: 0.08
+Nodes (33): _band_location(), _bands_known_view(), dispatch_alert_notifications(), dispatch_battery_alerts(), employee_scan_policy(), _employee_status(), _employee_vitals(), _employees_view() (+25 more)
+
+### Community 10 - "settings_view"
 Cohesion: 0.06
-Nodes (27): error(), _log(), mask_mac(), warn(), sign_request(), acknowledge_alert(), delete_band(), delete_catalog() (+19 more)
+Nodes (20): _bale_path(), bale_token_status(), _Blob, clear_bale_token(), _dpapi(), _read_saved_bale(), save_bale_token(), settings_view() (+12 more)
 
-### Community 13 - "with"
+### Community 11 - "ScanPolicy"
+Cohesion: 0.08
+Nodes (30): HealthSchedule, count_, cursor_, enabled_, interval_ms_, snapshot_, started_ms_, manualMeasureAllowed() (+22 more)
+
+### Community 12 - "is_phone"
+Cohesion: 0.08
+Nodes (34): _norm_level(), tail(), pill(), stat_card(), attendance_summary(), filter_row(), flow(), is_phone() (+26 more)
+
+### Community 13 - "fa_num"
+Cohesion: 0.06
+Nodes (35): emergency_banner(), _allowed(), gateway_diagnostics_card(), current(), run(), scan(), set_busy(), show() (+27 more)
+
+### Community 14 - "gateways_view"
+Cohesion: 0.07
+Nodes (20): gateways_view(), _define(), _discovery_is_current(), _draw_discovered(), define_from_network(), _new(), on_delete(), on_edit() (+12 more)
+
+### Community 15 - "Arduino.h"
+Cohesion: 0.06
+Nodes (21): isAlarmAction(), parseAlarmCommand(), configLoad(), copyStr(), validGatewayId(), filterHrSamples(), isValidHrSample(), measureRequestId() (+13 more)
+
+### Community 16 - "DiagnosticCommand"
+Cohesion: 0.06
+Nodes (36): DiagnosticAction, None, Probe, Scan, DiagnosticCommand, action, mac, received_ms (+28 more)
+
+### Community 17 - "VibrationCommand"
+Cohesion: 0.07
+Nodes (36): CommandOffer, Accepted, Busy, Completed, Conflict, Duplicate, CommandTake, Expired (+28 more)
+
+### Community 18 - "with"
 Cohesion: 0.04
 Nodes (48): defaults, env, needs, runs-on, steps, timeout-minutes, run, PYTHONDONTWRITEBYTECODE (+40 more)
 
-### Community 14 - "txt"
-Cohesion: 0.08
-Nodes (33): battery_alert_panel(), battery_delivery_text(), card(), _dialog(), open_gateway_delete(), _del(), _pop(), txt() (+25 more)
-
-### Community 15 - "DiagnosticCommand"
+### Community 19 - "db"
 Cohesion: 0.07
-Nodes (34): DiagnosticAction, None, Probe, Scan, DiagnosticCommand, action, mac, received_ms (+26 more)
+Nodes (24): acknowledge_live_alert(), bands_list(), catalogs_list(), command(), db(), discover_bands_for_admin(), employees_list(), gateways_registry_list() (+16 more)
 
-### Community 16 - "time"
-Cohesion: 0.07
-Nodes (18): _env(), internet_available(), last_check_age(), _probe(), _probe_tcp(), _probe_url(), fetch_snapshot(), find_phone_gateway() (+10 more)
+### Community 20 - "employees_view"
+Cohesion: 0.10
+Nodes (38): avatar_circle(), person_avatar(), rel_age(), rssi_quality(), status_chip(), employee_card(), _vital(), open_delete_confirm() (+30 more)
 
-### Community 17 - "features_probe.py"
-Cohesion: 0.08
-Nodes (28): build(), connect_with_retry(), crc16(), decode(), enumerate_services(), find(), log(), main() (+20 more)
-
-### Community 18 - "ManualMeasureCommand"
+### Community 21 - "ManualMeasureCommand"
 Cohesion: 0.06
 Nodes (30): ManualMeasureCommand, mac, received_ms, request_id, ttl_ms, vitals, ManualMeasureOffer, Accepted (+22 more)
 
-### Community 19 - "VibrationCommand"
+### Community 22 - "map.py"
 Cohesion: 0.08
-Nodes (34): CommandOffer, Accepted, Busy, Completed, Conflict, Duplicate, CommandTake, Expired (+26 more)
+Nodes (27): _approx_m(), _device_row(), _display_size(), _entry_marker(), _gw_marker(), _gw_name(), _gw_row(), _label_chip() (+19 more)
 
-### Community 20 - "tempfile"
+### Community 23 - "txt"
 Cohesion: 0.09
-Nodes (18): download(), main(), main(), main(), MigrationTests, main(), touch(), arduino_cli() (+10 more)
+Nodes (21): main(), make(), run_checks(), latest_changes(), att_chip(), back_button(), kv_row(), mini_caption() (+13 more)
 
-### Community 21 - "settings_view"
-Cohesion: 0.08
-Nodes (11): settings_view(), _add_admin(), _net_rm(), _open_add_dialog(), _remove_admin_click(), _sync_allowed_emails(), AdminProfileTests, walk() (+3 more)
+### Community 24 - "admin_roles.py"
+Cohesion: 0.07
+Nodes (22): can_backup(), can_delete_employees(), can_edit_map(), can_manage_employee_schedules(), can_manage_remote(), can_view_logs(), can_view_settings(), _ensure_dir() (+14 more)
 
-### Community 22 - "hashlib"
-Cohesion: 0.10
-Nodes (15): main(), _cleanup_temp(), main(), main(), payload_files(), require(), validate_exe(), validate_payload() (+7 more)
-
-### Community 23 - "map.py"
-Cohesion: 0.08
-Nodes (26): _approx_m(), _device_row(), _display_size(), _entry_marker(), _gw_marker(), _gw_name(), _gw_row(), _label_chip() (+18 more)
-
-### Community 24 - "data.py"
-Cohesion: 0.05
-Nodes (18): can_backup(), can_edit_map(), can_manage_employee_schedules(), can_manage_remote(), can_view_logs(), can_view_settings(), list_admins(), live_available() (+10 more)
-
-### Community 25 - "open_band_form"
-Cohesion: 0.09
-Nodes (17): can_manage_admins(), open_band_form(), _close_scan(), _err(), _save(), _scan_current(), _search_ble(), run_scan() (+9 more)
-
-### Community 26 - "manifest.json"
+### Community 25 - "manifest.json"
 Cohesion: 0.05
 Nodes (39): built_at, core, sha256, size, flash, baud, chip, files (+31 more)
 
-### Community 27 - "employees_view"
-Cohesion: 0.12
-Nodes (33): rel_age(), rssi_quality(), status_chip(), open_delete_confirm(), monitoring_admin(), monitoring_reason_text(), _live_detail(), _apply() (+25 more)
-
-### Community 28 - "db"
-Cohesion: 0.08
-Nodes (18): acknowledge_live_alert(), bands_list(), catalogs_list(), db(), discover_bands_for_admin(), discover_network_gateways(), employees_list(), gateways_registry_list() (+10 more)
-
-### Community 29 - "remote.py"
-Cohesion: 0.12
-Nodes (23): autostart(), _bin_name(), _bin_path(), bin_ready(), ensure_binary(), _env(), _exe(), _home() (+15 more)
-
-### Community 30 - "ble_central.cpp"
-Cohesion: 0.18
-Nodes (13): scan_and_job_policy(), diagnostic_and_employee_sightings_stay_separate_on_revocation(), diagnostic_entry(), diagnostic_probe_battery_is_optional_and_validated(), diagnostic_probe_connects_and_reads_only_standard_battery(), diagnostic_probe_reports_connect_failure_and_rejects_stale_targets(), diagnostic_scan_is_bounded_and_policy_independent(), diagnostic_scan_needs_its_bounded_control_task() (+5 more)
-
-### Community 31 - "test_employees_ui.py"
+### Community 26 - "tempfile"
 Cohesion: 0.07
-Nodes (14): emp(), FakeApp, FakePage, fixture_urlopen(), FixturePhotoResponse, has_fixture_photo(), image_controls(), imgs() (+6 more)
+Nodes (10): main(), main(), main(), main(), main(), MigrationTests, main(), touch() (+2 more)
 
-### Community 32 - ".workerLoop"
+### Community 27 - "src/main.py"
 Cohesion: 0.09
-Nodes (15): JobState, Connecting, Done, Failed, Idle, Measuring, vTaskDelay(), QueueHandle_t (+7 more)
+Nodes (17): dialog_w(), page_w(), clock_loop(), fa_clock(), fa_date(), gregorian_to_jalali(), _dialog(), open_band_delete() (+9 more)
 
-### Community 33 - "views/live.py"
-Cohesion: 0.09
-Nodes (21): _jalali_year_now(), monitoring_interval_card(), save(), clock_loop(), fa_clock(), fa_date(), gregorian_to_jalali(), _band_row() (+13 more)
+### Community 28 - "ble_central.cpp"
+Cohesion: 0.13
+Nodes (7): BleCentral::ScanCb, owner_, millis(), vTaskDelay(), xSemaphoreCreateMutex(), xSemaphoreGive(), xSemaphoreTake()
+
+### Community 29 - "hashlib"
+Cohesion: 0.13
+Nodes (14): main(), _cleanup_temp(), main(), main(), payload_files(), require(), validate_exe(), validate_payload() (+6 more)
+
+### Community 30 - "json"
+Cohesion: 0.10
+Nodes (14): bale_targets(), _load_seen(), _message(), _notify(), notify_new_episodes(), notify_text(), _save_seen(), _log() (+6 more)
+
+### Community 31 - "login.py"
+Cohesion: 0.08
+Nodes (16): get_lock_url(), get_or_create_key(), lock(), unlock(), verify_key(), ensure_has_role(), _key_path(), _load_key() (+8 more)
+
+### Community 32 - "diagnostic_probe_connects_without_any_battery_read"
+Cohesion: 0.16
+Nodes (17): Sighting, addr, mac, rssi, seen_ms, used, diagnostic_and_employee_sightings_stay_separate_on_revocation(), diagnostic_entry() (+9 more)
+
+### Community 33 - "open_employee_form"
+Cohesion: 0.11
+Nodes (19): _cat_field(), _dialog(), _downscale(), _jalali_year_now(), _mime_of(), _del(), open_employee_form(), _err() (+11 more)
 
 ### Community 34 - "applog.py"
 Cohesion: 0.10
-Nodes (15): close(), diagnostics_snapshot(), _disabled(), _env(), export_zip(), _is_backup(), log_dir(), _make_logger() (+7 more)
+Nodes (15): close(), diagnostics_snapshot(), _disabled(), _env(), _error_summary(), export_zip(), _extra_sources(), _is_backup() (+7 more)
 
-### Community 35 - "bridge_auth.py"
-Cohesion: 0.09
-Nodes (14): get_lock_url(), get_or_create_key(), lock(), unlock(), verify_key(), _key_path(), _load_key(), _message() (+6 more)
-
-### Community 36 - "log"
-Cohesion: 0.09
-Nodes (16): command(), _delete_photos(), log(), main(), _photo_stem(), remove_band(), remove_catalog(), remove_employee() (+8 more)
-
-### Community 37 - "fa_num"
+### Community 35 - "App"
 Cohesion: 0.12
-Nodes (22): emergency_banner(), _allowed(), gateway_diagnostics_card(), current(), run(), scan(), set_busy(), show() (+14 more)
+Nodes (8): App, BandScanUiTests, employee(), Page, PersonnelUITests, tagged(), text(), walk()
 
-### Community 38 - "portable_runtime.py"
-Cohesion: 0.15
-Nodes (16): start_tunnel_when_ready(), bridge_healthy(), configure_state(), hidden_process(), initialize(), LocalServices, port_open(), portable_enabled() (+8 more)
+### Community 36 - "temp_measure_host_test.cpp"
+Cohesion: 0.13
+Nodes (17): parseTempMeasureCommand(), TempMeasureCommand, received_ms, request_id, ttl_ms, TempMeasureQueue, queued_, running_ (+9 more)
 
-### Community 39 - "test_gateway_discovery.py"
-Cohesion: 0.14
-Nodes (8): _button(), _controls(), _controls_text(), _GatewayUiApp, GatewayUiDiscoveryTests, blocked_search(), MountedGatewayDiscoveryTests, _walk_text()
+### Community 37 - ".presence"
+Cohesion: 0.18
+Nodes (4): LocationPolicyTests, local_ts(), MonitoringRuntimeTests, PolicyPublishingTests
 
-### Community 40 - "band_battery.py"
-Cohesion: 0.12
-Nodes (15): build_frame(), connect(), crc16(), encode_seq(), FrameAssembler, hexs(), log(), main() (+7 more)
-
-### Community 41 - "steps"
+### Community 38 - "steps"
 Cohesion: 0.07
 Nodes (26): runs-on, steps, GITHUB_TOKEN, jobs, build, name, on, push (+18 more)
 
-### Community 42 - "test_gateways_ui.py"
-Cohesion: 0.10
-Nodes (12): suggest_gw_id(), _delta_xy(), handler(), _moved(), FakeApp, FakePage, find_gd(), main() (+4 more)
+### Community 39 - "tagged"
+Cohesion: 0.15
+Nodes (8): AlertsTests, DashboardTests, fake_app(), ManualMeasurementTests, tagged(), text(), walk(), SpO2ManualUiTests
 
-### Community 43 - ".employee"
-Cohesion: 0.19
-Nodes (3): LocationPolicyTests, local_ts(), MonitoringRuntimeTests
+### Community 40 - "argparse"
+Cohesion: 0.16
+Nodes (15): build(), crc16(), decode(), hexs(), main(), run(), on_notify(), ts() (+7 more)
 
-### Community 44 - "steps"
+### Community 41 - "steps"
 Cohesion: 0.08
 Nodes (25): runs-on, steps, GITHUB_TOKEN, jobs, build, name, on, push (+17 more)
 
-### Community 45 - "gateways_view"
-Cohesion: 0.13
-Nodes (19): open_gateway_form(), _clear(), _err(), _pos_text(), _save(), _confirm_network_define(), _confirm(), gateways_view() (+11 more)
+### Community 42 - "App"
+Cohesion: 0.14
+Nodes (4): set_context(), active_navigation_view(), App, _nav()
 
-### Community 46 - "employee_schedule.py"
+### Community 43 - "employee_schedule.py"
 Cohesion: 0.15
 Nodes (9): active_employee_macs(), _as_tehran(), eligible_employee(), is_scheduled(), next_schedule_transition(), next_scheduled_start(), normalize_schedule(), _weekly_index() (+1 more)
 
-### Community 47 - "main"
-Cohesion: 0.14
-Nodes (22): main(), make(), run_checks(), definitions_view(), _add(), _apply(), _cat_row(), _delete() (+14 more)
+### Community 44 - "backend/battery_alerts.py"
+Cohesion: 0.10
+Nodes (12): claim(), ensure_schema(), _event(), observe(), record_publish(), record_result(), valid_percent(), accepts_result() (+4 more)
 
-### Community 48 - "info"
-Cohesion: 0.17
-Nodes (18): info(), add_email(), allowed_emails(), _cf(), _cfg_path(), config(), ensure_config(), _find_app() (+10 more)
-
-### Community 49 - "band_distance.py"
-Cohesion: 0.14
-Nodes (11): build_model_from_samples(), calibrate_mode(), fetch_snapshot(), find_bands(), format_distance(), format_rssi(), load_calibration(), main() (+3 more)
-
-### Community 50 - "admin_roles.py"
+### Community 45 - "band_distance.py"
 Cohesion: 0.13
-Nodes (7): _ensure_dir(), get_admin_name(), _read_roles(), remove_admin(), set_admin_name(), set_role(), _write_roles()
+Nodes (12): build_model_from_samples(), calibrate_mode(), distance_to_rssi(), fetch_snapshot(), find_bands(), format_distance(), format_rssi(), load_calibration() (+4 more)
 
-### Community 51 - "discover_gateways"
-Cohesion: 0.17
-Nodes (6): GatewayDiscoveryTests, reply(), reply(), _packet(), _broadcast_targets(), discover_gateways()
-
-### Community 52 - "diagnostics.py"
+### Community 46 - "test_gateways_ui.py"
 Cohesion: 0.11
-Nodes (7): collect_diagnostics(), _loopback_host(), _network_summary(), _package_version(), run_network_check(), DiagnosticsTests, socket_hostname()
+Nodes (11): _delta_xy(), handler(), _moved(), FakeApp, FakePage, find_gd(), main(), find_diagnostic() (+3 more)
 
-### Community 53 - "App"
+### Community 47 - "test_gateway_calibration.py"
+Cohesion: 0.11
+Nodes (11): backend_checks(), check_migration_of_old_database(), _FakeApp, _FakePage, _find_by_data(), main(), _map(), _registry() (+3 more)
+
+### Community 48 - "ble_policy_host_test.cpp"
+Cohesion: 0.30
+Nodes (15): accepted_ack_counts_even_if_the_link_has_disconnected(), ack_arriving_after_revocation_is_not_admitted(), invalid_frames_leave_the_current_write_pending(), main(), non_ack_reply_does_not_advance_the_pulse_train(), notify_ack(), policy(), prepare_vibration() (+7 more)
+
+### Community 49 - "bands_view"
+Cohesion: 0.17
+Nodes (20): can_manage_admins(), bands_view(), _apply(), _band_row(), _change_assignment(), _delete_band(), _edit_band(), _loop() (+12 more)
+
+### Community 50 - "network_fix.py"
+Cohesion: 0.14
+Nodes (14): _adapter_candidates(), _bridge_health(), _check_port(), _diagnose(), _get_ethernet_adapters(), _is_windows(), _log_file(), network_fix_view() (+6 more)
+
+### Community 51 - "log"
+Cohesion: 0.12
+Nodes (14): dispatch_gas_siren(), gateway_alarm(), log(), main(), _publish_alarm(), Server, _start_bale_notify(), _run() (+6 more)
+
+### Community 52 - "provisioner.py"
 Cohesion: 0.16
-Nodes (3): set_context(), App, _nav()
+Nodes (9): bundle_dir(), bundle_status(), _env(), find_tools(), flash_command(), flash_gateway(), flash_ok(), load_manifest() (+1 more)
 
-### Community 54 - "open_employee_form"
-Cohesion: 0.13
-Nodes (15): _cat_field(), _dialog(), _downscale(), _mime_of(), _del(), open_employee_form(), _err(), _on_pick_result() (+7 more)
+### Community 53 - "discovery.cpp"
+Cohesion: 0.14
+Nodes (8): DiscoveryClient, PollResult, Failure, Idle, Pending, Success, started_ms_, udp_
 
-### Community 55 - "IsolatedBridge"
-Cohesion: 0.13
-Nodes (5): EmployeeDeletionHTTPTests, EmployeeLifecycleTests, IsolatedBridge, MonitoringHTTPTests, PolicyPublishingTests
-
-### Community 56 - "backend/battery_alerts.py"
-Cohesion: 0.13
-Nodes (10): claim(), ensure_schema(), _event(), observe(), record_publish(), record_result(), valid_percent(), add_recipients() (+2 more)
-
-### Community 57 - "math"
-Cohesion: 0.13
-Nodes (8): distance_to_rssi(), KalmanFilter, monitor(), rssi_to_distance(), calculate_distance(), get_distance_quality(), main(), on_advertisement()
-
-### Community 58 - "operational_alerts.py"
+### Community 54 - "operational_alerts.py"
 Cohesion: 0.17
 Nodes (12): _gateway_records(), _health_records(), _insert_or_update(), _iso(), _location(), note_gateway_seen(), _positive_epoch(), _row_to_alert() (+4 more)
 
-### Community 59 - "BrokerDiscoveryRetry"
+### Community 55 - "BrokerDiscoveryRetry"
 Cohesion: 0.13
 Nodes (12): BrokerDiscoveryRetry, force_due_, host_, kRetryMs, kRevalidateMs, last_attempt_ms_, last_success_ms_, network_ready_ (+4 more)
 
-### Community 60 - "test_bands_ui.py"
+### Community 56 - "os"
+Cohesion: 0.11
+Nodes (3): NoDefaultOperationalDataTests, _fresh(), main()
+
+### Community 57 - "views/live.py"
+Cohesion: 0.18
+Nodes (13): _band_row(), _device_row(), _dur(), _epoch(), _feed_row(), _gw_row(), live_view(), _apply() (+5 more)
+
+### Community 58 - "test_bands_ui.py"
 Cohesion: 0.11
 Nodes (7): band(), FakeApp, FakePage, labels_order(), live_doc(), norm(), texts_visible()
 
-### Community 61 - "test_definitions_ui.py"
+### Community 59 - "test_definitions_ui.py"
 Cohesion: 0.11
 Nodes (6): FakeApp, FakePage, labels_order(), norm(), opts_text(), texts_visible()
 
-### Community 62 - "ble_policy_host_test.cpp"
-Cohesion: 0.38
-Nodes (14): accepted_ack_counts_even_if_the_link_has_disconnected(), ack_arriving_after_revocation_is_not_admitted(), invalid_frames_leave_the_current_write_pending(), main(), non_ack_reply_does_not_advance_the_pulse_train(), notify_ack(), policy(), prepare_vibration() (+6 more)
+### Community 60 - "ingest"
+Cohesion: 0.15
+Nodes (9): _decode_spo2(), ingest(), _manual_result_for(), _sensor_reading(), latest_by_mac(), matching_request(), record_health(), record_result() (+1 more)
 
-### Community 63 - "DiagnosticUITests"
+### Community 61 - "error"
+Cohesion: 0.11
+Nodes (10): error(), _log(), mask_mac(), warn(), run_network_check(), discover_gateways(), _note_bridge(), send_gateway_measure() (+2 more)
+
+### Community 62 - "MqttPacketGuard"
+Cohesion: 0.13
+Nodes (11): PolicyNetworkClient, guard, MqttPacketGuard, error_, header_bytes_, kBufferBytes, multiplier_, phase_ (+3 more)
+
+### Community 63 - "build_provisioner_bundle.py"
+Cohesion: 0.23
+Nodes (11): arduino_cli(), compile_sketch(), copy_firmware(), core_version(), ensure_tools(), fetch(), fw_version(), log() (+3 more)
+
+### Community 64 - "time"
+Cohesion: 0.18
+Nodes (7): due(), fetch_lock_flag(), interval(), _load(), refresh(), _save(), status()
+
+### Community 65 - "alert_contacts.py"
+Cohesion: 0.22
+Nodes (9): alert_recipients(), _group(), hse_contacts(), _match_score(), _norm(), resolve_alert_contact(), _scope(), _valid() (+1 more)
+
+### Community 67 - "DiagnosticUITests"
 Cohesion: 0.16
 Nodes (7): App, DiagnosticUITests, request(), find_data(), Page, text(), walk()
 
-### Community 64 - "NimBLEScan"
+### Community 68 - "discover_network_gateways"
+Cohesion: 0.12
+Nodes (8): _child_process_options(), _current_wifi(), discover_network_gateways(), _host_ip_candidates(), netinfo(), _run_cmd(), _suggest_mqtt_host(), PortableResourcesTests
+
+### Community 69 - "re"
+Cohesion: 0.14
+Nodes (8): _linux_ports(), list_serial_ports(), _parse_windows_ports(), read_chip_info(), _run(), _serial_error_hint(), _text(), main()
+
+### Community 70 - "discover_gateways"
+Cohesion: 0.14
+Nodes (4): set_modem_bits(), _broadcast_targets(), discover_gateways(), _parse_reply()
+
+### Community 71 - "NimBLEScan"
 Cohesion: 0.12
 Nodes (8): NimBLEScan, active, callback, max_results, scanning, starts, stops, NimBLEScanCallbacks
 
-### Community 65 - "pubspec.yaml"
+### Community 72 - "socket"
+Cohesion: 0.16
+Nodes (7): collect_diagnostics(), _loopback_host(), _network_summary(), _package_version(), advertise(), get_local_ip(), resolve()
+
+### Community 73 - "pubspec.yaml"
 Cohesion: 0.11
 Nodes (17): dependencies, flutter, description, environment, flutter, sdk, flutter, assets (+9 more)
 
-### Community 66 - "mock_data.py"
+### Community 74 - "mock_data.py"
 Cohesion: 0.12
 Nodes (7): attendance_summary(), _build_zone_log(), dept_summary(), _hm(), kpis(), _series(), zone_usage()
 
-### Community 67 - "bands_view"
-Cohesion: 0.19
-Nodes (15): bands_view(), _apply(), _band_row(), _change_assignment(), _delete_band(), _edit_band(), _loop(), _refresh_now() (+7 more)
+### Community 75 - "test_provisioning_ui.py"
+Cohesion: 0.21
+Nodes (10): controls_of(), FakeApp, main(), norm(), test_deleted_or_unknown_gateway_cannot_be_flashed(), test_gateway_identity_comes_only_from_registered_rows(), test_registry_refresh_loads_new_entries_and_preserves_valid_selection(), texts_of() (+2 more)
 
-### Community 69 - "DiscoveryServer"
-Cohesion: 0.20
-Nodes (4): DiscoveryTests, DiscoveryServer, _is_local_host(), run_server()
-
-### Community 70 - "MqttPacketGuard"
+### Community 76 - "gateway_temp_measure"
 Cohesion: 0.15
-Nodes (11): PolicyNetworkClient, guard, MqttPacketGuard, error_, header_bytes_, kBufferBytes, multiplier_, phase_ (+3 more)
+Nodes (9): _calibrated(), _calibration_fields(), gateway_temp_measure(), create(), ensure_schema(), expire(), publish_failed(), record_result() (+1 more)
 
-### Community 72 - "_host_ip_candidates"
+### Community 77 - "test_frozen_bundle.py"
+Cohesion: 0.15
+Nodes (5): AssemblerTests, Crc16Tests, fb(), LiveBatteryReplyTests, ParseFrameTests
+
+### Community 78 - "main"
+Cohesion: 0.15
+Nodes (11): session_path(), warning(), main(), _apply_cloud_lock(), _closed(), _do_logout(), _on_signal(), _save() (+3 more)
+
+### Community 80 - "upsert_gateway"
 Cohesion: 0.13
-Nodes (7): _child_process_options(), _current_wifi(), _host_ip_candidates(), netinfo(), _run_cmd(), _suggest_mqtt_host(), PortableResourcesTests
+Nodes (8): _calib_offset(), gateway_ids(), _next_gw_id(), _norm_gw(), _pos_of(), remove_gateway(), upsert_gateway(), _valid_gw()
 
-### Community 73 - "ingest"
-Cohesion: 0.16
-Nodes (9): ingest(), ensure_schema(), expire(), latest_by_mac(), matching_request(), record_health(), record_result(), accepts_result() (+1 more)
+### Community 81 - "gateway_monitor.py"
+Cohesion: 0.17
+Nodes (7): download(), main(), fetch_snapshot(), find_phone_gateway(), format_rssi(), format_uptime(), main()
 
-### Community 74 - "main"
-Cohesion: 0.15
-Nodes (10): session_path(), warning(), main(), _closed(), _do_logout(), _on_signal(), _save(), shot_tour() (+2 more)
+### Community 82 - "GatewayDiscoveryTests"
+Cohesion: 0.27
+Nodes (4): GatewayDiscoveryTests, reply(), reply(), _packet()
 
-### Community 76 - "NimBLEClient"
+### Community 85 - "NimBLEClient"
 Cohesion: 0.13
 Nodes (9): WarmClient, client, discovered, mac, NimBLEClient, connect_calls, connect_ok, connected (+1 more)
 
-### Community 77 - "NimBLEAddress"
+### Community 86 - "Parsed"
+Cohesion: 0.17
+Nodes (11): batteryFromReply(), buildFrame(), crc16(), Parsed, cmd1, cmd2, crc_ok, data (+3 more)
+
+### Community 87 - "NimBLEAddress"
 Cohesion: 0.15
 Nodes (6): NimBLEAddress, mac_, NimBLEAdvertisedDevice, addr_, rssi_, rssi_reads
 
-### Community 78 - ".value"
-Cohesion: 0.26
-Nodes (4): FakeApp, MonitoringUiTests, walk(), texts()
-
-### Community 79 - "backend/gateway_diagnostics.py"
-Cohesion: 0.23
-Nodes (9): gateway_diagnostic(), create(), _devices(), expire(), publish_failed(), record_result(), _row(), status() (+1 more)
-
-### Community 80 - "Vitals"
+### Community 89 - "Vitals"
 Cohesion: 0.14
 Nodes (14): Vitals, battery, battery_ok, dev_fw, dev_hw, dev_maker, hrv, hrv_ack (+6 more)
 
-### Community 81 - "ProfileNavigationTests"
+### Community 90 - ".value"
+Cohesion: 0.29
+Nodes (3): FakeApp, MonitoringUiTests, walk()
+
+### Community 91 - "ProfileNavigationTests"
 Cohesion: 0.23
 Nodes (5): active_labels(), Page, ProfileNavigationTests, texts(), walk()
 
-### Community 82 - "upsert_gateway"
+### Community 92 - "backend/gateway_diagnostics.py"
+Cohesion: 0.26
+Nodes (9): gateway_diagnostic(), create(), _devices(), ensure_schema(), expire(), publish_failed(), record_result(), _row() (+1 more)
+
+### Community 93 - "netcheck.py"
+Cohesion: 0.19
+Nodes (6): _env(), internet_available(), last_check_age(), _probe(), _probe_tcp(), _probe_url()
+
+### Community 94 - "test_multidev_ui.py"
 Cohesion: 0.18
-Nodes (6): gateway_ids(), _norm_gw(), _pos_of(), remove_gateway(), upsert_gateway(), _valid_gw()
+Nodes (6): FakeApp, FakePage, iso(), make_doc(), norm(), texts()
 
-### Community 83 - "test_multidev_ui.py"
-Cohesion: 0.20
-Nodes (5): FakeApp, FakePage, iso(), make_doc(), norm()
+### Community 95 - "band_scan_check.py"
+Cohesion: 0.27
+Nodes (7): analyse(), collect(), main(), norm_mac(), parse_line(), read_broker(), render()
 
-### Community 84 - "NimBLERemoteCharacteristic"
+### Community 96 - "protocol_host_test.cpp"
+Cohesion: 0.26
+Nodes (5): FakeSerial, expect(), fromHex(), main(), toHex()
+
+### Community 97 - "definitions_view"
+Cohesion: 0.36
+Nodes (12): definitions_view(), _add(), _apply(), _cat_row(), _delete(), _edit(), _kind_of_tab(), _loop() (+4 more)
+
+### Community 99 - "features_probe.py"
+Cohesion: 0.35
+Nodes (9): build(), connect_with_retry(), crc16(), decode(), enumerate_services(), find(), log(), main() (+1 more)
+
+### Community 100 - "band_rssi_monitor.py"
+Cohesion: 0.24
+Nodes (3): KalmanFilter, monitor(), rssi_to_distance()
+
+### Community 101 - "NimBLERemoteCharacteristic"
 Cohesion: 0.24
 Nodes (6): NimBLERemoteCharacteristic, callback_, on_write, read_calls, read_value, subscribe_calls
 
-### Community 86 - "text"
-Cohesion: 0.33
-Nodes (5): AlertsTests, DashboardTests, fake_app(), text(), walk()
+### Community 103 - "main"
+Cohesion: 0.18
+Nodes (3): main(), __init__(), FakePage
 
-### Community 87 - "exception"
+### Community 105 - "exception"
 Cohesion: 0.27
 Nodes (7): exception(), instrument_ui(), _wrap(), _async_handler(), _handler(), _await_result(), ui_interaction()
 
-### Community 90 - "test_map_live.py"
+### Community 110 - "test_map_live.py"
 Cohesion: 0.22
 Nodes (3): FakeApp, FakePage, walk()
 
-### Community 93 - "NimBLEDevice.h"
+### Community 113 - "gateway_discovery_protocol.h"
+Cohesion: 0.28
+Nodes (8): buildGatewayDiscoveryReply(), GatewayDiscoveryInfo, fw, gw, ip, mac, mqtt_connected, gatewayDiscoveryToken()
+
+### Community 114 - "gateway_discovery_protocol_host_test.cpp"
+Cohesion: 0.28
+Nodes (3): loopback_udp_exchange_uses_production_reply_builder(), main(), reply()
+
+### Community 117 - "upsert_employee"
+Cohesion: 0.32
+Nodes (4): _delete_photos(), _photo_stem(), _store_photo(), upsert_employee()
+
+### Community 118 - "queue.h"
+Cohesion: 0.39
+Nodes (5): QueueHandle_t, xQueueCreate(), xQueueReceive(), xQueueReset(), xQueueSend()
+
+### Community 119 - "GatewayDiscoveryResponder"
+Cohesion: 0.25
+Nodes (4): GatewayDiscoveryResponder, fw_, gw_, udp_
+
+### Community 120 - "NimBLEDevice.h"
 Cohesion: 0.32
 Nodes (3): NimBLERemoteService, ch_, NimBLEUUID
 
-### Community 94 - "NimBLEDevice"
+### Community 121 - "NimBLEDevice"
 Cohesion: 0.25
 Nodes (4): NimBLEDevice, client_idx, clients, scan
 
-### Community 95 - "_line_row"
-Cohesion: 0.29
-Nodes (4): _norm_level(), tail(), _level_color(), _line_row()
-
-### Community 100 - "test_logs_ui.py"
+### Community 128 - "test_logs_ui.py"
 Cohesion: 0.25
 Nodes (3): find_back(), find_button(), norm()
 
-### Community 109 - "Sighting"
-Cohesion: 0.33
-Nodes (6): Sighting, addr, mac, rssi, seen_ms, used
+### Community 129 - "test_map_zoom.py"
+Cohesion: 0.36
+Nodes (4): _app(), main(), _Page, _pin_centre()
 
-### Community 110 - "FakeQueue"
+### Community 131 - "replay_events.py"
+Cohesion: 0.43
+Nodes (5): main(), parse_line(), publish(), replay_demo(), replay_file()
+
+### Community 132 - "test_band_distance.py"
+Cohesion: 0.36
+Nodes (4): calculate_distance(), get_distance_quality(), main(), on_advertisement()
+
+### Community 133 - "battery_protocol_host_test.cpp"
+Cohesion: 0.52
+Nodes (4): decode(), expect(), fromHex(), main()
+
+### Community 134 - "run_app"
+Cohesion: 0.33
+Nodes (5): _ensure(), install_hooks(), _hook(), _thread_hook(), run_app()
+
+### Community 138 - "test_band_features.py"
+Cohesion: 0.38
+Nodes (3): explore_services(), main(), on_advertisement()
+
+### Community 139 - "test_band_rssi.py"
+Cohesion: 0.38
+Nodes (3): get_rssi_color(), main(), on_advertisement()
+
+### Community 140 - "JobState"
+Cohesion: 0.33
+Nodes (6): JobState, Connecting, Done, Failed, Idle, Measuring
+
+### Community 141 - "FakeQueue"
 Cohesion: 0.33
 Nodes (4): FakeQueue, capacity, item_size, items
 
-### Community 116 - "Stage"
+### Community 142 - "redact_text"
+Cohesion: 0.33
+Nodes (3): _make_logger(), redact_text(), _RedactingFormatter
+
+### Community 149 - "Stage"
 Cohesion: 0.40
 Nodes (5): Stage, Done, Hr, Hrv, Spo2
 
-### Community 117 - "_ensure"
-Cohesion: 0.50
-Nodes (4): _ensure(), install_hooks(), _hook(), _thread_hook()
-
-### Community 126 - "start_demo.sh"
+### Community 157 - "start_demo.sh"
 Cohesion: 1.00
 Nodes (3): check(), is_up(), start_demo.sh script
 
+### Community 161 - "progress_percent"
+Cohesion: 0.50
+Nodes (3): progress_percent(), note(), worker()
+
 ## Knowledge Gaps
-- **252 isolated node(s):** `owner_`, `kMaxBands`, `kMaxSamples`, `kMaxClients`, `kMaxDiagnosticDevices` (+247 more)
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 1233 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **48 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **269 isolated node(s):** `adv_count_`, `battery_at_`, `battery_step_`, `cancelled_`, `clients_` (+264 more)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 1362 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **56 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `BleCentral` connect `BleCentral` to `.workerLoop`, `NimBLEScan`, `Arduino.h`, `MqttLink`, `.allows`, `NimBLEClient`, `Sighting`, `Vitals`, `Stage`, `NimBLERemoteCharacteristic`, `ble_central.cpp`, `ble_policy_host_test.cpp`?**
-  _High betweenness centrality (0.067) - this node is a cross-community bridge._
-- **Are the 3 inferred relationships involving `BleCentral` (e.g. with `diagnostic_probe_battery_is_optional_and_validated()` and `diagnostic_probe_connects_and_reads_only_standard_battery()`) actually correct?**
+- **Why does `BleCentral` connect `BleCentral` to `diagnostic_probe_connects_without_any_battery_read`, `MqttLink`, `NimBLERemoteCharacteristic`, `NimBLEScan`, `ScanPolicy`, `JobState`, `Arduino.h`, `ble_policy_host_test.cpp`, `Stage`, `NimBLEClient`, `queue.h`, `Vitals`, `ble_central.cpp`?**
+  _High betweenness centrality (0.093) - this node is a cross-community bridge._
+- **Are the 3 inferred relationships involving `BleCentral` (e.g. with `diagnostic_probe_connects_without_any_battery_read()` and `diagnostic_probe_never_reports_gatt_battery()`) actually correct?**
   _`BleCentral` has 3 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `owner_`, `kMaxBands`, `kMaxSamples` to the rest of the system?**
-  _252 weakly-connected nodes found - possible missing edges._
+- **What connects `adv_count_`, `battery_at_`, `battery_step_` to the rest of the system?**
+  _269 weakly-connected nodes found - possible missing edges._
 - **Should `sys` be split into smaller, more focused modules?**
-  _Cohesion score 0.05274725274725275 - nodes in this community are weakly interconnected._
-- **Why does `txt()` connect `txt` to `sys`, `flet`, `views/live.py`, `bands_view`, `LoginUiTests`, `fa_num`, `provisioning.py`, `main`, `json`, `gateways_view`, `main`, `App`, `open_employee_form`, `map.py`, `settings_view`, `open_band_form`, `employees_view`, `_line_row`?**
-  _High betweenness centrality (0.045) - this node is a cross-community bridge._
-- **Should `flet` be split into smaller, more focused modules?**
-  _Cohesion score 0.06059405940594059 - nodes in this community are weakly interconnected._
-- **Why does `diagnostic_probe_connects_and_reads_only_standard_battery()` connect `ble_central.cpp` to `BleCentral`, `.allows`, `ble_policy_host_test.cpp`, `MqttLink`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+  _Cohesion score 0.06471306471306472 - nodes in this community are weakly interconnected._
+- **Why does `MqttLink` connect `MqttLink` to `BleCentral`, `temp_measure_host_test.cpp`, `ScanPolicy`, `Arduino.h`, `DiagnosticCommand`, `VibrationCommand`, `ManualMeasureCommand`, `ble_central.cpp`, `MqttPacketGuard`?**
+  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+- **Should `BleCentral` be split into smaller, more focused modules?**
+  _Cohesion score 0.025152625152625153 - nodes in this community are weakly interconnected._
+- **Why does `txt()` connect `txt` to `open_employee_form`, `definitions_view`, `LoginUiTests`, `flet`, `App`, `settings_view`, `is_phone`, `fa_num`, `main`, `gateways_view`, `bands_view`, `network_fix.py`, `employees_view`, `map.py`, `views/live.py`, `src/main.py`, `login.py`?**
+  _High betweenness centrality (0.034) - this node is a cross-community bridge._
