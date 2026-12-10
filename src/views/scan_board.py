@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """بخش «جدول اسکن» — کدام مچ‌بند به کدام گیت‌وی وصل است، برنامهٔ هر گیت‌وی و نتیجهٔ اسکن‌ها.
 
-فقط خواندنی؛ داده از پل زنده (/api/scan-board) می‌آید. فرم‌ور وضعیت «در حال اسکن»
-نمی‌فرستد، پس «منتظر نتیجه» یعنی مچ‌بند به گیت‌وی واگذار شده و هنوز نتیجه‌ای
-نیامده است. زمان‌ها ساعت این رایانه است.
+فقط خواندنی؛ داده از پل زنده (/api/scan-board) می‌آید. «در حال اسکن» فقط با رویداد
+شروع اسکن فرم‌ور جدید دیده می‌شود؛ «منتظر اسکن» یعنی رویداد شروعی نرسیده است.
+زمان‌ها ساعت این رایانه است.
 """
 
 import asyncio
@@ -20,7 +20,8 @@ from layout import is_phone, page_scroll
 from components.common import SHADOW, card, rel_age
 
 STATE_LABEL = {
-    "waiting": ("منتظر نتیجه", "#B4690E"),
+    "scanning": ("در حال اسکن", "#2563EB"),
+    "waiting": ("منتظر اسکن", "#B4690E"),
     "done": ("تمام شد", OK),
     "failed": ("ناموفق", "#B42318"),
     "off_duty": ("خارج از شیفت", TEXT_MUTED),
@@ -88,6 +89,7 @@ def _band_card(b: dict, now: float):
     details = ft.Row([
         _pair("گیت‌وی مالک اسکن", owner),
         _pair("از ساعت", since),
+        _pair("شروع اسکن", _clock(b.get("scan_started_at"))),
         _pair("برنامه‌ریزی‌شده برای", b.get("planned_gw") or "—"),
         _pair("دیده‌شده توسط", seen_txt),
         _pair("آخرین نتیجه", res_txt),
@@ -142,8 +144,8 @@ def scan_board_view(app):
     ], vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True, spacing=12)
 
     note = txt(
-        "نکته: فرم‌ور فقط پایان هر اسکن را گزارش می‌کند. پس «در حال اسکن» الان دیده نمی‌شود؛ "
-        "«منتظر نتیجه» یعنی مچ‌بند واگذار شده و نتیجه‌اش هنوز نرسیده است.",
+        "«در حال اسکن» فقط با فرم‌ور جدید (رویداد شروع اسکن) دیده می‌شود. با فرم‌ور فعلی "
+        "این وضعیت نشان داده نمی‌شود؛ «منتظر اسکن» یعنی رویداد شروعی نرسیده است.",
         size=12, font=FONT, color=TEXT_MUTED)
 
     gateways_row = ft.Row(wrap=True, spacing=12, run_spacing=12)

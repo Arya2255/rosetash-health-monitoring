@@ -73,6 +73,54 @@ class ScanBoardTests(IsolatedBridge):
         self.assertEqual(b["last_result"]["fail"], "timeout")
         self.assertEqual(b["last_result"]["ts"], NOW + 20)
 
+    def scan_started(self, gw, at, mac=MAC):
+        bridge.ingest(f"roztash/{gw}/event", json.dumps(
+            {"gw": gw, "type": "scan_started", "mac": mac, "detail": ""}), at)
+
+    def test_scan_started_marks_band_scanning_until_timeout(self):
+        self.employee()
+        self.gateway("gw-a", 0.2, 0.3)
+        self.status("gw-a", NOW)
+        self.presence("gw-a", -40, NOW)
+        bridge.employee_scan_policy(NOW)
+
+        self.scan_started("gw-a", NOW + 5)
+        b = self.band(bridge.scan_board(NOW + 6))
+        self.assertEqual(b["state"], "scanning")
+        self.assertEqual(b["scan_started_at"], NOW + 5)
+
+        # بعد از مهلت، بدون نتیجه؛ به «منتظر اسکن» برمی‌گردد و حدس نمی‌زند
+        after = bridge.scan_board(NOW + 5 + bridge.SCAN_TIMEOUT_S + 1)
+        b = self.band(after)
+        self.assertEqual(b["state"], "waiting")
+        self.assertIsNone(b["scan_started_at"])
+
+    def test_replayed_scan_started_does_not_set_scanning(self):
+        self.employee()
+        self.gateway("gw-a", 0.2, 0.3)
+        self.status("gw-a", NOW)
+        self.presence("gw-a", -40, NOW)
+        bridge.employee_scan_policy(NOW)
+
+        bridge.ingest("roztash/gw-a/event", json.dumps(
+            {"gw": "gw-a", "type": "scan_started", "mac": MAC, "detail": "", "replayed": True}),
+            NOW + 5)
+        b = self.band(bridge.scan_board(NOW + 6))
+        self.assertNotEqual(b["state"], "scanning")
+        self.assertIsNone(b["scan_started_at"])
+
+    def test_result_after_scan_started_ends_scanning(self):
+        self.employee()
+        self.gateway("gw-a", 0.2, 0.3)
+        self.status("gw-a", NOW)
+        self.presence("gw-a", -40, NOW)
+        bridge.employee_scan_policy(NOW)
+
+        self.scan_started("gw-a", NOW + 5)
+        self.health("gw-a", "done", "none", NOW + 10)
+        b = self.band(bridge.scan_board(NOW + 11))
+        self.assertEqual(b["state"], "done")
+
     def test_gateway_offline_is_marked_and_band_off_duty_without_owner(self):
         self.gateway("gw-a", 0.2, 0.3)
         self.status("gw-a", NOW)

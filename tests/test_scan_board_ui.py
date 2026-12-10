@@ -70,6 +70,9 @@ DOC = {
         {"mac": "aa:01", "name": "علی", "owner_gw": "gw-a", "owner_since": 1_700_000_000.0,
          "planned_gw": "gw-a", "seen_by": [{"gw": "gw-a", "rssi": -40}, {"gw": "gw-b", "rssi": -70}],
          "state": "waiting", "last_result": None},
+        {"mac": "aa:04", "name": "نیلوفر", "owner_gw": "gw-a", "owner_since": 1_700_000_050.0,
+         "planned_gw": "gw-a", "seen_by": [{"gw": "gw-a", "rssi": -45}],
+         "state": "scanning", "scan_started_at": 1_700_000_110.0, "last_result": None},
         {"mac": "aa:02", "name": "رضا", "owner_gw": "gw-b", "owner_since": 1_700_000_100.0,
          "planned_gw": "gw-b", "seen_by": [{"gw": "gw-b", "rssi": -55}],
          "state": "failed",
@@ -102,7 +105,7 @@ def main():
     out = render(DOC)
     joined = "\n".join(out)
     for needle in ("جدول اسکن مچ‌بندها", "خط یک", "خط دو", "علی", "رضا",
-                   "منتظر نتیجه", "ناموفق", "تمام", "زمان تمام شد", "gw-a", "gw-b"):
+                   "منتظر اسکن", "در حال اسکن", "شروع اسکن", "ناموفق", "تمام", "زمان تمام شد", "gw-a", "gw-b"):
         assert needle in joined, (needle, out[:40])
     assert "aa:03" not in joined, "خارج از شیفت نباید در فهرست مچ‌بندها باشد"
     assert "هنوز نتیجه‌ای نیامده" in joined

@@ -177,6 +177,10 @@ CREATE TABLE IF NOT EXISTS network_gateway_observations(
 _lock = threading.Lock()
 # قفل موقت مچ‌بند روی گیت‌وی (فقط در حافظه؛ ری‌استارت پل از نو می‌سازد)
 _band_leases = LeaseTable()
+# شروع اسکن هر مچ‌بند از رویداد scan_started فرم‌ور؛ since = زمان دریافت پل.
+# فقط در حافظه و زیر _lock. مهلت: بعد از این مدت بدون نتیجه، «در حال اسکن» تمام است.
+SCAN_TIMEOUT_S = float(os.environ.get("ROZTASH_SCAN_TIMEOUT_S", "30"))
+_scan_started: dict[str, dict] = {}
 _db: sqlite3.Connection | None = None
 _started_at = time.time()
 
@@ -669,6 +673,13 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
             if manual:
                 measurement_policy.record_spo2(c, gw, {**doc, "mac": mac},
                                                _decode_spo2(doc.get("spo2_raw")), ts)
+        elif leaf == "event" and doc.get("type") == "scan_started":
+            # شروع موفق اسکن. پیام بازپخش‌شدهٔ صف آفلاین بالاتر کنار گذاشته شد.
+            mac = _norm_mac(doc.get("mac"))
+            if _valid_mac(mac):
+                _scan_started[mac] = {"gw": gw, "since": ts}
+                c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
+                          (ts, gw, "scan_started", mac, payload))
         else:
             mac = _norm_mac(doc.get("mac"))
             if mac and not _valid_mac(mac):
@@ -2640,8 +2651,8 @@ def scan_board(now: float | None = None) -> dict:
     می‌بینندش، اسکن برنامه‌ریزی‌شده، و نتیجهٔ آخر. برای هر گیت‌وی: مچ‌بندهای
     برنامه‌ریزی‌شده و مالک‌شده، ظرفیت، و تعداد نتیجه‌های یک ساعت اخیر.
 
-    فرم‌ور فقط پایان کار را گزارش می‌کند (done/failed)؛ پس «در حال اسکن» قابل
-    دیدن نیست و وضعیت «منتظر نتیجه» به‌جای آن نشان داده می‌شود.
+    «در حال اسکن» فقط بعد از رویداد scan_started فرم‌ور و تا SCAN_TIMEOUT_S
+    ثانیه، یا تا رسیدن نتیجه، نشان داده می‌شود. بدون آن رویداد: «منتظر اسکن».
     """
     now = now if now is not None else time.time()
     # این فراخوانی قفل داخلی دارد؛ پس باید بیرون از _lock باشد.
@@ -2651,6 +2662,9 @@ def scan_board(now: float | None = None) -> dict:
     with _lock:
         c = db()
         owners = _band_leases.owners()
+        for m in [m for m, v in _scan_started.items() if now - v["since"] > 3600]:
+            del _scan_started[m]
+        scans = {m: dict(v) for m, v in _scan_started.items()}
         names = {r["mac"]: r["name"] for r in c.execute("SELECT mac,name FROM employees WHERE mac IS NOT NULL")}
         registry = {r["gw"]: r["label"] for r in c.execute(
             "SELECT gw,label FROM gateway_registry WHERE kind='installed' ORDER BY gw")}
@@ -2672,20 +2686,29 @@ def scan_board(now: float | None = None) -> dict:
                 "SELECT gw,state,COUNT(*) AS k FROM health WHERE ts>=? GROUP BY gw,state",
                 (now - 3600,)):
             counts[(r["gw"], r["state"])] = r["k"]
-    macs = sorted(set(planned_gw) | set(owners) | set(seen))
+    macs = sorted(set(planned_gw) | set(owners) | set(seen) | set(scans))
     bands = []
     for mac in macs:
         owner = owners.get(mac)
         plan = planned_gw.get(mac)
         res = last.get(mac)
         since = owner["since"] if owner else None
-        if plan is None and owner is None:
+        scan = scans.get(mac)
+        scan_active = scan is not None and now - scan["since"] <= SCAN_TIMEOUT_S
+        if scan and res and res["ts"] >= scan["since"]:
+            # نتیجهٔ بعد از شروع، اسکن را تمام می‌کند
+            state = "done" if res["state"] == "done" else "failed"
+        elif scan_active:
+            state = "scanning"
+        elif plan is None and owner is None and scan is None:
             state = "off_duty"
         elif res and (since is None or res["ts"] >= since):
             state = "done" if res["state"] == "done" else "failed"
         else:
+            # بدون رویداد شروع (یا مهلت گذشته و بی‌نتیجه) حدس نمی‌زنیم
             state = "waiting"
         bands.append({
+            "scan_started_at": scan["since"] if scan_active else None,
             "mac": mac, "name": names.get(mac),
             "owner_gw": owner["gw"] if owner else None,
             "owner_since": since,
