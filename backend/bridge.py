@@ -262,6 +262,9 @@ def db() -> sqlite3.Connection:
             _db.execute("ALTER TABLE gateway_registry ADD COLUMN has_gas INTEGER NOT NULL DEFAULT 0")
         if "gas_enabled" not in gcols:
             _db.execute("ALTER TABLE gateway_registry ADD COLUMN gas_enabled INTEGER NOT NULL DEFAULT 1")
+        # رلهٔ آژیر فقط روی یک گیت‌وی انتخاب‌شده فعال است — پیش‌فرض: هیچ‌کدام
+        if "relay_enabled" not in gcols:
+            _db.execute("ALTER TABLE gateway_registry ADD COLUMN relay_enabled INTEGER NOT NULL DEFAULT 0")
         gwcols = {r[1] for r in _db.execute("PRAGMA table_info(gateways)")}
         for col in ("temperature", "humidity"):
             if col not in gwcols:
@@ -1384,7 +1387,7 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
         else:
             has_dht = int(row["has_dht"]) if (row is not None and row["has_dht"] is not None) else 0
         flags = {}
-        for key, default in (("has_gas", 0), ("gas_enabled", 1)):
+        for key, default in (("has_gas", 0), ("gas_enabled", 1), ("relay_enabled", 0)):
             if key in doc:
                 raw = doc.get(key)
                 if isinstance(raw, bool) or raw in (0, 1):
@@ -1405,17 +1408,20 @@ def upsert_gateway(doc: dict) -> tuple[bool, str]:
                                 if (row is not None and row[key] is not None) else 0.0)
         c.execute(
             "INSERT INTO gateway_registry(gw,label,zone,kind,x,y,note,mac,has_dht,"
-            "temp_offset,humidity_offset,has_gas,gas_enabled,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "temp_offset,humidity_offset,has_gas,gas_enabled,relay_enabled,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(gw) DO UPDATE SET label=excluded.label, "
             "zone=excluded.zone, kind=excluded.kind, x=excluded.x, y=excluded.y, "
             "note=excluded.note, mac=excluded.mac, has_dht=excluded.has_dht, "
             "temp_offset=excluded.temp_offset, humidity_offset=excluded.humidity_offset, "
             "has_gas=excluded.has_gas, gas_enabled=excluded.gas_enabled, "
-            "updated_at=excluded.updated_at",
+            "relay_enabled=excluded.relay_enabled, updated_at=excluded.updated_at",
             (gw, label, pick("zone"), kind, x_val, y_val, pick("note"), mac, has_dht,
              offsets["temp_offset"], offsets["humidity_offset"],
-             flags["has_gas"], flags["gas_enabled"], now, now))
+             flags["has_gas"], flags["gas_enabled"], flags["relay_enabled"], now, now))
+        if flags["relay_enabled"]:
+            # یک رلهٔ آژیر در کل سیستم: گیت‌وی تازه، بقیه را خاموش می‌کند
+            c.execute("UPDATE gateway_registry SET relay_enabled=0 WHERE gw<>? AND relay_enabled=1", (gw,))
         c.commit()
     log(f"gateway saved gw={gw} label={label!r}")
     _scan_policy_wake.set()
@@ -1471,6 +1477,7 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "has_dht": bool(r["has_dht"]),
             "has_gas": bool(r["has_gas"]),
             "gas_enabled": bool(r["gas_enabled"]),
+            "relay_enabled": bool(r["relay_enabled"]),
             "gas_detected": _gas_detected(lv, bool(r["has_gas"]), bool(r["gas_enabled"]), now),
             "live": lv is not None,
             "online": bool(lv is not None and age is not None
@@ -1491,6 +1498,7 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "has_dht": False,
             "has_gas": False,
             "gas_enabled": False,
+            "relay_enabled": False,
             "gas_detected": False,
             "live": True,
             "online": bool(age is not None and 0 <= age <= GATEWAY_ONLINE_TTL),
@@ -2543,9 +2551,11 @@ def gateway_alarm(doc: dict) -> tuple[bool, str, dict]:
     if state not in ("on", "off"):
         return False, "invalid state", {}
     with _lock:
-        row = db().execute("SELECT gw, label FROM gateway_registry WHERE gw=?", (gw,)).fetchone()
+        row = db().execute("SELECT gw, label, relay_enabled FROM gateway_registry WHERE gw=?", (gw,)).fetchone()
     if row is None:
         return False, "not found", {}
+    if not row["relay_enabled"]:
+        return False, "relay not enabled", {"gw": gw}
     ok, err = _publish_alarm(gw, state, actor)
     if not ok:
         return False, err, {"gw": gw}

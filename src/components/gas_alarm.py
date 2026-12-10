@@ -46,10 +46,10 @@ def manual_alarm_card(app, gateways, can_control: bool):
         body = [txt("پل در دسترس نیست — آژیر فعلاً قابل کنترل نیست.",
                     size=12, font=FONT, color=TEXT_MUTED)]
     else:
-        rows = [g for g in gateways if g.get("registered") and g.get("gw")]
+        rows = [g for g in gateways if g.get("registered") and g.get("gw") and g.get("relay_enabled")]
         if not rows:
-            body = [txt("هنوز گیت‌وی تعریف‌نشده‌ای نیست.", size=12,
-                        font=FONT, color=TEXT_MUTED)]
+            body = [txt("هیچ گیت‌وی‌ای برای رله انتخاب نشده. در فرم گیت‌وی گزینهٔ رله را روشن کنید.",
+                        size=12, font=FONT, color=TEXT_MUTED)]
         else:
             body = []
             for g in rows:
@@ -62,9 +62,9 @@ def manual_alarm_card(app, gateways, can_control: bool):
                         txt(sub, size=11, font=FONT,
                             color=OK if online else TEXT_MUTED),
                     ], spacing=1, expand=True),
-                    _relay_button(app, g["gw"], "روشن", "on",
+                    _relay_button(app, g["gw"], "فعال‌سازی رله", "on",
                                   can_control and online),
-                    _relay_button(app, g["gw"], "خاموش", "off",
+                    _relay_button(app, g["gw"], "غیرفعال‌سازی رله", "off",
                                   can_control and online),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER))
                 body.append(ft.Divider(height=1, color=BORDER))

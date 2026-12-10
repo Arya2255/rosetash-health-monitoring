@@ -166,6 +166,12 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
         value=(bool(row.get("gas_enabled")) if "gas_enabled" in row else True),
         data="gateway:gas-enabled",
     )
+    # ── رلهٔ آژیر: فقط روی یک گیت‌وی؛ انتخاب این گیت‌وی بقیه را خاموش می‌کند ──
+    relay_cb = ft.Checkbox(
+        label="این گیت‌وی رلهٔ آژیر دارد (فقط یکی از گیت‌وی‌ها)",
+        value=bool(row.get("relay_enabled")),
+        data="gateway:relay-enabled",
+    )
 
     # ── افست کالیبراسیون: خوانش اصلاح‌شده = خام + افست (دما ±۷۰، رطوبت ±۱۰) ──
     def _offset_text(value) -> str:
@@ -183,7 +189,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
 
     controls = [label_f, gw_f, zone_f,
                 ft.Divider(height=1, color=BORDER), note_f, dht_cb, offset_row,
-                gas_cb, gas_on_cb, pos_lbl]
+                gas_cb, gas_on_cb, relay_cb, pos_lbl]
     if pos_btn is not None:
         controls.append(pos_btn)
 
@@ -221,6 +227,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
             "has_dht": bool(dht_cb.value),
             "has_gas": bool(gas_cb.value),
             "gas_enabled": bool(gas_on_cb.value),
+            "relay_enabled": bool(relay_cb.value),
             **offsets,
         }
         if clear_pos["on"]:

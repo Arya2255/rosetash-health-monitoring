@@ -24,7 +24,9 @@ def main() -> None:
     bridge.DB_PATH = os.path.join(tempfile.mkdtemp(prefix="gw-alarm-test-"), "live.db")
     bridge.get_role = lambda email: "owner" if email == OWNER else ""
 
-    ok, _ = bridge.upsert_gateway({"gw": "gw-alarm", "label": "سالن آژیر"})
+    ok, _ = bridge.upsert_gateway({"gw": "gw-alarm", "label": "سالن آژیر", "relay_enabled": True})
+    assert ok
+    ok, _ = bridge.upsert_gateway({"gw": "gw-plain", "label": "سالن بدون رله"})
     assert ok
 
     sent = []
@@ -36,6 +38,8 @@ def main() -> None:
     assert (ok, err) == (False, "invalid state"), (ok, err)
     ok, err, _ = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-nope", "state": "on"})
     assert (ok, err) == (False, "not found"), (ok, err)
+    ok, err, _ = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-plain", "state": "on"})
+    assert (ok, err) == (False, "relay not enabled"), (ok, err)
     assert sent == [], sent
 
     ok, err, info = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-alarm", "state": "on"})
@@ -61,6 +65,14 @@ def main() -> None:
     bridge.publish = lambda *a, **k: (False, "broker down")
     ok, err, _ = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-alarm", "state": "on"})
     assert (ok, err) == (False, "publish failed"), (ok, err)
+
+    ok, _ = bridge.upsert_gateway({"gw": "gw-second", "label": "سالن دوم", "relay_enabled": True})
+    assert ok
+    bridge.publish = lambda topic, payload, retained=False: (sent.append((topic, payload, retained)) or (True, ""))
+    ok, err, _ = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-alarm", "state": "on"})
+    assert (ok, err) == (False, "relay not enabled"), (ok, err)
+    ok, err, _ = bridge.gateway_alarm({"actor": OWNER, "gw": "gw-second", "state": "on"})
+    assert ok and json.loads(sent[-1][1]) == {"action": "alarm", "state": "on"}, (ok, err)
 
     print("OK - gateway alarm command checks passed")
 
