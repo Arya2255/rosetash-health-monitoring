@@ -32,6 +32,7 @@ from data import (  # noqa: E402
     can_view_settings,
 )
 import applog  # noqa: E402
+import esp32_usb  # noqa: E402
 from layout import is_phone  # noqa: E402
 from components.sidebar import (  # noqa: E402
     NAV_KEYS, active_navigation_view, build_drawer, build_sidebar,
@@ -230,6 +231,7 @@ class App:
         from data import acknowledge_alert
 
         ok, message = acknowledge_alert(alert_id, actor=self.state.get("admin_email") or "")
+        applog.event("هشدار", "تأیید", ok=ok, id=alert_id)
         if ok:
             self.refresh_live_alerts()
             rows = self.alerts_active + self.alerts_history
@@ -351,7 +353,8 @@ def main(page: ft.Page):
     # قلاب سراسری، خطاهای نادیده‌گرفته‌شده را هم به فایل می‌برد.
     applog.setup()
     applog.install_hooks()
-    
+    esp32_usb.start()
+
     # ═══════════ بررسی قفل اضطراری (از query parameter) ═══════════
     # اگر ?emergency_lock=KEY در URL باشد، برنامه را قفل کن
     import os
@@ -730,6 +733,7 @@ def run_app(web=False):
     assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
     applog.setup()
     applog.install_hooks()
+    esp32_usb.start()
     applog.info("راه‌اندازی نقطهٔ ورود — حالت=%s — اجرا=%s",
                 "وب" if web else "دسکتاپ",
                 "بسته‌بندی‌شده" if getattr(sys, "frozen", False) else "سورس")

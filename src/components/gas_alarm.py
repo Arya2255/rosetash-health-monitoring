@@ -12,6 +12,7 @@ from theme import (
 )
 from components.common import card
 from live import set_gateway_alarm
+import applog
 
 
 def _relay_button(app, gw, label, state, enabled):
@@ -21,6 +22,7 @@ def _relay_button(app, gw, label, state, enabled):
 
         def _run():
             ok, msg = set_gateway_alarm(gw, state, actor=actor, notify=notify)
+            applog.event("آژیر دستی", "روشن" if state == "on" else "خاموش", ok=ok, gw=gw, notify=notify)
             app.snack(("آژیر " + ("روشن" if state == "on" else "خاموش")
                        + " شد — فرمان به گیت‌وی رسید")
                       if ok else f"فرمان آژیر نرسید: {msg}")

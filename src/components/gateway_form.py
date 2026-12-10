@@ -21,6 +21,7 @@ from theme import (
     fa_num, txt,
 )
 from data import delete_gateway, save_gateway
+import applog
 
 # گیت‌وی‌های «پیشنهادی» حذف شدند: هر گیت‌وی تعریف‌شده، نصب‌شده است.
 KIND = "installed"
@@ -241,6 +242,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
                 _err(msg)
                 return
         ok, msg = save_gateway(payload)
+        applog.event("گیت‌وی", "ویرایش" if editing else "ثبت", ok=ok, gw=payload.get("gw", ""))
         if not ok:
             _err(msg)
             return
@@ -262,6 +264,7 @@ def open_gateway_delete(app, row: dict, on_done=None):
 
     def _del(e):
         ok, msg = delete_gateway(gid)
+        applog.event("گیت‌وی", "حذف", ok=ok, gw=gid)
         if not ok:
             err.value = msg
             err.visible = True

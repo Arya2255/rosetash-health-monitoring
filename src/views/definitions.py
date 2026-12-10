@@ -8,6 +8,7 @@
 دادهٔ نمونه فقط با ROZTASH_DEMO_MODE=1 فعال است؛ اجرای عادی در نبود پل خالی می‌ماند.
 """
 
+import applog
 import asyncio
 
 import flet as ft
@@ -115,6 +116,7 @@ def open_cat_form(app, kind, item=None, companies=None, on_saved=None):
             elif editing:
                 payload["parent_id"] = ""  # برداشتن والد
         ok, msg = save_catalog(payload)
+        applog.event("تعریف‌ها", "ویرایش" if editing else "ثبت", ok=ok, kind=kind)
         if not ok:
             _err(msg)
             return
@@ -135,6 +137,7 @@ def open_cat_delete(app, kind, item, on_done=None):
 
     def _del(e):
         ok, msg = delete_catalog(item.get("id"))
+        applog.event("تعریف‌ها", "حذف", ok=ok, kind=kind)
         if not ok:
             err.value = msg
             err.visible = True

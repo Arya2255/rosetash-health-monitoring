@@ -35,6 +35,7 @@ pydantic-core==2.50.0
 pygments==2.21.0
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.8
+pyserial==3.5
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
 python-slugify==9.1.3

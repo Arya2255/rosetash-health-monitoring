@@ -9,6 +9,7 @@
 فهرست خالی/بدون داده نشان می‌دهد.
 """
 
+import applog
 import asyncio
 
 import flet as ft
@@ -115,6 +116,7 @@ def employees_view(app):
             "mac": employee["mac"], "actor": app.state["admin_email"],
             "scan_paused": paused,
         })
+        applog.event("پایش کارکن", "توقف" if paused else "فعال", ok=ok, mac=employee.get("mac"))
         app.snack(("پایش متوقف شد؛ تا فعال‌سازی دستی متوقف می‌ماند" if paused else
                    "توقف دستی برداشته شد؛ پایش تابع ساعت کاری است") if ok else error)
         if ok:

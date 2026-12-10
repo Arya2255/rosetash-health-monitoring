@@ -9,6 +9,7 @@
 دادهٔ نمونه فقط با ROZTASH_DEMO_MODE=1 فعال است؛ اجرای عادی در نبود پل خالی می‌ماند.
 """
 
+import applog
 import asyncio
 
 import flet as ft
@@ -220,6 +221,7 @@ def open_band_form(app, band: dict | None = None, mac: str = "", on_saved=None):
         ok, msg = save_band({"mac": mac_val,
                              "label": (label_f.value or "").strip(),
                              "note": (note_f.value or "").strip()})
+        applog.event("مچ‌بند", "ویرایش" if editing else "ثبت", ok=ok, mac=mac_val)
         if not ok:
             _err(msg)
             return
@@ -242,6 +244,7 @@ def open_band_delete(app, band: dict, on_done=None):
 
     def _del(e):
         ok, msg = delete_band(mac)
+        applog.event("مچ‌بند", "حذف", ok=ok, mac=mac)
         if not ok:
             err.value = msg
             err.visible = True

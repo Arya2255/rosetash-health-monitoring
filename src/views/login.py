@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """صفحه ورود — احراز هویت با کد OTP."""
 
+import applog
 import asyncio
 import os
 import secrets
@@ -88,6 +89,7 @@ def _finish_login(app, email: str):
     app.state["admin_email"] = email
     app.state["admin_name"] = get_admin_name(email)
     app.state["role"] = role
+    applog.event("ورود", "ورود موفق", ok=True, role=role)
     app.go("map")
 
 def login_view(app):
@@ -182,6 +184,7 @@ def login_view(app):
         root.update()
 
     def _show_error(msg: str):
+        applog.event("ورود", "خطای ورود", ok=False)
         if "EOF occurred" in msg:
             msg = "خطای اتصال امن؛ دوباره تلاش کنید."
         error_msg.value = msg

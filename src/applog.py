@@ -38,7 +38,7 @@ import zipfile
 from datetime import datetime
 
 APP_NAME = "rosetash-health-monitoring"
-VERSION_FALLBACK = "0.7.0"
+VERSION_FALLBACK = "0.8.0"
 
 LOG_PREFIX = "app-"
 MAX_BYTES = 256 * 1024      # سقف حجم هر فایل سشن
@@ -287,6 +287,45 @@ def exception(msg, *args):
         logger = _SESSION.get("logger")
         if logger is not None:
             logger.error(msg, *args, exc_info=True, stacklevel=2)
+    except Exception:
+        pass
+
+
+_EVENT_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
+_EVENT_FORBIDDEN = ("password", "pass", "token", "secret", "value", "phone",
+                    "email", "name", "otp", "code", "pin", "key", "hr", "spo2")
+
+
+def _event_value(key: str, value) -> str:
+    """مقدار کوتاه و بی‌فاصلهٔ یک فیلد رویداد؛ نشانی مچ‌بند ماسک می‌شود."""
+    if key.endswith("mac"):
+        text = mask_mac(value)
+    else:
+        text = redact_text(value)
+    text = re.sub(r"\s+", "_", str(text).strip())
+    return text[:60] or "-"
+
+
+def event(section: str, action: str, ok=None, **fields) -> None:
+    """یک خط ساخت‌یافته برای نتیجهٔ یک کار؛ مثلا: event("گیت‌وی", "ذخیره", ok=True, gw="gw-1").
+
+    بخش و کار کوتاه‌اند؛ فیلدها فقط کلیدهای ساده‌اند و کلیدهای حساس
+    (رمز، توکن، مقدار سلامت، نام، ایمیل…) هرگز نوشته نمی‌شوند.
+    """
+    try:
+        result = "-" if ok is None else ("ok" if ok else "fail")
+        parts = []
+        for key in sorted(fields):
+            k = str(key).lower()
+            if not _EVENT_KEY_RE.match(k) or any(bad in k for bad in _EVENT_FORBIDDEN):
+                continue
+            parts.append(f"{k}={_event_value(k, fields[key])}")
+        head = f"رویداد {_event_value('section', section)} / {_event_value('action', action)} — {result}"
+        line = head + ("  " + " ".join(parts) if parts else "")
+        if ok is False:
+            warn("%s", line)
+        else:
+            info("%s", line)
     except Exception:
         pass
 
@@ -593,6 +632,9 @@ def _extra_sources(d: str):
     for p in sorted(glob.glob(os.path.join(d, "service-*.log*"))):
         if os.path.isfile(p):
             out.append((os.path.basename(p), _tail_bytes(p)))
+    for p in sorted(glob.glob(os.path.join(d, "esp32-usb.log*"))):
+        if os.path.isfile(p):
+            out.append((os.path.basename(p), _tail_bytes(p)))
     try:
         import bale
         lines = (_tail_bytes(bale.LOG_FILE) or "").splitlines()[-BALE_LOG_LINES:]
@@ -631,6 +673,14 @@ def _error_summary(texts) -> str:
     return "\n".join(head + rows) + "\n"
 
 
+def _usb_status() -> dict:
+    try:
+        import esp32_usb
+        return esp32_usb.status()
+    except Exception:
+        return {"state": "unavailable"}
+
+
 def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
                view: str = ""):
     """zip چند سشن اخیر برای ارسال در پشتیبانی.
@@ -664,6 +714,7 @@ def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
             for name, text in texts:
                 zf.writestr(name, text)
             zf.writestr("errors-summary.txt", _error_summary(texts))
+            zf.writestr("esp32-usb-status.json", json.dumps(_usb_status(), ensure_ascii=False, indent=2))
             zf.writestr(
                 "diagnostics.json",
                 json.dumps(diagnostics_snapshot(view=view), ensure_ascii=False, indent=2),

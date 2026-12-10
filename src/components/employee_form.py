@@ -13,6 +13,7 @@
     از ارسال با PIL کوچک می‌شود (اگر PIL نبود، همان فایل می‌رود).
 """
 
+import applog
 import base64
 import datetime as _dt
 
@@ -417,6 +418,7 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
         elif photo_state["cleared"]:
             payload["photo"] = ""
         ok, msg = save_employee(payload)
+        applog.event("کارکن", "ویرایش" if editing else "ثبت", ok=ok, mac=payload.get("mac", ""))
         if not ok:
             _err(msg)
             return
@@ -446,6 +448,7 @@ def open_delete_confirm(app, emp: dict, on_done=None):
             app.snack("اجازهٔ حذف کارکن را ندارید")
             return
         ok, msg = delete_employee(emp.get("mac") or "", actor=app.state["admin_email"])
+        applog.event("کارکن", "حذف", ok=ok, mac=emp.get("mac") or "")
         if not ok:
             err.value = msg
             err.visible = True

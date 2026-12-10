@@ -20,6 +20,7 @@ from theme import (
     TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_num, txt,
 )
 import applog
+import esp32_usb
 from components.common import SHADOW, back_button, card, pill, section_header
 from layout import filter_row, flow, is_phone, list_card, page_scroll
 
@@ -83,6 +84,35 @@ def export_logs(app):
     return path
 
 
+_USB_TEXT = {
+    "disabled": "مانیتور USB خاموش است",
+    "stopped": "مانیتور USB هنوز شروع نشده",
+    "no_pyserial": "کتابخانهٔ pyserial نصب نیست؛ مانیتور USB کار نمی‌کند",
+    "no_port": "برد ESP32 با USB وصل نیست",
+    "paused": "پورت برای فلش یا خواندن مشخصات آزاد شده است",
+    "busy": "پورت مشغول است؛ برنامهٔ دیگری (مثلاً مانیتور سریال) آن را باز کرده",
+    "error": "خطای USB",
+}
+
+
+def _usb_line(st: dict) -> str:
+    """یک خط فارسی از وضعیت مانیتور USB ESP32."""
+    state = st.get("state", "stopped")
+    if state != "reading":
+        base = _USB_TEXT.get(state, "وضعیت نامشخص")
+        if st.get("error"):
+            base += " — " + st["error"]
+        return "ESP32 با USB: " + base
+    temp = "—" if st.get("temp") is None else f"{st['temp']:.1f}°C"
+    hum = "—" if st.get("hum") is None else f"{st['hum']:.0f}٪"
+    return (f"ESP32 با USB روی {st.get('port') or '?'} وصل و خوانده می‌شود — "
+            f"فریمور {st.get('fw_version') or '؟'}؛ "
+            f"کابل شبکه {'وصل' if st.get('eth_link') == 'up' else 'قطع/نامشخص'}"
+            f"؛ آی‌پی {st.get('ip') or '—'}؛ بروکر {st.get('broker') or '—'}؛ "
+            f"دما {temp}، رطوبت {hum} (ساعت {st.get('dht_at') or '—'})؛ "
+            f"آخرین خط فرمور {st.get('last_line_at') or '—'}")
+
+
 def logs_view(app):
     state = app.state
     gen = state.get("logs_gen", 0) + 1
@@ -122,6 +152,12 @@ def logs_view(app):
             f"کشف گیت‌وی: {gateway_state} ({gateway_text})؛ "
             f"رخدادهای تعامل ثبت‌شده: {fa_num(report['application']['ui_interaction_events_this_process'])}"
         )
+
+    usb_txt = txt("ESP32 با USB: در حال بررسی…", size=12, font=FONT_MED,
+                  color=TEXT_MAIN)
+
+    def _refresh_usb():
+        usb_txt.value = _usb_line(esp32_usb.status())
 
     async def _run_network_check(e):
         self_check_btn.disabled = True
@@ -236,7 +272,7 @@ def logs_view(app):
     # پس نوار دکمه‌ها جدا و ردیف اصلی با کمک flow ساخته می‌شود.
     info_row = flow(app, [
         ft.Container(content=ft.Column(
-            [diagnostics_txt, stats_txt, dir_txt, privacy_txt], spacing=3),
+            [diagnostics_txt, usb_txt, stats_txt, dir_txt, privacy_txt], spacing=3),
                      expand=True),
         ft.Row([refresh_btn, self_check_btn, export_btn],
                spacing=8, tight=True, wrap=True),
@@ -262,11 +298,13 @@ def logs_view(app):
     list_card(app, lines_card, h=460)
 
     _refresh_diagnostics()
+    _refresh_usb()
     _fill()
 
     async def _loop():
         while state.get("view") == "logs" and state.get("logs_gen") == gen:
             try:
+                _refresh_usb()
                 _fill()
                 app.page.update()
             except Exception:

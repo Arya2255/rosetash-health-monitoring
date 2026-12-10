@@ -242,7 +242,18 @@ def read_chip_info(port: str, esptool: str, timeout: float = 75.0) -> tuple[bool
     """خواندن MAC + چیپ + فلش از خود برد — «تأیید هویت» قبل از فلش.
 
     هر خواندن یک ری‌استارت کوتاه برد است؛ طبیعی و بی‌خطر.
+    مانیتور USB پورت را تا پایان آزاد می‌گذارد.
     """
+    import applog  # lazy: این ماژول بدون مسیر src هم بارگذاری می‌شود
+    import esp32_usb
+    with esp32_usb.exclusive("خواندن مشخصات برد"):
+        ok, doc = _read_chip_info(port, esptool, timeout)
+    applog.event("فلش گیت‌وی", "تشخیص برد", ok=ok, port=port,
+                 chip=(doc or {}).get("chip_id", ""), error=(doc or {}).get("error", "")[:80])
+    return ok, doc
+
+
+def _read_chip_info(port: str, esptool: str, timeout: float) -> tuple[bool, dict]:
     res = _run([esptool, "--chip", TARGET_CHIP, "--port", str(port), "flash-id"],
                timeout)
     out = _text(res)
@@ -441,7 +452,21 @@ def flash_gateway(port: str, cfg: dict, expected_chip: str = TARGET_CHIP,
     """فلش کامل گیتوی به‌همراه config.json همان برد روی LittleFS.
 
     cfg اجباری است تا هر برد با شناسه و منطقهٔ یکتا فلش شود.
+    در طول فلش، مانیتور USB پورت را رها می‌کند.
     """
+    import applog  # lazy: این ماژول بدون مسیر src هم بارگذاری می‌شود
+    import esp32_usb
+    with esp32_usb.exclusive("فلش گیت‌وی"):
+        ok, info = _flash_gateway(port, cfg, expected_chip, expected_flash_bytes,
+                                  expected_mac, bundle, esptool, mklittlefs, baud,
+                                  progress, timeout)
+    applog.event("فلش گیت‌وی", "فلش", ok=ok, gw=cfg.get("gw_id", "") if isinstance(cfg, dict) else "",
+                 error=(info or {}).get("error", "")[:80])
+    return ok, info
+
+
+def _flash_gateway(port, cfg, expected_chip, expected_flash_bytes, expected_mac,
+                   bundle, esptool, mklittlefs, baud, progress, timeout):
     info = {"log": [], "verified": False, "error": "", "returncode": None,
             "cmd": []}
     bundle = Path(bundle or bundle_dir())
