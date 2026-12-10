@@ -73,6 +73,8 @@ class BleCentral {
 
   // ---- health jobs ----------------------------------------------------------
   bool healthBusy() const;
+  // Stops the health job now (connect or GATT); its result is discarded as revoked.
+  void abortHealthForPreempt();
   bool monitoringJobActive() const { return healthBusy() && !diagnostic_probe_mode_; }
   bool jobFinished() const;
   // Enqueue one GATT job on the dedicated worker. MQTT/presence never wait
