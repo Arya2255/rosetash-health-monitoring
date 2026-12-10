@@ -198,6 +198,24 @@ def rssi_quality(rssi):
     return "ضعیف", OFFLINE
 
 
+def _photo_bytes(url):
+    """عکس data:...;base64 را به بایت تبدیل می‌کند.
+
+    ft.CircleAvatar عکس را با بایت خام بهتر نمایش می‌دهد تا با رشتهٔ data-URI.
+    اگر رمزگشایی نشود None برمی‌گرداند و کارت حرف اول را نشان می‌دهد.
+    """
+    if not isinstance(url, str) or not url.startswith("data:"):
+        return None
+    try:
+        import base64
+        head, _, payload = url.partition(";base64,")
+        if not payload or not head.startswith("data:image/"):
+            return None
+        return base64.b64decode(payload, validate=True)
+    except (ValueError, TypeError):
+        return None
+
+
 def person_avatar(emp, r=19, fallback_bg="#E9EBEE", fg=TEXT_MAIN):
     """آواتار کارکن — عکس پرسنلی اگر باشد، وگرنه حرف اول نام.
 
@@ -207,7 +225,9 @@ def person_avatar(emp, r=19, fallback_bg="#E9EBEE", fg=TEXT_MAIN):
     if isinstance(emp, dict):
         url = photo_src(emp)
         if url:
-            return ft.CircleAvatar(radius=r, foreground_image_src=url)
+            raw = _photo_bytes(url)
+            if raw is not None:
+                return ft.CircleAvatar(radius=r, foreground_image_src=raw)
         name = emp.get("name")
     else:
         name = emp

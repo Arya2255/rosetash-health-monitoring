@@ -500,7 +500,8 @@ def photo_src(emp) -> str | None:
         if mime not in ("image/png", "image/jpeg", "image/webp") or len(blob) > 1_600_000:
             return None
         return "data:" + mime + ";base64," + base64.b64encode(blob).decode("ascii")
-    except Exception:
+    except Exception as exc:
+        applog.warning("عکس کارکن بارگذاری نشد: %s", type(exc).__name__)
         return None
 
 
