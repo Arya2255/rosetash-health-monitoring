@@ -161,7 +161,7 @@ def send_vibrate(mac: str | None = None, timeout: float = 2.5,
         return False, "پل پاسخ نداد"
     if isinstance(doc, dict) and doc.get("ok") is True:
         applog.info("فرمان لرزش برای مچ‌بند %s فرستاده شد",
-                    applog.mask_mac(mac))
+                    applog.mac_text(mac))
         return True, "فرمان لرزش ارسال شد. لرزش مچ‌بند را بررسی کنید"
     applog.warn("پاسخ پل تأیید ارسال فرمان لرزش را نداشت")
     return False, "ارسال فرمان لرزش تأیید نشد"
@@ -214,7 +214,7 @@ def request_manual_measurement(mac: str, *, actor: str, timeout: float = 8.0,
     info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
     _cache["t"] = 0.0
     applog.info("manual measurement queued for band %s via %s",
-                applog.mask_mac(payload["mac"]), info.get("gw", "unknown"))
+                applog.mac_text(payload["mac"]), info.get("gw", "unknown"))
     return True, "درخواست به گیت‌وی ارسال شد؛ نتیجه پس از اندازه‌گیری واقعی نمایش داده می‌شود", info
 
 

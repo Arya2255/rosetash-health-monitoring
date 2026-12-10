@@ -65,11 +65,12 @@ class DiagnosticsTests(unittest.TestCase):
             "device=88:57:21:B8:AC:29"
         )
         text = Path(applog.session_path()).read_text(encoding="utf-8")
-        for secret in ("abc123", "hunter2", "person@example.com", "88:57:21:B8:AC:29"):
+        for secret in ("abc123", "hunter2", "person@example.com"):
             self.assertNotIn(secret, text)
         self.assertIn("[REDACTED]", text)
         self.assertIn("[EMAIL]", text)
-        self.assertIn("[MAC]", text)
+        # مک مچ‌بند کامل ثبت می‌شود (شناسهٔ دستگاه، نه داده‌ی سلامت)
+        self.assertIn("88:57:21:B8:AC:29", text)
 
     def test_support_archive_contains_diagnostics_without_raw_network_addresses(self):
         with patch("portable_runtime.bridge_healthy", return_value=True), \

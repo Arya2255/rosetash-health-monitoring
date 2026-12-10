@@ -38,7 +38,7 @@ import zipfile
 from datetime import datetime
 
 APP_NAME = "rosetash-health-monitoring"
-VERSION_FALLBACK = "0.8.0"
+VERSION_FALLBACK = "0.8.1"
 
 LOG_PREFIX = "app-"
 MAX_BYTES = 256 * 1024      # سقف حجم هر فایل سشن
@@ -72,8 +72,6 @@ _REDACTIONS = (
      r"\1[REDACTED]"),
     (re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I),
      "[EMAIL]"),
-    (re.compile(r"\b(?:[0-9A-F]{2}:){5}[0-9A-F]{2}\b", re.I),
-     "[MAC]"),
     (re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@"),
      r"\1[REDACTED]@"),
     # توکن بات بله: شکل «شناسه:رشته» — هرگز در لاگ یا خروجی نرود
@@ -131,16 +129,18 @@ def _norm_level(level) -> str:
     return "WARNING" if name == "WARN" else name
 
 
-def mask_mac(mac) -> str:
-    """ماسک شناسهٔ مچ‌بند — فقط دو اکتت اول و دو اکتت آخر می‌ماند.
+PRIVACY_RULES = [
+    "۱. رمز، توکن، کلید API و توکن ربات بله هرگز در لاگ نوشته نمی‌شود.",
+    "۲. مقدار فرم‌ها، ضربان، SpO2 و هر داده‌ی سلامت فرد در لاگ نیست؛ فقط نتیجه‌ی کار ثبت می‌شود.",
+    "۳. نشانی ایمیل با [EMAIL] پوشانده می‌شود.",
+    "۴. شناسهٔ مچ‌بند (مک) کامل در لاگ ثبت می‌شود؛ این شناسهٔ دستگاه است، نه داده‌ی سلامت.",
+    "۵. نام کارکن و برچسب مچ‌بند در لاگ نوشته نمی‌شود؛ فقط مک.",
+]
 
-    نمونه: 88:57:21:B8:AC:29 → 88:57:**:**:AC:29
-    """
-    s = str(mac or "").strip()
-    parts = s.split(":")
-    if len(parts) == 6 and all(parts):
-        return ":".join([parts[0], parts[1], "**", "**", parts[4], parts[5]])
-    return (s[:4] + "…") if len(s) > 5 else s
+
+def mac_text(mac) -> str:
+    """شناسهٔ مچ‌بند برای لاگ — کامل و با حروف بزرگ (مثال: 88:57:21:B8:AC:29)."""
+    return str(mac or "").strip().upper()
 
 
 def _is_backup(path: str) -> bool:
@@ -217,6 +217,8 @@ def setup(directory=None, force: bool = False):
                 # دو اجرا در همان ثانیه — با شناسهٔ پردازه جدا شود
                 path = os.path.join(d, LOG_PREFIX + ts + "-" + str(os.getpid()) + ".log")
             logger = _make_logger(path)
+            for rule in PRIVACY_RULES:
+                logger.info("قواعد حریم خصوصی لاگ — %s", rule)
             _SESSION.update({
                 "path": path, "logger": logger, "disabled": False,
                 "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -299,7 +301,7 @@ _EVENT_FORBIDDEN = ("password", "pass", "token", "secret", "value", "phone",
 def _event_value(key: str, value) -> str:
     """مقدار کوتاه و بی‌فاصلهٔ یک فیلد رویداد؛ نشانی مچ‌بند ماسک می‌شود."""
     if key.endswith("mac"):
-        text = mask_mac(value)
+        text = mac_text(value)
     else:
         text = redact_text(value)
     text = re.sub(r"\s+", "_", str(text).strip())
@@ -608,8 +610,7 @@ def _session_info_text(directory: str, files) -> str:
         "",
         "هر فایل app-*.log یک اجرای برنامه است؛ تازه‌ترین سشن بیشترین مهر زمانی را دارد.",
         "سطرهای ادامه‌دار بدون مهر زمانی، بدنهٔ traceback سطر بالای خود هستند.",
-        "مقادیر فرم و داده‌های سلامت در گزارش تشخیصی ثبت نمی‌شوند.",
-    ]) + "\n"
+    ] + [""] + PRIVACY_RULES) + "\n"
 
 
 EXTRA_TAIL_BYTES = 1024 * 1024   # از هر لاگ سرویس فقط انتهای آن (حداکثر ۱ مگابایت)
@@ -715,6 +716,7 @@ def export_zip(directory=None, sessions: int = EXPORT_SESSIONS, dest=None,
                 zf.writestr(name, text)
             zf.writestr("errors-summary.txt", _error_summary(texts))
             zf.writestr("esp32-usb-status.json", json.dumps(_usb_status(), ensure_ascii=False, indent=2))
+            zf.writestr("privacy-rules.txt", "\n".join(PRIVACY_RULES) + "\n")
             zf.writestr(
                 "diagnostics.json",
                 json.dumps(diagnostics_snapshot(view=view), ensure_ascii=False, indent=2),

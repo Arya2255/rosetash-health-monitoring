@@ -94,11 +94,10 @@ check("خطای traceback در لاگ", "خطای همراه traceback" in joine
 check("رد کامل (Traceback) پیوست شده", "Traceback (most recent call last)" in joined)
 check("پیام خطای اصلی در رد", "ValueError" in joined and "راز خطا در تست" in joined)
 
-# ── ۴) ماسک مک ──
-check("ماسک مک کامل",
-      applog.mask_mac("88:57:21:B8:AC:29") == "88:57:**:**:AC:29")
-check("ماسک مک خالی", applog.mask_mac("") == "")
-check("ماسک رشتهٔ بی‌قالب", applog.mask_mac("abcdef") == "abcd…")
+# ── ۴) مک مچ‌بند کامل در لاگ ──
+check("مک کامل و بزرگ‌حرف", applog.mac_text("88:57:21:b8:ac:29") == "88:57:21:B8:AC:29")
+check("مک خالی", applog.mac_text("") == "")
+check("قواعد حریم خصوصی در لاگ", any("قواعد حریم خصوصی" in l for l in open(applog.session_path(), encoding="utf-8").read().splitlines()))
 
 # ── ۵) قلاب خطای نادیده‌گرفته‌شده ──
 seen = {}
@@ -192,9 +191,9 @@ ok, msg = live.send_vibrate(MACS)
 check("فرمان لرزش از پل تست موفق بود", ok is True)
 vib = msgs(applog.tail(limit=200, search="فرمان لرزش", directory=TMP))
 check("فرمان لرزش در لاگ", len(vib) >= 1)
-check("مک در لاگ ماسک شده", any(applog.mask_mac(MACS) in m for m in vib))
+check("مک کامل در لاگ است", any(applog.mac_text(MACS) in m for m in vib))
 logtext = read_log(p1)
-check("مک کامل هرگز در لاگ نیست", MACS not in logtext)
+check("مک کامل در فایل لاگ", MACS in logtext)
 check("مقدار خام ضربان در لاگ نیست", "187" not in logtext)
 check("مقدار خام اکسیژن در لاگ نیست", "987654321" not in logtext)
 srv.shutdown()

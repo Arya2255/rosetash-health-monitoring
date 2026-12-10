@@ -265,7 +265,7 @@ def logs_view(app):
     dir_txt = txt("پوشهٔ لاگ: " + str(st["dir"]), size=11, font=FONT,
                   color=TEXT_MUTED, selectable=True)
     privacy_txt = txt(
-        "مقادیر فرم و داده‌های سلامت ثبت نمی‌شوند؛ خروجی ZIP شامل لاگ‌های پاک‌سازی‌شده و وضعیت تشخیصی سرویس‌های محلی است.",
+        "قواعد حریم خصوصی: رمز، توکن و داده‌های سلامت ثبت نمی‌شوند؛ شناسهٔ مچ‌بند (مک) کامل ثبت می‌شود؛ نام کارکن در لاگ نیست. فهرست کامل در ابتدای هر لاگ و در فایل privacy-rules.txt خروجی است.",
         size=11, font=FONT, color=TEXT_MUTED)
 
     # نکته: Row(wrap=True) فرزند expand=True را نمی‌پذیرد (خطای Flutter)؛

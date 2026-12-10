@@ -196,10 +196,9 @@ check("خروجی zip ساخته شد", bool(zp) and os.path.exists(zp))
 check("پیام خروجی برای کاربر",
       bool(app2.snacks) and norm("خروجی ساخته شد") in norm(app2.snacks[0]))
 with zipfile.ZipFile(zp) as zf:
-    content = zf.read(zf.namelist()[1] if len(zf.namelist()) > 1
-                      else zf.namelist()[0])
+    contents = [zf.read(n) for n in zf.namelist()]
 check("zip بیرون از برنامه خواندنی است",
-      b"session-info" in content or "رخداد خطای نمونه".encode() in content)
+      any(b"session-info" in c or "رخداد خطای نمونه".encode() in c for c in contents))
 
 # ── ۸) تور اسکرین‌شات: کلید نما در BUILDERS ──
 import main as app_main  # noqa: E402

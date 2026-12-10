@@ -821,7 +821,7 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
             c.execute("UPDATE employees SET staff_group=? WHERE mac=?", (doc["staff_group"], mac))
         c.execute("UPDATE band_registry SET inactive_since=NULL WHERE mac=?", (mac,))
         c.commit()
-    log(f"employee saved mac={mac} name={name!r}")
+    log(f"employee saved mac={mac}")
     _scan_policy_wake.set()
     return True, ""
 
@@ -1178,7 +1178,7 @@ def upsert_band(doc: dict) -> tuple[bool, str]:
             "updated_at=excluded.updated_at",
             (mac, label, note, now, now))
         c.commit()
-    log(f"band saved mac={mac} label={label!r}")
+    log(f"band saved mac={mac}")
     return True, ""
 
 
