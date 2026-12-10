@@ -74,13 +74,16 @@ class PortableBridgeTests(unittest.TestCase):
                 with patch.object(bridge.subprocess, "run", return_value=SimpleNamespace(
                         returncode=0, stderr="", stdout="")) as run:
                     self.assertEqual(bridge.publish("roztash/test/cmd", "{}"), (True, "sent"))
-                expected = {"capture_output": True, "text": True, "timeout": 5}
+                expected = {"capture_output": True, "text": True, "timeout": 5,
+                            "encoding": "utf-8", "errors": "replace"}
                 if platform == "win32":
                     expected["creationflags"] = 0x08000000
                 self.assertEqual(run.call_args.kwargs, expected)
                 with patch.object(bridge.subprocess, "run", return_value=SimpleNamespace(stdout=b"ok")) as run:
                     self.assertEqual(bridge._run_cmd(["test-command"]), "ok")
                 expected.pop("text")
+                expected.pop("encoding")
+                expected.pop("errors")
                 expected["timeout"] = 8.0
                 self.assertEqual(run.call_args.kwargs, expected)
                 child = SimpleNamespace(stdout=iter(()), kill=Mock())
@@ -90,7 +93,8 @@ class PortableBridgeTests(unittest.TestCase):
                     with self.assertRaises(KeyboardInterrupt):
                         bridge.subscriber_loop()
                 expected = {"stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL,
-                            "text": True, "bufsize": 1}
+                            "text": True, "bufsize": 1,
+                            "encoding": "utf-8", "errors": "replace"}
                 if platform == "win32":
                     expected["creationflags"] = 0x08000000
                 self.assertEqual(popen.call_args.kwargs, expected)

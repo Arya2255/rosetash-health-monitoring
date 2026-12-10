@@ -304,8 +304,9 @@ def _serial_error_hint(output: str) -> str:
     low = output.lower()
     if "permission denied" in low or "access is denied" in low:
         if os.name == "nt":
-            return (ACCESS_HINT + " — پورت را برنامهٔ دیگری باز کرده (مانیتور سریال، "
-                    "Arduino IDE) یا درایور CP210x نصب نیست؛ آن برنامه را ببند و دوباره امتحان کن")
+            return (ACCESS_HINT + " — برنامهٔ دیگری پورت را باز دارد (مانیتور سریال، Arduino IDE "
+                    "یا نسخهٔ دیگر این برنامه). آن را ببندید و دوباره امتحان کنید. اگر بسته بود، "
+                    "درایور تراشهٔ برد (CH340/CH343 یا CP210x) را در Device Manager بررسی کنید")
         return ACCESS_HINT + " — کاربر باید عضو گروه dialout باشد (لینوکس)"
     if "could not open" in low and "busy" in low:
         return "پورت مشغول است — برنامهٔ دیگری (مانیتور سریال) آن را باز نگه داشته"

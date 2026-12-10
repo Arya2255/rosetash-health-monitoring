@@ -2440,6 +2440,7 @@ def subscriber_loop() -> None:
         try:
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, text=True, bufsize=1,
+                                 encoding="utf-8", errors="replace",
                                  **_child_process_options())
             log(f"subscribed {MQTT_TOPIC} on {MQTT_HOST}:{MQTT_PORT}")
             for line in p.stdout:  # type: ignore[union-attr]
@@ -2478,7 +2479,8 @@ def publish(topic: str, payload: str, retained: bool = False) -> tuple[bool, str
         cmd.extend(["-t", topic, "-m", payload])
         p = subprocess.run(
             cmd,
-            capture_output=True, text=True, timeout=5, **_child_process_options())
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=5, **_child_process_options())
         if p.returncode == 0:
             return True, "sent"
         return False, (p.stderr or p.stdout or "mosquitto_pub failed").strip()[:200]

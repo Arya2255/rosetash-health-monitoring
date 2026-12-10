@@ -37,8 +37,10 @@ BAUD = 115200
 SCAN_S = 3.0           # فاصلهٔ بررسی پورت‌ها
 READ_TIMEOUT_S = 0.5
 MAX_LINE = 2048        # سقف طول یک خط؛ بیشتر از آن دور ریخته می‌شود
-EXCLUSIVE_WAIT_S = 5.0
+EXCLUSIVE_WAIT_S = 10.0   # تا این مدت منتظر آزاد شدن پورت از مانیتور می‌مانیم
+EXCL_WAIT_S = 60.0       # فلش طولانی است؛ تا یک دقیقه صبر کن تا کار قبلی تمام شود
 EXCLUSIVE_SETTLE_S = 0.3  # ویندوز بعد از بستن پورت کمی وقت می‌خواهد
+POLL_S = 0.1
 LOG_NAME = "esp32-usb.log"
 RAW_MAX_BYTES = 512 * 1024
 RAW_BACKUPS = 2
@@ -62,7 +64,6 @@ _RULES = [
 ]
 
 _LOCK = threading.RLock()
-_CV = threading.Condition(_LOCK)
 _STATUS = {
     "state": "stopped", "port": "", "vendor": "", "fw_version": "",
     "ready": False, "eth_link": "", "ip": "", "broker": "",
@@ -71,8 +72,7 @@ _STATUS = {
 }
 _thread = None
 _stop = threading.Event()
-_holds = 0            # چند کار خارجی پورت را خواسته‌اند
-_port_open = False    # مانیتور الان پورت را باز دارد؟
+_port_open = False    # مانیتور همین نسخه الان پورت را باز دارد؟
 _raw_logger = None
 _last_note = {}       # کلید → زمان آخرین یادداشت (برای جلوگیری از شلوغی)
 
@@ -224,35 +224,117 @@ def apply_line(line: str) -> None:
 
 
 # ─────────────────────── قفل پورت برای فلش ───────────────────────
+#
+# برنامه چند بار اجرا می‌شود (پنجرهٔ دسکتاپ + سرور وب/تونل) و هر نسخه مانیتور
+# خودش را دارد؛ پس قفل باید بین فرایندها باشد، نه فقط داخل یک فرایند.
+# دو قفل فایل در پوشهٔ لاگ:
+#   EXCL — یک کار خارجی (فلش، خواندن مشخصات) در حال انجام است؛ مانیتورها پورت را رها کنند.
+#   PORT — پورت را یک مانیتور یا کار خارجی باز دارد.
+# قفل با بسته شدن فرایند خودکار آزاد می‌شود، پس فایل «قفل مانده» نداریم.
+
+EXCL_LOCK_NAME = "esp32-usb-exclusive.lock"
+PORT_LOCK_NAME = "esp32-usb-port.lock"
+OTHER_PROCESS_MSG = "پورت در اختیار نسخهٔ دیگری از برنامه یا کار دیگری است (فلش، مانیتور سریال)"
+
+
+def _try_lock(fd: int) -> bool:
+    try:
+        if os.name == "nt":
+            import msvcrt  # type: ignore
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl  # type: ignore
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock(fd: int) -> None:
+    try:
+        if os.name == "nt":
+            import msvcrt  # type: ignore
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl  # type: ignore
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+def _acquire(name: str, wait_s: float) -> int | None:
+    """قفل را می‌گیرد و fd آن را برمی‌گرداند.
+
+    None یعنی فایل قفل ساخته نشد (پوشهٔ لاگ نوشتنی نیست)؛ آن‌وقت هماهنگی ممکن نیست
+    و کار بی‌قفل ادامه می‌یابد. اگر کس دیگری نگه داشته باشد و تا wait_s آزاد نشود،
+    TimeoutError می‌دهد.
+    """
+    deadline = time.monotonic() + wait_s
+    path = os.path.join(applog.log_dir(), name)
+    while True:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT)
+        except OSError:
+            return None
+        if _try_lock(fd):
+            return fd
+        os.close(fd)
+        if time.monotonic() >= deadline:
+            raise TimeoutError(name)
+        time.sleep(POLL_S)
+
+
+def _release(fd: int | None) -> None:
+    if fd is None:
+        return
+    _unlock(fd)
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def _excl_requested() -> bool:
+    """یک کار خارجی الان قفل EXCL را دارد؟ اگر نداشت، قفل را همان لحظه آزاد می‌کنیم."""
+    try:
+        fd = _acquire(EXCL_LOCK_NAME, 0)
+    except TimeoutError:
+        return True
+    _release(fd)
+    return False
 
 
 @contextmanager
 def exclusive(reason: str = ""):
-    """پورت را برای کار خارجی (فلش، خواندن مشخصات) آزاد نگه می‌دارد."""
-    global _holds
-    with _CV:
-        _holds += 1
-        _CV.notify_all()
-        was_open = _port_open
-        deadline = time.monotonic() + EXCLUSIVE_WAIT_S
-        while _port_open and time.monotonic() < deadline:
-            _CV.wait(timeout=0.2)
-        if _port_open:
-            applog.warn("ESP32 USB: پورت بعد از %s ثانیه آزاد نشد؛ کار ادامه می‌یابد",
-                        EXCLUSIVE_WAIT_S)
-        _STATUS["state"] = "paused"
-    if was_open:
-        time.sleep(EXCLUSIVE_SETTLE_S)
+    """پورت را برای کار خارجی (فلش، خواندن مشخصات) آزاد و تا پایان کار قفل نگه می‌دارد.
+
+    مانیتور (در هر نسخهٔ برنامه) با دیدن قفل EXCL پورت را می‌بندد و تا آزاد شدن
+    دوباره باز نمی‌کند.
+    """
+    try:
+        excl = _acquire(EXCL_LOCK_NAME, EXCL_WAIT_S)
+    except TimeoutError:
+        applog.warn("ESP32 USB: کار خارجی دیگری هنوز در حال انجام است؛ ادامه می‌دهیم")
+        excl = None
+    port = None
+    try:
+        port = _acquire(PORT_LOCK_NAME, EXCLUSIVE_WAIT_S)
+    except TimeoutError:
+        applog.warn("ESP32 USB: پورت بعد از %s ثانیه آزاد نشد؛ کار ادامه می‌یابد",
+                    EXCLUSIVE_WAIT_S)
+    _set(state="paused")
+    time.sleep(EXCLUSIVE_SETTLE_S)  # ویندوز بعد از بستن پورت کمی وقت می‌خواهد
     if reason:
         applog.info("ESP32 USB: پورت برای «%s» آزاد شد", reason)
     try:
         yield
     finally:
-        with _CV:
-            _holds -= 1
-            if _holds == 0:
-                _STATUS["state"] = "no_port"  # حلقه در اسکن بعدی وضعیت واقعی را می‌گیرد
-            _CV.notify_all()
+        _release(port)
+        _release(excl)
+        _set(state="no_port")  # حلقه در اسکن بعدی وضعیت واقعی را می‌گیرد
 
 
 # ─────────────────────── حلقهٔ مانیتور ───────────────────────
@@ -269,61 +351,61 @@ def _ports() -> list[dict]:
 
 def _read_session(serial_mod, dev: str, vendor: str) -> None:
     global _port_open
-    ser = None
-    with _CV:
-        # اگر کار خارجی (فلش، خواندن مشخصات) منتظر است، پورت را اصلاً باز نکن.
-        # و «باز بودن» از همین لحظه ثبت می‌شود تا exclusive منتظر بماند؛
-        # قبلاً بین باز شدن پورت و ثبت آن یک پنجرهٔ رقابت بود.
-        if _holds > 0:
-            return
-        _port_open = True
-    try:
-        ser = serial_mod.Serial()
-        ser.port = dev
-        ser.baudrate = BAUD
-        ser.timeout = READ_TIMEOUT_S
-        ser.dtr = False   # بدون این، باز شدن پورت ممکن است برد را ریست کند
-        ser.rts = False
-        ser.open()
-    except Exception as exc:
-        with _CV:
-            _port_open = False
-            _CV.notify_all()
-        msg = str(exc)
-        low = msg.lower()
-        busy = "busy" in low or "denied" in low or "access" in low
-        _set(state="busy" if busy else "error", port=dev, vendor=vendor,
-             error=("پورت مشغول است (برنامهٔ دیگری آن را باز کرده)" if busy
-                    else "پورت باز نشد: " + msg[:160]))
-        if _note_once("open:" + dev + str(busy), 60):
-            applog.warn("ESP32 USB: %s — %s", dev, _STATUS["error"])
+    if _excl_requested():
         return
-
-    _set(state="reading", port=dev, vendor=vendor, error="")
-    applog.info("ESP32 USB: پورت %s (%s) باز شد؛ فقط خواندن", dev, vendor)
-    buf = b""
     try:
-        while not _stop.is_set():
-            with _CV:
-                if _holds > 0:
-                    break
-            chunk = ser.read(256)
-            if chunk:
-                lines, buf = feed_lines(chunk, buf)
-                for line in lines:
-                    apply_line(line)
-    except Exception as exc:
-        _set(error="اتصال USB قطع شد: " + str(exc)[:160])
-        applog.warn("ESP32 USB: ارتباط با %s قطع شد — %s", dev, str(exc)[:160])
-    finally:
+        port_fd = _acquire(PORT_LOCK_NAME, 0)
+    except TimeoutError:
+        _set(state="busy", port=dev, vendor=vendor, error=OTHER_PROCESS_MSG)
+        if _note_once("other:" + dev, 60):
+            applog.warn("ESP32 USB: %s — %s", dev, OTHER_PROCESS_MSG)
+        return
+    ser = None
+    try:
         try:
-            ser.close()
-        except Exception:
-            pass
-        with _CV:
-            _port_open = False
-            _CV.notify_all()
+            ser = serial_mod.Serial()
+            ser.port = dev
+            ser.baudrate = BAUD
+            ser.timeout = READ_TIMEOUT_S
+            ser.dtr = False   # بدون این، باز شدن پورت ممکن است برد را ریست کند
+            ser.rts = False
+            ser.open()
+        except Exception as exc:
+            msg = str(exc)
+            low = msg.lower()
+            busy = "busy" in low or "denied" in low or "access" in low
+            _set(state="busy" if busy else "error", port=dev, vendor=vendor,
+                 error=("پورت مشغول است (برنامهٔ دیگری آن را باز کرده)" if busy
+                        else "پورت باز نشد: " + msg[:160]))
+            if _note_once("open:" + dev + str(busy), 60):
+                applog.warn("ESP32 USB: %s — %s", dev, _STATUS["error"])
+            return
+
+        _port_open = True
+        _set(state="reading", port=dev, vendor=vendor, error="")
+        applog.info("ESP32 USB: پورت %s (%s) باز شد؛ فقط خواندن", dev, vendor)
+        buf = b""
+        try:
+            while not _stop.is_set():
+                if _excl_requested():  # کار خارجی پورت را خواسته: همین‌جا رها کن
+                    break
+                chunk = ser.read(256)
+                if chunk:
+                    lines, buf = feed_lines(chunk, buf)
+                    for line in lines:
+                        apply_line(line)
+        except Exception as exc:
+            _set(error="اتصال USB قطع شد: " + str(exc)[:160])
+            applog.warn("ESP32 USB: ارتباط با %s قطع شد — %s", dev, str(exc)[:160])
         _set(state="no_port", ready=False, eth_link="", ip="")
+    finally:
+        if ser is not None:
+            try:
+                ser.close()
+            except Exception:
+                pass
+        _port_open = False
+        _release(port_fd)
 
 
 def _run() -> None:
@@ -336,9 +418,7 @@ def _run() -> None:
         return
     last_dev = None
     while not _stop.is_set():
-        with _CV:
-            holding = _holds > 0
-        if holding:
+        if _excl_requested():  # فلش یا خواندن مشخصات در همین یا نسخهٔ دیگر در حال کار است
             time.sleep(0.3)
             continue
         try:
