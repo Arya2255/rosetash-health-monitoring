@@ -33,6 +33,11 @@ class LeaseTable:
     def _ranked(rows):
         return sorted(rows, key=lambda r: (-r[1], r[0]))
 
+    def owners(self) -> dict:
+        """مالک فعلی هر مچ‌بند و زمان واگذاری آن (فقط خواندنی)."""
+        return {mac: {"gw": o["gw"], "since": o.get("since")}
+                for mac, o in self._owner.items()}
+
     def assign(self, now: float, candidates: dict) -> dict:
         loads: dict[str, int] = {}
         result: dict[str, str] = {}
@@ -68,7 +73,7 @@ class LeaseTable:
                 loads[owner_gw] -= 1
                 loads[top[0]] = loads.get(top[0], 0) + 1
                 result[mac] = top[0]
-                self._owner[mac] = {"gw": top[0], "seen": top[2]}
+                self._owner[mac] = {"gw": top[0], "seen": top[2], "since": now}
                 self._challenge.pop(mac, None)
         # ۳) مچ‌بندهای بدون مالک: بهترین گیت‌وی با ظرفیت آزاد
         for mac in sorted(candidates):
@@ -76,7 +81,7 @@ class LeaseTable:
                 continue
             for gw, rssi, seen_at in self._ranked(candidates[mac] or []):
                 if loads.get(gw, 0) < self.capacity:
-                    self._owner[mac] = {"gw": gw, "seen": seen_at}
+                    self._owner[mac] = {"gw": gw, "seen": seen_at, "since": now}
                     result[mac] = gw
                     loads[gw] = loads.get(gw, 0) + 1
                     break

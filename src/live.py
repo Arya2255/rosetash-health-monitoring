@@ -438,6 +438,16 @@ def live_bands(force: bool = False):
     return doc.get("bands_known") or []
 
 
+def live_scan_board():
+    """جدول اسکن مچ‌بندها از پل (فقط خواندنی) — None یعنی پل در دسترس نیست."""
+    try:
+        with urllib.request.urlopen(BRIDGE + "/api/scan-board", timeout=1.5) as resp:
+            doc = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    return doc if isinstance(doc, dict) and doc.get("ok") else None
+
+
 def live_catalogs(force: bool = False):
     """تعاریف پایه (شرکت/واحد/خط/سمت) از پل — None یعنی پل نیست."""
     doc = live_status(force=force)

@@ -177,6 +177,10 @@ CREATE TABLE IF NOT EXISTS network_gateway_observations(
 _lock = threading.Lock()
 # قفل موقت مچ‌بند روی گیت‌وی (فقط در حافظه؛ ری‌استارت پل از نو می‌سازد)
 _band_leases = LeaseTable()
+# شروع اسکن هر مچ‌بند از رویداد scan_started فرم‌ور؛ since = زمان دریافت پل.
+# فقط در حافظه و زیر _lock. مهلت: بعد از این مدت بدون نتیجه، «در حال اسکن» تمام است.
+SCAN_TIMEOUT_S = float(os.environ.get("ROZTASH_SCAN_TIMEOUT_S", "30"))
+_scan_started: dict[str, dict] = {}
 _db: sqlite3.Connection | None = None
 _started_at = time.time()
 
@@ -672,6 +676,13 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
             if manual:
                 measurement_policy.record_spo2(c, gw, {**doc, "mac": mac},
                                                _decode_spo2(doc.get("spo2_raw")), ts)
+        elif leaf == "event" and doc.get("type") == "scan_started":
+            # شروع موفق اسکن. پیام بازپخش‌شدهٔ صف آفلاین بالاتر کنار گذاشته شد.
+            mac = _norm_mac(doc.get("mac"))
+            if _valid_mac(mac):
+                _scan_started[mac] = {"gw": gw, "since": ts}
+                c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
+                          (ts, gw, "scan_started", mac, payload))
         else:
             mac = _norm_mac(doc.get("mac"))
             if mac and not _valid_mac(mac):
@@ -2663,6 +2674,95 @@ def dispatch_gas_siren(now: float | None = None) -> dict:
     return actions
 
 
+def scan_board(now: float | None = None) -> dict:
+    """جدول اسکن مچ‌بندها (فقط خواندنی).
+
+    برای هر مچ‌بند: گیت‌وی مالک اسکن (و از چه زمانی)، گیت‌وی‌هایی که همین حالا
+    می‌بینندش، اسکن برنامه‌ریزی‌شده، و نتیجهٔ آخر. برای هر گیت‌وی: مچ‌بندهای
+    برنامه‌ریزی‌شده و مالک‌شده، ظرفیت، و تعداد نتیجه‌های یک ساعت اخیر.
+
+    «در حال اسکن» فقط بعد از رویداد scan_started فرم‌ور و تا SCAN_TIMEOUT_S
+    ثانیه، یا تا رسیدن نتیجه، نشان داده می‌شود. بدون آن رویداد: «منتظر اسکن».
+    """
+    now = now if now is not None else time.time()
+    # این فراخوانی قفل داخلی دارد؛ پس باید بیرون از _lock باشد.
+    policy = employee_scan_policy(now)
+    planned_by_gw = policy.get("health_by_gateway") or {}
+    planned_gw = {mac: gw for gw, macs in planned_by_gw.items() for mac in macs}
+    with _lock:
+        c = db()
+        owners = _band_leases.owners()
+        for m in [m for m, v in _scan_started.items() if now - v["since"] > 3600]:
+            del _scan_started[m]
+        scans = {m: dict(v) for m, v in _scan_started.items()}
+        names = {r["mac"]: r["name"] for r in c.execute("SELECT mac,name FROM employees WHERE mac IS NOT NULL")}
+        registry = {r["gw"]: r["label"] for r in c.execute(
+            "SELECT gw,label FROM gateway_registry WHERE kind='installed' ORDER BY gw")}
+        live = {r["gw"]: r["last_seen"] for r in c.execute("SELECT gw,last_seen FROM gateways")}
+        seen: dict[str, list] = {}
+        for r in c.execute(
+                "SELECT mac,gw,rssi,seen_at FROM band_observations WHERE seen_at BETWEEN ? AND ?",
+                (now - PRESENCE_TTL, now)):
+            seen.setdefault(r["mac"], []).append(
+                {"gw": r["gw"], "rssi": r["rssi"], "seen_at": r["seen_at"]})
+        last = {r["mac"]: dict(r) for r in c.execute(
+            "SELECT h.ts,h.gw,h.mac,h.state,h.fail,h.n,h.avg FROM health h "
+            "JOIN (SELECT mac,MAX(ts) AS ts FROM health GROUP BY mac) m "
+            "ON h.mac=m.mac AND h.ts=m.ts")}
+        results = [dict(r) for r in c.execute(
+            "SELECT ts,gw,mac,state,fail,n,avg FROM health ORDER BY ts DESC LIMIT 30")]
+        counts: dict[tuple, int] = {}
+        for r in c.execute(
+                "SELECT gw,state,COUNT(*) AS k FROM health WHERE ts>=? GROUP BY gw,state",
+                (now - 3600,)):
+            counts[(r["gw"], r["state"])] = r["k"]
+    macs = sorted(set(planned_gw) | set(owners) | set(seen) | set(scans))
+    bands = []
+    for mac in macs:
+        owner = owners.get(mac)
+        plan = planned_gw.get(mac)
+        res = last.get(mac)
+        since = owner["since"] if owner else None
+        scan = scans.get(mac)
+        scan_active = scan is not None and now - scan["since"] <= SCAN_TIMEOUT_S
+        if scan and res and res["ts"] >= scan["since"]:
+            # نتیجهٔ بعد از شروع، اسکن را تمام می‌کند
+            state = "done" if res["state"] == "done" else "failed"
+        elif scan_active:
+            state = "scanning"
+        elif plan is None and owner is None and scan is None:
+            state = "off_duty"
+        elif res and (since is None or res["ts"] >= since):
+            state = "done" if res["state"] == "done" else "failed"
+        else:
+            # بدون رویداد شروع (یا مهلت گذشته و بی‌نتیجه) حدس نمی‌زنیم
+            state = "waiting"
+        bands.append({
+            "scan_started_at": scan["since"] if scan_active else None,
+            "mac": mac, "name": names.get(mac),
+            "owner_gw": owner["gw"] if owner else None,
+            "owner_since": since,
+            "planned_gw": plan,
+            "seen_by": sorted(seen.get(mac, []), key=lambda s: -(s["rssi"] or -999)),
+            "state": state,
+            "last_result": res,
+        })
+    gateways = []
+    for gw in sorted(set(registry) | set(planned_by_gw)):
+        last_seen = live.get(gw)
+        gateways.append({
+            "gw": gw, "label": registry.get(gw) or gw,
+            "online": bool(last_seen and 0 <= now - last_seen <= GATEWAY_ONLINE_TTL),
+            "planned": list(planned_by_gw.get(gw, [])),
+            "owned": sorted(m for m, o in owners.items() if o["gw"] == gw),
+            "capacity": _band_leases.capacity,
+            "done_1h": counts.get((gw, "done"), 0),
+            "failed_1h": counts.get((gw, "failed"), 0),
+        })
+    return {"ok": True, "generated_at": now, "bands": bands, "gateways": gateways,
+            "results": results}
+
+
 def gateway_temp_measure(doc: dict, now: float | None = None):
     """درخواست دما و رطوبت یک گیت‌وی — با پرچم has_dht و مهلت مشخص.
 
@@ -2866,6 +2966,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "catalogs": catalogs_list()})
         elif path == "/api/gateways":
             self._send(200, {"ok": True, "gateways": gateways_registry_list()})
+        elif path == "/api/scan-board":
+            self._send(200, scan_board())
         elif path == "/api/netinfo":
             qs = parse_qs(urlparse(self.path).query)
             self._send(200, netinfo(include_pass=qs.get(
