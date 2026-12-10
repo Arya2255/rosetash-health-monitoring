@@ -22,6 +22,7 @@ from datetime import datetime
 
 import flet as ft
 
+import applog
 from theme import (
     BORDER, BRAND_RED, FONT, FONT_B, FONT_MED, INK, OK, TEXT_MAIN, TEXT_MUTED,
     WARN, WHITE, fa_clock, fa_num, txt,
@@ -114,6 +115,34 @@ def _rssi_color(rssi):
     return OK if rssi >= -75 else WARN
 
 
+_LAST_ONLINE = {}  # gw -> آخرین وضعیت آنلاین دیده‌شده روی نقشه (برای لاگ تغییر)
+
+
+def _log_online_change(item):
+    """وقتی گیت‌وی تعریف‌شده آنلاین/آفلاین می‌شود، یک خط در لاگ برنامه."""
+    gw = item.get("gw")
+    if not gw or item.get("registered") is not True:
+        return
+    on = bool(item.get("online"))
+    prev = _LAST_ONLINE.get(gw)
+    _LAST_ONLINE[gw] = on
+    if prev is not None and prev != on:
+        try:
+            applog.info("نقشه: گیت‌وی %s %s", gw,
+                        "آنلاین شد — پین سبز" if on else "آفلاین شد — پین طوسی")
+        except Exception:
+            pass
+
+
+def _gw_color(item):
+    """رنگ پین و ردیف گیت‌وی: کشف‌شده یا نصب‌شدهٔ آفلاین طوسی، آنلاین سبز."""
+    if item.get("registered") is False:
+        return _DISCOVERED
+    if item.get("kind") == "installed" and not item.get("online"):
+        return _DISCOVERED
+    return _COLOR.get(item.get("kind"), WARN)
+
+
 def _approx_m(rssi):
     """فاصلهٔ تخمینی به متر از قدرت سیگنال — تقریبی، فقط برای تست برد."""
     try:
@@ -169,8 +198,7 @@ def _gw_marker(n, item, W, H, spot=None):
     cx, cy = px * W, py * H
     s = _pin_scale(W)
     pin_px = int(round(_PIN * s))
-    color = (_DISCOVERED if item.get("registered") is False
-             else _COLOR.get(item.get("kind"), WARN))
+    color = _gw_color(item)
     # گیت‌وی با سنسور گاز: پین مربعی گوشه‌گرد (گیت‌وی بدون گاز دایره است)
     has_gas = bool(item.get("has_gas"))
     # گیت‌وی با رله: حلقهٔ نارنجی ضخیم‌تر دور پین (می‌تواند همراه مربعی باشد)
@@ -301,9 +329,8 @@ def _gw_row(n, item):
     """
     kind = item.get("kind")
     registered = item.get("registered")
-    color = _COLOR.get(kind, WARN)
+    color = _gw_color(item)
     if registered is False:
-        color = _DISCOVERED
         sub = f"کشف‌شده از شبکه — {item.get('gw') or '—'} — هنوز تعریف نشده"
     elif kind == "installed":
         sub = f"نصب‌شده — {item.get('gw') or '—'}"
@@ -429,8 +456,12 @@ def _live_rows(d, watch, gw_rows=None):
 
 
 def _delta_xy(e):
-    """جابه‌جایی ماوس/انگشت در رویداد کشیدن — (dx, dy) پیکسلی؛ صفر اگر نبود."""
-    d = getattr(e, "local_delta", None) or getattr(e, "global_delta", None)
+    """جابه‌جایی کل ماوس/انگشت از شروع کشیدن — (dx, dy) پیکسلی؛ صفر اگر نبود.
+
+    Flet مجموع جابه‌جایی از شروع کشیدن را می‌دهد (نه تفاوت با رویداد قبل).
+    global_delta ترجیح دارد، چون local با حرکت خود پین عوض می‌شود.
+    """
+    d = getattr(e, "global_delta", None) or getattr(e, "local_delta", None)
     if d is None:
         return 0.0, 0.0
     try:
@@ -479,20 +510,20 @@ def map_view(app):
     def _pan_start(item, n):
         def handler(e):
             sx, sy = _default_spot(n)
-            dragging.update(
-                on=True,
-                x=float(item["x"]) if item.get("x") is not None else sx,
-                y=float(item["y"]) if item.get("y") is not None else sy)
+            x0 = float(item["x"]) if item.get("x") is not None else sx
+            y0 = float(item["y"]) if item.get("y") is not None else sy
+            dragging.update(on=True, x=x0, y=y0, x0=x0, y0=y0)
         return handler
 
     def _pan_update(holder):
         def handler(e):
-            dx, dy = _delta_xy(e)
-            dragging["x"], dragging["y"] = _moved(dragging["x"], dragging["y"],
+            dx, dy = _delta_xy(e)  # جابه‌جایی کل از شروع کشیدن، نه از رویداد قبلی
+            dragging["x"], dragging["y"] = _moved(dragging["x0"], dragging["y0"],
                                                   W, H, dx, dy)
-            holder.left = min(max(dragging["x"] * W - _CHIP_W / 2, 3),
-                              W - _CHIP_W - 3)
-            holder.top = dragging["y"] * H - _PIN / 2
+            # همان جای نشانگر در _gw_marker: برچسب ۱۲۰ و پین وسط‌چین
+            cx = dragging["x"] * W
+            holder.left = min(max(cx - 120 / 2, 3), W - 120 - 3)
+            holder.top = dragging["y"] * H - int(round(_PIN * _pin_scale(W))) / 2
             try:
                 holder.update()
             except Exception:
@@ -536,6 +567,7 @@ def map_view(app):
             placed = item.get("x") is not None and item.get("y") is not None
             if not placed and not editable:
                 continue  # چیده‌نشده فقط در حالت چیدن دیده می‌شود
+            _log_online_change(item)
             marker = _gw_marker(i, item, W, H, spot=_default_spot(i))
             if editable and item.get("gw"):
                 marker = _wrap_drag(marker, item, i)
