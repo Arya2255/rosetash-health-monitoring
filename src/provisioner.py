@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -238,6 +239,9 @@ def list_serial_ports(dev_root: str = "/dev") -> list[dict]:
 # ─────────────────────────── هویت برد ───────────────────────────
 
 
+ACCESS_HINT = "دسترسی به پورت باز نشد"
+
+
 def read_chip_info(port: str, esptool: str, timeout: float = 75.0) -> tuple[bool, dict]:
     """خواندن MAC + چیپ + فلش از خود برد — «تأیید هویت» قبل از فلش.
 
@@ -248,6 +252,9 @@ def read_chip_info(port: str, esptool: str, timeout: float = 75.0) -> tuple[bool
     import esp32_usb
     with esp32_usb.exclusive("خواندن مشخصات برد"):
         ok, doc = _read_chip_info(port, esptool, timeout)
+        if not ok and str((doc or {}).get("error", "")).startswith(ACCESS_HINT):
+            time.sleep(1.5)  # بعد از بستن پورت گاهی کمی دیرتر آزاد می‌شود؛ یک‌بار دیگر
+            ok, doc = _read_chip_info(port, esptool, timeout)
     applog.event("فلش گیت‌وی", "تشخیص برد", ok=ok, port=port,
                  chip=(doc or {}).get("chip_id", ""), error=(doc or {}).get("error", "")[:80])
     return ok, doc
@@ -296,8 +303,10 @@ def _serial_error_hint(output: str) -> str:
     """تبدیل خروجی خطای esptool به راهنمای فارسی."""
     low = output.lower()
     if "permission denied" in low or "access is denied" in low:
-        return ("دسترسی به پورت باز نشد — کاربر باید عضو گروه dialout باشد "
-                "(لینوکس) یا درایور CP210x نصب باشد (ویندوز)")
+        if os.name == "nt":
+            return (ACCESS_HINT + " — پورت را برنامهٔ دیگری باز کرده (مانیتور سریال، "
+                    "Arduino IDE) یا درایور CP210x نصب نیست؛ آن برنامه را ببند و دوباره امتحان کن")
+        return ACCESS_HINT + " — کاربر باید عضو گروه dialout باشد (لینوکس)"
     if "could not open" in low and "busy" in low:
         return "پورت مشغول است — برنامهٔ دیگری (مانیتور سریال) آن را باز نگه داشته"
     if "could not open" in low:

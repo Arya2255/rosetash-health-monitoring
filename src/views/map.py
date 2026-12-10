@@ -226,7 +226,8 @@ def _gw_marker(n, item, W, H, spot=None):
         [pin, _label_chip(label_text, max(_CHIP_W, 120), size=9)],
         spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
     )
-    left = min(max(cx - 120 / 2, 3), W - 120 - 3)
+    # پین دقیقاً روی نقطهٔ ذخیره‌شده می‌ماند؛ اگر برچسب لبهٔ نقشه باشد، کمی بیرون می‌زند
+    left = cx - 120 / 2
     holder = ft.Container(content=col, left=left, top=cy - pin_px / 2)
     tip = str(item.get("label") or item.get("gw") or "گیت‌وی")
     if item.get("registered") is False:
@@ -408,10 +409,12 @@ def _live_rows(d, watch, gw_rows=None):
         rows.append(txt("پل زنده در دسترس نیست — فقط نقاط نقشه نمایش داده می‌شود.",
                         size=11, font=FONT, color=TEXT_MUTED))
         return rows
-    gws = d.get("gateways") or []
+    # فقط گیت‌وی‌های تعریف‌شده در دفتر؛ گیت‌وی کشف‌شدهٔ بی‌تعریف (پیشنهادی) نمایش داده نمی‌شود
+    known = {str(r.get("gw")) for r in (gw_rows or []) if r.get("registered") is not False}
+    gws = [g for g in (d.get("gateways") or []) if str(g.get("gw")) in known]
     bands = d.get("bands") or []
     if not gws:
-        rows.append(txt("هنوز گیت‌ویی در پل ثبت نشده…", size=11, font=FONT,
+        rows.append(txt("هنوز گیت‌وی تعریف‌شده‌ای در پل نیست…", size=11, font=FONT,
                         color=TEXT_MUTED))
     for g in gws:
         on = bool(g.get("online"))
@@ -421,13 +424,6 @@ def _live_rows(d, watch, gw_rows=None):
             sub += f" — نسخهٔ {g.get('fw')}"
         rows.append(_device_row(OK if on else "#9AA0A6",
                                 _gw_name(gw_id, gw_rows), sub))
-    unknown_count = sum(1 for r in (gw_rows or [])
-                        if r.get("registered") is False)
-    if unknown_count:
-        rows.append(txt(
-            f"{fa_num(unknown_count)} گیت‌وی کشف‌شده هنوز تعریف نشده — "
-            "از بخش «گیت‌وی‌ها» تعریفش کن.", size=10.5, font=FONT,
-            color=TEXT_MUTED))
     if not bands:
         rows.append(txt("مچ‌بندی در دید نیست — از گیت‌وی دور شده یا مچ‌بند همراه نیست.",
                         size=11, font=FONT, color=TEXT_MUTED))
@@ -522,7 +518,7 @@ def map_view(app):
                                                   W, H, dx, dy)
             # همان جای نشانگر در _gw_marker: برچسب ۱۲۰ و پین وسط‌چین
             cx = dragging["x"] * W
-            holder.left = min(max(cx - 120 / 2, 3), W - 120 - 3)
+            holder.left = cx - 120 / 2
             holder.top = dragging["y"] * H - int(round(_PIN * _pin_scale(W))) / 2
             try:
                 holder.update()
@@ -676,7 +672,7 @@ def map_view(app):
         on_click=_toggle_edit if can_edit else None,
     )
     full_btn = ft.Button(
-        "بسته کردن نقشه" if fullscreen else "نمایش نقشه تمام‌صفحه",
+        "بستن" if fullscreen else "تمام‌صفحه",
         icon=ft.Icons.FULLSCREEN,
         tooltip="نمایش نقشه در حالت تمام‌صفحه",
         style=ft.ButtonStyle(
@@ -704,10 +700,10 @@ def map_view(app):
         card(ft.Column([
             ft.Row([
                 txt("گیت‌وی‌ها و چیدمان", size=14, font=FONT_B, color=INK),
-                ft.Container(expand=True),
                 full_btn,
                 edit_btn,
-            ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ], vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True, spacing=8,
+               run_spacing=6),
             hint,
             list_col,
             ft.Row([

@@ -57,7 +57,7 @@ def settings_view(app):
         return ft.Container()
     is_owner = can_manage_admins(my_role)
 
-    sections = []
+    admins_card = bale_card = backup_card = net_card = logs_card = None
 
     # ── مشخصات حساب — فقط برای خود کاربر واردشده ──
     profile_card = None
@@ -273,8 +273,7 @@ def settings_view(app):
                 ),
             ]),
         ], spacing=8), pad=18)
-        sections.append(admins_card)
-
+    
         # ── پیام‌رسان بله: توکن ربات و گزارش ارسال — فقط ادمین اصلی ──
         from secret_store import bale_token_status, clear_bale_token, save_bale_token
         import bale as bale_api
@@ -319,8 +318,7 @@ def settings_view(app):
             txt("هشدارهای ارسال‌شده به بله (آخرین ۲۰ مورد)", size=13, font=FONT_B, color=INK),
             *(log_rows or [txt("هنوز هشداری ارسال نشده است", size=11, font=FONT, color=TEXT_MUTED)]),
         ], spacing=8), pad=18)
-        sections.append(bale_card)
-
+    
     # ── پشتیبان‌گیری — فقط owner ──
     if can_backup(my_role):
         backup_card = card(ft.Column([
@@ -349,8 +347,7 @@ def settings_view(app):
             ]),
             txt("آخرین نسخهٔ پشتیبان: امروز ۲۳:۰۰ — موفق", size=12, font=FONT, color=TEXT_MUTED),
         ], spacing=8), pad=18)
-        sections.append(backup_card)
-
+    
     # ── آستانه‌های هشدار — همه ──
     def th(label, value):
         return ft.TextField(label=label, value=value, width=132, text_size=13)
@@ -383,7 +380,6 @@ def settings_view(app):
         txt("اعمال روی همهٔ مچ‌بندها — تخصیص به واحد در فاز ۲", size=11,
             font=FONT, color=TEXT_MUTED),
     ], spacing=10), pad=18)
-    sections.append(thresholds_card)
 
     # ═══════════ دسترسی از اینترنت — فقط ادمین اصلی ═══════════
     if can_manage_remote(my_role):
@@ -493,8 +489,7 @@ def settings_view(app):
                               tooltip="کپی آدرس", on_click=_net_copy),
             ], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         ], spacing=8), pad=18)
-        sections.append(net_card)
-
+    
     # ═══════════ لاگ برنامه — فقط ادمین اصلی ═══════════
     if can_view_logs(my_role):
         logs_card = card(ft.Column([
@@ -516,8 +511,7 @@ def settings_view(app):
                 ),
             ], spacing=10, wrap=True, run_spacing=8),
         ], spacing=8), pad=18)
-        sections.append(logs_card)
-
+    
     # ═══════════ دربارهٔ سامانه — همه ═══════════
     about_card = card(ft.Column([
         txt("دربارهٔ سامانه", size=15, font=FONT_B, color=INK),
@@ -533,37 +527,11 @@ def settings_view(app):
         txt("مستندات کامل طراحی در فایل DESIGN.md مخزن پروژه", size=11,
             font=FONT, color=TEXT_MUTED),
     ], spacing=8), pad=18)
-    sections.append(about_card)
 
-    # ═══════════ چیدمان دوستونه ═══════════
-    left_col = [profile_card] if profile_card is not None else []
-    right_col = []
-    
-    if is_owner:
-        # مدیریت ادمین اول
-        left_col.append(sections.pop(0) if sections else None)
-    
-    if can_backup(my_role):
-        # پشتیبان‌گیری
-        right_col.append(sections.pop(0) if sections else None)
-    
-    if can_manage_remote(my_role):
-        # دسترسی از اینترنت
-        left_col.append(sections.pop(0) if sections else None)
-    
-    # آستانه‌ها همیشه هست
-    right_col.append(sections.pop(0) if sections else None)
-    
-    if can_view_logs(my_role):
-        # لاگ
-        left_col.append(sections.pop(0) if sections else None)
-    
-    # درباره
-    right_col.append(sections.pop(0) if sections else None)
-    
-    # حذف Noneها
-    left_col = [s for s in left_col if s]
-    right_col = [s for s in right_col if s]
+    # ═══════════ چیدمان دوستونه — هر کارت با نام خودش، نه با ترتیب ═══════════
+    left_col = [c for c in (profile_card, admins_card, net_card, logs_card) if c is not None]
+    right_col = [c for c in (bale_card, backup_card, thresholds_card, about_card)
+                 if c is not None]
 
     return ft.Column([
         flow(app, [

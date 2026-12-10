@@ -15,6 +15,7 @@ from theme import (
     BORDER, FONT, FONT_B, FONT_MED, INK, OFFLINE, OK, R_CARD, TEXT_MAIN,
     TEXT_MUTED, WHITE, fa_num, txt,
 )
+import applog
 from data import live_scan_board
 from layout import is_phone, page_scroll
 from components.common import SHADOW, card, rel_age
@@ -189,8 +190,13 @@ def scan_board_view(app):
                 doc = await asyncio.to_thread(live_scan_board)
                 _apply(doc)
                 app.page.update()
-            except Exception:
-                return
+            except Exception as exc:  # خطا صفحه را خاموش نکند؛ ثبت و تلاش دوباره
+                applog.warn("جدول اسکن: خطا در نمایش — %s", str(exc)[:160])
+                mode_txt.value = "خطا در نمایش جدول — دوباره تلاش می‌شود"
+                try:
+                    app.page.update()
+                except Exception:
+                    pass
             await asyncio.sleep(3)
 
     if hasattr(app.page, "run_task"):

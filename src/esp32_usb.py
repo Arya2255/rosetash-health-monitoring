@@ -38,6 +38,7 @@ SCAN_S = 3.0           # فاصلهٔ بررسی پورت‌ها
 READ_TIMEOUT_S = 0.5
 MAX_LINE = 2048        # سقف طول یک خط؛ بیشتر از آن دور ریخته می‌شود
 EXCLUSIVE_WAIT_S = 5.0
+EXCLUSIVE_SETTLE_S = 0.3  # ویندوز بعد از بستن پورت کمی وقت می‌خواهد
 LOG_NAME = "esp32-usb.log"
 RAW_MAX_BYTES = 512 * 1024
 RAW_BACKUPS = 2
@@ -232,6 +233,7 @@ def exclusive(reason: str = ""):
     with _CV:
         _holds += 1
         _CV.notify_all()
+        was_open = _port_open
         deadline = time.monotonic() + EXCLUSIVE_WAIT_S
         while _port_open and time.monotonic() < deadline:
             _CV.wait(timeout=0.2)
@@ -239,6 +241,8 @@ def exclusive(reason: str = ""):
             applog.warn("ESP32 USB: پورت بعد از %s ثانیه آزاد نشد؛ کار ادامه می‌یابد",
                         EXCLUSIVE_WAIT_S)
         _STATUS["state"] = "paused"
+    if was_open:
+        time.sleep(EXCLUSIVE_SETTLE_S)
     if reason:
         applog.info("ESP32 USB: پورت برای «%s» آزاد شد", reason)
     try:
@@ -266,6 +270,13 @@ def _ports() -> list[dict]:
 def _read_session(serial_mod, dev: str, vendor: str) -> None:
     global _port_open
     ser = None
+    with _CV:
+        # اگر کار خارجی (فلش، خواندن مشخصات) منتظر است، پورت را اصلاً باز نکن.
+        # و «باز بودن» از همین لحظه ثبت می‌شود تا exclusive منتظر بماند؛
+        # قبلاً بین باز شدن پورت و ثبت آن یک پنجرهٔ رقابت بود.
+        if _holds > 0:
+            return
+        _port_open = True
     try:
         ser = serial_mod.Serial()
         ser.port = dev
@@ -277,6 +288,7 @@ def _read_session(serial_mod, dev: str, vendor: str) -> None:
     except Exception as exc:
         with _CV:
             _port_open = False
+            _CV.notify_all()
         msg = str(exc)
         low = msg.lower()
         busy = "busy" in low or "denied" in low or "access" in low
@@ -287,8 +299,6 @@ def _read_session(serial_mod, dev: str, vendor: str) -> None:
             applog.warn("ESP32 USB: %s — %s", dev, _STATUS["error"])
         return
 
-    with _CV:
-        _port_open = True
     _set(state="reading", port=dev, vendor=vendor, error="")
     applog.info("ESP32 USB: پورت %s (%s) باز شد؛ فقط خواندن", dev, vendor)
     buf = b""
