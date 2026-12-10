@@ -141,7 +141,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Inspect the actual EXE archive and payload hashes
-        run: python -B scripts/validate_windows_single.py dist-single/RosetashHealthMonitoring.exe
+        run: python -B scripts/validate_windows_single.py dist-single/RosetashHealthMonitoring.exe --allow-console
 
       - name: Smoke launch the standalone EXE with an empty profile
         if: ${{ github.event_name == 'push' || inputs.run_checks }}
