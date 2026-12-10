@@ -119,11 +119,14 @@ def backend_checks() -> None:
             ok, err = bridge.upsert_gateway({"gw": "gw-cal", "temp_offset": bad})
             assert (ok, err) == (False, "invalid temp_offset"), (bad, ok, err)
         assert _registry("gw-cal")["temp_offset"] == 1.5, _registry("gw-cal")
-        ok, err = bridge.upsert_gateway({"gw": "gw-cal", "humidity_offset": 10.5})
+        ok, err = bridge.upsert_gateway({"gw": "gw-cal", "humidity_offset": 100.5})
         assert (ok, err) == (False, "invalid humidity_offset"), (ok, err)
-        ok, err = bridge.upsert_gateway({"gw": "gw-cal", "humidity_offset": 11})
+        ok, err = bridge.upsert_gateway({"gw": "gw-cal", "humidity_offset": 101})
         assert (ok, err) == (False, "invalid humidity_offset"), (ok, err)
         assert _registry("gw-cal")["humidity_offset"] == -3.0, _registry("gw-cal")
+        for edge in (100, -100):
+            ok, err = bridge.upsert_gateway({"gw": "gw-cal", "humidity_offset": edge})
+            assert ok and _registry("gw-cal")["humidity_offset"] == float(edge), (edge, ok, err)
 
         # ── خام + افست در snapshot؛ خام هم جداگانه می‌ماند ──
         bridge.upsert_gateway({"gw": "gw-cal", "temp_offset": 2.0, "humidity_offset": -2.5})
@@ -275,9 +278,10 @@ def ui_checks() -> None:
     assert parse("") == 0.0 and parse("  ") == 0.0
     assert parse("2,5") == 2.5 and parse("۱۰") == 10.0 and parse("−۱٫۵") == -1.5
     assert parse("3٪") == 3.0 and parse("-10") == -10.0
-    for bad in ("abc", "11", "-10.1", "nan", "inf"):
+    assert parse("-۱۰۰") == -100.0 and parse("100") == 100.0
+    for bad in ("abc", "100.1", "-100.1", "101", "nan", "inf"):
         assert parse(bad) is None, bad
-    # دما: ±۷۰ — رطوبت: ±۱۰
+    # دما: ±۷۰ — رطوبت: ±۱۰۰
     assert parse("۷۰", 70.0) == 70.0 and parse("-70", 70.0) == -70.0 and parse("-۷۰٫۰", 70.0) == -70.0
     for bad in ("70.1", "-71", "101"):
         assert parse(bad, 70.0) is None, bad

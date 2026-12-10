@@ -447,8 +447,8 @@ def _sensor_reading(doc: dict) -> tuple[float | None, float | None]:
     return round(temperature, 1), round(humidity, 1)
 
 
-# افست کالیبراسیون — بازهٔ مجاز: دما ±۷۰ (℃)، رطوبت ±۱۰ (٪)
-CALIB_OFFSET_MAX = {"temp_offset": 70.0, "humidity_offset": 10.0}
+# افست کالیبراسیون — بازهٔ مجاز: دما ±۷۰ (℃)، رطوبت ±۱۰۰ (٪)
+CALIB_OFFSET_MAX = {"temp_offset": 70.0, "humidity_offset": 100.0}
 
 
 def _calib_offset(value, key: str = "humidity_offset") -> float | None:

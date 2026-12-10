@@ -70,7 +70,7 @@ def suggest_gw_id(rows) -> str:
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٫،−", "0123456789.,-")
 
 
-def _parse_offset(text, limit: float = 10.0) -> float | None:
+def _parse_offset(text, limit: float = 100.0) -> float | None:
     """افست وارد‌شده (با ارقام فارسی هم) ⇒ عدد در ±limit؛ خالی = ۰؛ نامعتبر = None."""
     raw = str(text or "").strip().translate(_DIGITS).replace(",", ".").replace(" ", "").replace("%", "").replace("٪", "")
     if raw in ("", "+"):
@@ -185,7 +185,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
     hum_off_f = ft.TextField(
         label="افست رطوبت (٪)", value=_offset_text(row.get("humidity_offset")), width=150,
         text_size=13, keyboard_type=ft.KeyboardType.NUMBER,
-        hint_text="بین ۱۰- و ۱۰+", data="gateway:humidity-offset")
+        hint_text="بین ۱۰۰- و ۱۰۰+", data="gateway:humidity-offset")
     offset_row = ft.Row([temp_off_f, hum_off_f], spacing=10, wrap=True)
 
     controls = [label_f, gw_f, zone_f,
@@ -201,7 +201,7 @@ def open_gateway_form(app, gw: str = "", row: dict | None = None,
             return
         offsets = {}
         for key, field, limit in (("temp_offset", temp_off_f, 70.0),
-                                  ("humidity_offset", hum_off_f, 10.0)):
+                                  ("humidity_offset", hum_off_f, 100.0)):
             parsed = _parse_offset(field.value, limit)
             if parsed is None:
                 _err(f"افست {'دما' if key == 'temp_offset' else 'رطوبت'} باید عددی بین -{limit:g} و +{limit:g} باشد")
