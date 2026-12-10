@@ -1550,12 +1550,23 @@ def _staff_bale_targets(c: sqlite3.Connection) -> list[dict]:
     return out
 
 
+_UNREGISTERED_LOGGED: set[str] = set()
+
+
+def _log_unregistered_once(gw: str, source: str) -> None:
+    """یک بار در هر اجرا ثبت می‌کند که گیت‌وی تعریف‌نشده پنهان مانده."""
+    if gw in _UNREGISTERED_LOGGED:
+        return
+    _UNREGISTERED_LOGGED.add(gw)
+    log(f"gateways: unregistered {source} gateway hidden gw={gw!r}")
+
+
 def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
     """ادغام دفتر گیت‌وی‌ها با وضعیت زنده — خوراک بخش «گیت‌وی‌ها» و نقشه.
 
     ردیف‌های دفتر با وضعیت زنده (آنلاین، نسخهٔ فریم‌ور، آخرین تماس، IP)
-    غنی می‌شوند و گیت‌وی‌هایی که در شبکه دیده شده‌اند ولی هنوز تعریف نشده‌اند
-    هم با registered=false به فهرست می‌آیند تا کاربر تعریفشان کند.
+    غنی می‌شوند. گیت‌وی‌های تعریف‌نشده (زنده یا دیده‌شده در شبکه) برنمی‌گردند،
+    چون هر پیام وضعیت یا اسکن شبکه آن‌ها را دوباره می‌آورد.
     """
     live = {r["gw"]: r for r in c.execute("SELECT * FROM gateways")}
     network = {r["gw"]: r for r in c.execute(
@@ -1589,36 +1600,14 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "age_s": round(age, 1) if age is not None else None,
             **_calibration_fields(lv, r["temp_offset"], r["humidity_offset"]),
         })
-    for gw, lv in sorted(live.items()):
-        age = (now - lv["last_seen"]) if lv["last_seen"] else None
-        rows.append({
-            "gw": gw, "label": None, "zone": lv["zone"], "kind": "installed",
-            "mac": None, "x": None, "y": None, "note": None,
-            "registered": False,
-            "has_dht": False,
-            "has_gas": False,
-            "gas_enabled": False,
-            "relay_enabled": False,
-            "gas_detected": False,
-            "live": True,
-            "online": bool(age is not None and 0 <= age <= GATEWAY_ONLINE_TTL),
-            "fw": lv["fw"], "ip": lv["ip"], "adv_seen": lv["adv_seen"],
-            "last_seen": _iso(lv["last_seen"]),
-            "age_s": round(age, 1) if age is not None else None,
-            **_calibration_fields(lv, 0.0, 0.0),
-        })
+    for gw in sorted(live):
+        _log_unregistered_once(gw, "live")
     for row in rows:
         observation = network.pop(row["gw"], None)
         if observation is not None:
             row.update(_gateway_network_fields(observation))
-    for gw, observation in sorted(network.items()):
-        rows.append({"gw": gw, "label": None, "zone": None, "kind": "installed",
-                     "mac": None, "x": None, "y": None, "note": None,
-                     "registered": False, "online": False, "live": False,
-                     "has_dht": False,
-                     "fw": None, "ip": None, "last_seen": None, "age_s": None,
-                     "temperature": None, "humidity": None,
-                     **_gateway_network_fields(observation)})
+    for gw in sorted(network):
+        _log_unregistered_once(gw, "network")
     return rows
 
 

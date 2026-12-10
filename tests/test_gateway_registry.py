@@ -73,14 +73,12 @@ def main() -> None:
     assert mg["gw-filter-2"]["registered"] is True and mg["gw-filter-2"]["online"] is False
     assert mg["gw-filter-2"]["x"] is None
 
-    # ── گیت‌وی ناشناسِ شبکه خودش به فهرست می‌آید (تعریف‌نشده) ──
+    # ── گیت‌وی ناشناسِ شبکه در فهرست و نقشه نمی‌آید (تعریف‌نشده) ──
     bridge.ingest("roztash/gw-anbar-9/status", json.dumps({
         "gw": "gw-anbar-9", "zone": "انبار", "online": True}), recv_ts=NOW - 3)
     snap = bridge.snapshot(now=NOW)
     mg = {r["gw"]: r for r in snap["map_gateways"]}
-    assert mg["gw-anbar-9"]["registered"] is False
-    assert mg["gw-anbar-9"]["online"] is True
-    assert mg["gw-anbar-9"]["x"] is None
+    assert "gw-anbar-9" not in mg
 
     # ── ردیف قدیمیِ «پیشنهادی» در دیتابیس نمی‌ماند و در فهرست/نقشه نمی‌آید ──
     bridge.db().execute(
@@ -94,11 +92,6 @@ def main() -> None:
     raw = bridge.db().execute(
         "SELECT kind FROM gateway_registry WHERE gw='gw-legacy-prop'").fetchone()
     assert raw is not None and raw[0] == "proposed"  # دیتابیس دست‌نخورده
-
-    # ── کهنگی: بعد از ۱۸۰ ثانیه آفلاین ──
-    snap2 = bridge.snapshot(now=NOW + 220)
-    mg2 = {r["gw"]: r for r in snap2["map_gateways"]}
-    assert mg2["gw-anbar-9"]["online"] is False
 
     # ── حذف ──
     ok, _ = bridge.remove_gateway("gw-filter-2")

@@ -152,11 +152,9 @@ def backend_checks() -> None:
         assert mg["temperature_raw"] is None and mg["temperature"] is None, mg
         assert mg["humidity_raw"] is None and mg["humidity"] is None, mg
 
-        # ── گیت‌وی تعریف‌نشده: افست صفر، اصلاح‌شده = خام ──
+        # ── گیت‌وی تعریف‌نشده در نقشه و فهرست نمی‌آید ──
         _status("gw-free", 19.0, 55.0, NOW - 2)
-        mg = _map(bridge.snapshot(now=NOW))["gw-free"]
-        assert mg["registered"] is False and mg["temp_offset"] == 0.0, mg
-        assert mg["temperature"] == 19.0 and mg["temperature_raw"] == 19.0, mg
+        assert "gw-free" not in _map(bridge.snapshot(now=NOW))
 
         # ── اندازه‌گیری دستی: خام نگه داشته و اصلاح‌شده برگردانده می‌شود ──
         bridge.upsert_gateway({"gw": "gw-cal", "temp_offset": 2.0, "humidity_offset": -2.5})

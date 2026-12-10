@@ -99,9 +99,7 @@ def main() -> None:
         recv_ts=NOW - 2)
     snap = bridge.snapshot(now=NOW)
     mg = {r["gw"]: r for r in snap["map_gateways"]}
-    assert mg["gw-free"]["registered"] is False
-    assert mg["gw-free"]["has_dht"] is False
-    assert mg["gw-free"]["temperature"] == 19.0
+    assert "gw-free" not in mg
 
     # ── endpoint اندازه‌گیری: فرمان MQTT منتشر و پاسخ همبسته پذیرفته می‌شود ──
     published = []

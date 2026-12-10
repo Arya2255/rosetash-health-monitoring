@@ -140,12 +140,8 @@ class OperationalHTTPTests(IsolatedBridge):
                 patch.object(live, "BRIDGE", f"http://{host}:{port}"), \
                 patch.object(live, "MODE", "auto"):
             self.assertEqual(live.discover_gateways(actor=ACTOR), (True, found))
-            row, = live.live_gateways(force=True)
-        self.assertEqual(row["gw"], "gw-found")
-        self.assertFalse(row["registered"])
-        self.assertFalse(row["online"])
-        self.assertTrue(row["network_seen"])
-        self.assertEqual(row["network_ip"], "192.168.1.50")
+            # گیت‌وی تعریف‌نشده در فهرست زنده نمی‌آید؛ فقط مشاهدهٔ شبکه ثبت می‌شود
+            self.assertEqual(live.live_gateways(force=True), [])
         self.assertEqual(bridge.snapshot()["gateways"], [])
         observation = bridge.db().execute(
             "SELECT gw,ip,mqtt_connected FROM network_gateway_observations").fetchone()
