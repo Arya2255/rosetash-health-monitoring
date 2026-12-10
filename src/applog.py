@@ -38,7 +38,7 @@ import zipfile
 from datetime import datetime
 
 APP_NAME = "rosetash-health-monitoring"
-VERSION_FALLBACK = "0.8.16"
+VERSION_FALLBACK = "0.8.17"
 
 LOG_PREFIX = "app-"
 MAX_BYTES = 256 * 1024      # سقف حجم هر فایل سشن
@@ -611,6 +611,14 @@ def _extra_sources(d: str):
     try:
         import remote_lock
         out.append(("remote_lock_state.json", _tail_bytes(remote_lock.STATE_FILE)))
+    except Exception:
+        pass
+    try:
+        # خروجی تونل کلادفلر در پوشهٔ کلادفلر است، نه پوشهٔ لاگ؛ بدون آن عیب تونل دیده نمی‌شود.
+        import remote
+        tunnel_log = _tail_bytes(os.path.join(remote._home(), "rosetash-tunnel.log"))
+        if tunnel_log is not None:
+            out.append(("rosetash-tunnel.log", tunnel_log))
     except Exception:
         pass
     return [(name, text) for name, text in out if text is not None]
