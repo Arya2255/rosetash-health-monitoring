@@ -1444,12 +1444,30 @@ def remove_gateway(gw) -> tuple[bool, str]:
     return True, ""
 
 
+_LEGACY_HIDDEN_LOGGED = False
+
+
+def _is_listed_gateway_row(row) -> bool:
+    """فقط گیت‌وی‌های نصب‌شده نشان داده می‌شوند.
+
+    ردیف‌های قدیمیِ «پیشنهادی» در دیتابیس می‌مانند (حذف نمی‌شوند) ولی دیگر
+    در فهرست، نقشه یا API ظاهر نمی‌شوند.
+    """
+    global _LEGACY_HIDDEN_LOGGED
+    if str(row["kind"] or "") == "installed":
+        return True
+    if not _LEGACY_HIDDEN_LOGGED:
+        _LEGACY_HIDDEN_LOGGED = True
+        log(f"gateways: legacy non-installed row hidden gw={row['gw']!r} kind={row['kind']!r}")
+    return False
+
+
 def gateways_registry_list() -> list[dict]:
-    """دفتر خام گیت‌وی‌ها — بدون ادغام وضعیت زنده (برای API)."""
+    """دفتر گیت‌وی‌ها — بدون ادغام وضعیت زنده (برای API). ردیف‌های قدیمی پیشنهادی حذف می‌شوند."""
     with _lock:
         rows = db().execute(
             "SELECT * FROM gateway_registry ORDER BY created_at, gw").fetchall()
-    return [dict(r) for r in rows]
+    return [dict(r) for r in rows if _is_listed_gateway_row(r)]
 
 
 def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
@@ -1467,6 +1485,8 @@ def _gateways_view(c: sqlite3.Connection, now: float) -> list[dict]:
         "SELECT * FROM gateway_registry ORDER BY created_at, gw").fetchall()
     rows = []
     for r in reg:
+        if not _is_listed_gateway_row(r):
+            continue
         gw = r["gw"]
         lv = live.pop(gw, None)
         age = (now - lv["last_seen"]) if (lv is not None and lv["last_seen"]) else None

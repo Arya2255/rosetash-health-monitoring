@@ -82,6 +82,19 @@ def main() -> None:
     assert mg["gw-anbar-9"]["online"] is True
     assert mg["gw-anbar-9"]["x"] is None
 
+    # ── ردیف قدیمیِ «پیشنهادی» در دیتابیس نمی‌ماند و در فهرست/نقشه نمی‌آید ──
+    bridge.db().execute(
+        "INSERT INTO gateway_registry(gw,label,zone,kind,x,y,created_at,updated_at)"
+        " VALUES('gw-legacy-prop','قدیمی','محوطه','proposed',0.6,0.6,?,?)", (NOW, NOW))
+    bridge.db().commit()
+    assert "gw-legacy-prop" not in {r["gw"] for r in bridge.gateways_registry_list()}
+    snap_l = bridge.snapshot(now=NOW)
+    assert "gw-legacy-prop" not in {r["gw"] for r in snap_l["map_gateways"]}
+    assert all(r["kind"] == "installed" for r in snap_l["map_gateways"] if r.get("registered"))
+    raw = bridge.db().execute(
+        "SELECT kind FROM gateway_registry WHERE gw='gw-legacy-prop'").fetchone()
+    assert raw is not None and raw[0] == "proposed"  # دیتابیس دست‌نخورده
+
     # ── کهنگی: بعد از ۱۸۰ ثانیه آفلاین ──
     snap2 = bridge.snapshot(now=NOW + 220)
     mg2 = {r["gw"]: r for r in snap2["map_gateways"]}
