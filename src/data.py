@@ -111,8 +111,10 @@ from remote import (  # noqa: E402,F401
     public_url as remote_url,
     remove_email as remote_remove_email,
     set_autostart as remote_set_autostart,
+    save_api_token as remote_save_token,
     setup as remote_setup,
     status as remote_status,
+    token_saved as remote_token_saved,
     tunnel_down as remote_down,
     tunnel_up as remote_up,
 )

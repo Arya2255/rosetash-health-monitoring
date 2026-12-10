@@ -12,7 +12,8 @@ from views.logs import export_logs  # noqa: E402
 from layout import flow
 from data import (
     remote_add_email, remote_down, remote_remove_email,
-    remote_set_autostart, remote_setup, remote_status,
+    remote_save_token, remote_set_autostart, remote_setup, remote_status,
+    remote_token_saved,
     can_backup, can_edit_map, can_manage_admins, can_manage_gateways,
     can_manage_remote, can_view_logs, can_view_settings, get_role, list_admins,
     remove_admin, set_role, set_allowed_emails,
@@ -450,6 +451,19 @@ def settings_view(app):
             ok, msg = remote_set_autostart(bool(e.control.value))
             app.snack(msg)
 
+        cf_token_field = ft.TextField(
+            label="توکن API کلادفلر", text_size=13, password=True,
+            can_reveal_password=True, autocorrect=False,
+            enable_suggestions=False, expand=True,
+            hint_text="توکن را اینجا بچسبانید",
+        )
+
+        def _net_save_token(e=None):
+            ok, msg = remote_save_token(cf_token_field.value or "")
+            cf_token_field.value = ""
+            app.snack(msg)
+            app.render()
+
         def _net_add(e=None):
             ok, msg = remote_add_email(net_new_email.value or "")
             app.snack(msg)
@@ -510,6 +524,18 @@ def settings_view(app):
                               on_click=lambda e: app.render()),
             ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
             txt(rs.get("detail") or "", size=11, font=FONT, color=TEXT_MUTED),
+            txt("توکن API: " + ("ذخیره شده" if remote_token_saved() else "ثبت نشده"),
+                size=12, font=FONT_MED, color=INK),
+            ft.Row([
+                cf_token_field,
+                ft.Button("ذخیرهٔ توکن", height=40, on_click=_net_save_token,
+                          style=ft.ButtonStyle(
+                              bgcolor=INK, color=WHITE,
+                              shape=ft.RoundedRectangleBorder(radius=R_BTN))),
+            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            txt("توکن را در داشبورد کلادفلر بسازید (راهنما در پیام کانال). "
+                "فقط روی همین سیستم، در فایلی با دسترسی محدود ذخیره می‌شود.",
+                size=11, font=FONT, color=TEXT_MUTED),
             ft.Row([
                 ft.Button("راه‌اندازی و اتصال", icon=ft.Icons.LINK, height=38,
                           style=ft.ButtonStyle(

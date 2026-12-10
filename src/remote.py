@@ -104,6 +104,33 @@ def _token() -> str:
     return _read(os.path.join(_home(), "rosetash-cf-api-token"))
 
 
+def token_saved() -> bool:
+    """آیا توکن API کلادفلر روی این سیستم هست؟ (مقدارش را برنمی‌گرداند)"""
+    return bool(_token())
+
+
+def save_api_token(raw: str) -> tuple[bool, str]:
+    """ذخیرهٔ توکن API از خود برنامه — اول با کلادفلر سنجیده می‌شود.
+
+    توکن فقط بعد از تأیید کلادفلر در فایل کنار برنامه نوشته می‌شود و در
+    لاگ هم ثبت نمی‌شود.
+    """
+    tok = (raw or "").strip()
+    if not tok:
+        return False, "توکن خالی است — آن را در کادر بچسبانید"
+    if len(tok) < 20 or any(c.isspace() for c in tok):
+        return False, "این شبیه توکن API کلادفلر نیست — دوباره کپی کنید"
+    got, _res, err = _cf("/user/tokens/verify", token=tok)
+    if not got:
+        return False, "کلادفلر این توکن را نپذیرفت — %s" % err
+    _write(os.path.join(_home(), "rosetash-cf-api-token"), tok)
+    applog.info("توکن API کلادفلر از داخل برنامه ذخیره شد")
+    if _env("ROZTASH_CF_API_TOKEN", "ROSETASH_CF_API_TOKEN"):
+        return True, ("توکن ذخیره شد، ولی متغیر محیطی ROZTASH_CF_API_TOKEN "
+                      "روی این سیستم جای آن را می‌گیرد")
+    return True, "توکن ذخیره شد — حالا «راه‌اندازی و اتصال» را بزنید"
+
+
 # ═══════════ تنظیمات همراه برنامه ═══════════
 
 def _cfg_path() -> str:
