@@ -1074,8 +1074,11 @@ def employee_scan_policy(now: float | None = None) -> dict:
             if gw in health_by_gateway:
                 health_by_gateway[gw].append(mac)
         for mac in manual_macs:
+            # Band scheduled now: its lease owner alone measures it. A second receiver
+            # would open a second BLE link to the same band.
             # Unknown band (off-shift, never seen): offer it to every installed receiver.
-            known = capable_fresh.get(mac) or winners.get(mac, {}).get("gw") or last_seen.get(mac)
+            known = (leased.get(mac) or capable_fresh.get(mac)
+                     or winners.get(mac, {}).get("gw") or last_seen.get(mac))
             for gw in ([known] if known else installed):
                 if gw in manual_by_gateway:
                     manual_by_gateway[gw].append(mac)
