@@ -2,6 +2,7 @@
 """داشبورد لحظه‌ای — فقط کارکنان و هشدارهای واقعی پل."""
 
 import asyncio
+import json
 
 import flet as ft
 
@@ -11,11 +12,19 @@ from theme import (
 )
 from data import live_status
 from layout import filter_row, flow, is_phone, list_card, page_scroll
-from components.common import card, pill, stat_card
+from components.common import card, pill, rel_age, stat_card
 from components.employee_card import STATUS_ORDER, employee_card
 
 # فاصلهٔ تازه‌سازی داشبورد (ثانیه)
 DASHBOARD_REFRESH_S = 5
+
+def _card_sig(emp):
+    """امضای داده‌ای که کارت را می‌سازد؛ سن رؤیت با همان متنی که کارت نشان می‌دهد مقایسه می‌شود."""
+    view = dict(emp)
+    if "last_seen_age_s" in view:
+        view["last_seen_age_s"] = rel_age(view["last_seen_age_s"])
+    return json.dumps(view, sort_keys=True, default=str, ensure_ascii=False)
+
 
 FILTERS = [
     ("all", "همه"), ("danger", "اضطراری"), ("warn", "هشدار"),
@@ -47,6 +56,9 @@ def dashboard_view(app):
         state["back_to"] = "dashboard"
         app.go("employee", mac)
 
+    card_cache = {}
+    kpi_sig = {"v": None}
+
     def refresh():
         doc = current["doc"]
         available = isinstance(doc, dict) and bool(doc.get("ok"))
@@ -77,8 +89,10 @@ def dashboard_view(app):
              ft.Icons.MONITOR_HEART, INK, "#E9EBEE"),
         ]
         kpi_holder.visible = available
-        kpi_holder.content = flow(app, [ft.Container(expand=True, content=stat_card(*s))
-                                        for s in specs], spacing=14)
+        if repr(specs) != kpi_sig["v"]:
+            kpi_sig["v"] = repr(specs)
+            kpi_holder.content = flow(app, [ft.Container(expand=True, content=stat_card(*s))
+                                            for s in specs], spacing=14)
         selected = state.get("filter", "all")
         if selected != "all":
             rows = [e for e in rows if e.get("status", "off") == selected]
@@ -86,7 +100,23 @@ def dashboard_view(app):
         if query:
             rows = [e for e in rows if query in str(e.get("name") or "").casefold()]
         rows = sorted(rows, key=lambda e: STATUS_ORDER.get(e.get("status"), 3))
-        grid.controls = [employee_card(e, open_emp) for e in rows]
+        # کارت‌های بدون تغییر همان کنترل قبلی را نگه می‌دارند؛ بازسازی همه کارت‌ها هر چند ثانیه لرزش و سفیدی عکس می‌آورد
+        cards, seen = [], set()
+        for e in rows:
+            key = str(e.get("mac") or e.get("name") or id(e))
+            sig = _card_sig(e)
+            hit = card_cache.get(key)
+            if hit and hit[0] == sig:
+                ctl = hit[1]
+            else:
+                ctl = employee_card(e, open_emp)
+                card_cache[key] = (sig, ctl)
+            cards.append(ctl)
+            seen.add(key)
+        for key in [k for k in card_cache if k not in seen]:
+            del card_cache[key]
+        if [id(c) for c in cards] != [id(c) for c in grid.controls]:
+            grid.controls = cards
         count_text.value = f"{fa_num(len(rows))} کارکن در این نما" if available else "—"
         empty.visible = available and not rows
         empty.value = ("کارکن ثبت‌شده‌ای وجود ندارد" if not (doc or {}).get("employees")
