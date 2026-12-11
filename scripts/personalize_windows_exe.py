@@ -5,6 +5,7 @@ It must not be uploaded to GitHub or distributed to other users.
 """
 from __future__ import annotations
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -53,7 +54,7 @@ def main():
         temp=Path(temp)
         backup=temp/'live.db'
         # SQLite online backup includes committed WAL content without stopping the live bridge.
-        with sqlite3.connect('file:'+str(db_path)+'?mode=ro',uri=True) as source, sqlite3.connect(backup) as dest:
+        with contextlib.closing(sqlite3.connect('file:'+str(db_path)+'?mode=ro',uri=True)) as source, contextlib.closing(sqlite3.connect(backup)) as dest:
             source.backup(dest)
             assert dest.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
         private['state/live.db']=backup.read_bytes()
@@ -73,7 +74,7 @@ def main():
         installed=install_profile(args.output,profile)
         assert len(installed)==len(private)
         assert json.loads((profile/'cloudflared/rosetash-remote.json').read_text())==selected
-        with sqlite3.connect(profile/'state/live.db') as db:
+        with contextlib.closing(sqlite3.connect(profile/'state/live.db')) as db:
             assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
         with args.base.open('rb') as a,args.output.open('rb') as b:
             while block:=a.read(1024*1024):assert b.read(len(block))==block

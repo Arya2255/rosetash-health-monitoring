@@ -7,9 +7,17 @@
 تست tests/test_app_info.py اگر این دو با هم نخوانند، اجرا را رد می‌کند.
 """
 
-APP_VERSION = "0.8.32"
+APP_VERSION = "0.8.33"
 
 CHANGELOG = [
+    {
+        "version": "0.8.33",
+        "date": "2026-12-11",
+        "changes": [
+            "فایل EXE که در GitHub Actions ساخته می‌شود، اگر تنظیمات خصوصی (private-deployment/rosetash-remote.json) در مخزن باشد، همان‌جا تنظیمات ایمیل و کلادفلر را داخل خود دارد",
+            "با اجرای EXE، سرویس ایمیل (SMTP) بدون نیاز به پوشهٔ قبلی در درایو C کار می‌کند",
+        ],
+    },
     {
         "version": "0.8.32",
         "date": "2026-12-11",
