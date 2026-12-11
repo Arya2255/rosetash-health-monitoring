@@ -41,9 +41,6 @@ def employee_card(emp, on_click):
     spo2 = vitals.get("spo2")
     spo2_txt = fa_num(spo2) + "٪" if spo2 is not None else "—"
     battery = vitals.get("battery")
-    # داده‌های قدیمی‌تر از ۱۵ دقیقه با برچسب «آخرین» نشان داده می‌شوند
-    vit_old = (vitals.get("age_s") or 0) > 900
-    bat_old = (vitals.get("battery_age_s", vitals.get("age_s")) or 0) > 900
     location = emp.get("location")
     if isinstance(location, dict):
         location = location.get("zone") or location.get("gw")
@@ -74,12 +71,12 @@ def employee_card(emp, on_click):
         ft.Container(height=2),
         ft.Row([
             _vital(ft.Icons.MONITOR_HEART, DANGER if (hr or 0) >= 110 and not hr_old else TEXT_MAIN,
-                   hr_txt, "ضربان (آخرین موفق)" if hr_old else "ضربان"),
+                   hr_txt, "ضربان"),
             _vital(ft.Icons.AIR, INFO if not off else TEXT_MUTED, spo2_txt,
-                   "اکسیژن (آخرین)" if vit_old else "اکسیژن"),
+                   "اکسیژن"),
             _vital(ft.Icons.BATTERY_FULL, TEXT_MUTED,
                    fa_num(battery) + "٪" if battery is not None else "—",
-                   "باتری (آخرین)" if bat_old else "باتری"),
+                   "باتری"),
         ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, spacing=0),
         ft.Row([
             ft.Icon(ft.Icons.LOCATION_ON, size=14, color=TEXT_MUTED),
