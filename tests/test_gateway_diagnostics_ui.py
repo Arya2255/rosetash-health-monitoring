@@ -53,6 +53,15 @@ class DiagnosticUITests(unittest.IsolatedAsyncioTestCase):
     def card(self):
         return diagnostics.gateway_diagnostics_card(self.app, ROWS, lambda: self.current)
 
+    def test_gateway_selector_fills_the_card_width(self):
+        # کادر انتخاب گیت‌وی باید تا عرض کارت کشیده شود؛ بدون آن برچسب از کادر بیرون می‌زد
+        import flet as ft
+        selectors = [c for c in walk(self.card()) if isinstance(c, ft.Dropdown)]
+        self.assertEqual(len(selectors), 1)
+        self.assertTrue(selectors[0].expand)
+        rows = [c for c in walk(self.card()) if isinstance(c, ft.Row) and selectors[0] in (c.controls or [])]
+        self.assertEqual(len(rows), 1)
+
     async def test_scan_lists_devices_and_probe_returns_real_connection_result(self):
         responses = [
             (True, {"request_id": "diag-" + "1" * 32, "status": "pending", "devices": []}),

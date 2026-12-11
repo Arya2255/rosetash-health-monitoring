@@ -53,6 +53,7 @@ def gateway_diagnostics_card(app, rows, is_current):
             text=f"{row.get('label') or row['gw']} — {row['gw']}",
         ) for row in choices],
         disabled=not choices,
+        expand=True,
     )
 
     def set_busy(value):
@@ -191,7 +192,8 @@ def gateway_diagnostics_card(app, rows, is_current):
         ], spacing=8),
         txt("اگر گیت‌وی هنوز آنلاین نیست هم می‌توانید درخواست بدهید؛ فقط پاسخ واقعی همان برد نتیجه محسوب می‌شود.",
             size=11.5, font=FONT, color=WARN),
-        selector,
+        # Row با عنصر expand، کادر انتخاب را تا عرض کارت می‌کشد؛ بدون آن کادر کوچک می‌ماند و برچسب بیرون می‌زد
+        ft.Row([selector], spacing=0),
         scan_btn,
         status,
         results,
