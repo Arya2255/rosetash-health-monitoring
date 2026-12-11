@@ -789,6 +789,24 @@ void MqttLink::publishEvent(const char* type, const char* mac,
   send(topic, out.c_str(), false, true);
 }
 
+void MqttLink::publishMeasureAttempt(const char* mac, uint32_t round, uint8_t attempt,
+                                     const char* result, const char* reason) {
+  // Fields sit at the top level: the bridge reads attempt and result from the payload.
+  JsonDocument doc;
+  doc["gw"] = cfg_.gw_id;
+  doc["type"] = "measure_attempt";
+  doc["mac"] = mac;
+  doc["round"] = round;
+  doc["attempt"] = attempt;
+  doc["result"] = result;
+  if (reason && reason[0]) doc["reason"] = reason;
+  String out;
+  serializeJson(doc, out);
+  char topic[48];
+  snprintf(topic, sizeof topic, "%s/event", base_);
+  send(topic, out.c_str(), false, true);
+}
+
 // --- offline queue ----------------------------------------------------------
 bool MqttLink::queueLine(const char* topic, const char* payload) {
   // topic carries the base prefix; store only the suffix + payload as JSONL

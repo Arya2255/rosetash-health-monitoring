@@ -1,6 +1,6 @@
 {
   "schema": "roztash-gateway-bundle/v1",
-  "built_at": "2026-12-10T13:57:49+00:00",
+  "built_at": "2026-12-11T23:14:23+00:00",
   "fw_version": "0.5.7-manual-parallel",
   "fqbn": "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=min_spiffs,CDCOnBoot=cdc",
   "core": "esp32:esp32 3.3.12",
@@ -26,8 +26,8 @@
       {
         "addr": "0x10000",
         "file": "firmware/app.bin",
-        "sha256": "a20af170e8f1bd5222b46039d4ff24937f7982a9221f37f4d7774b7442a7e7e1",
-        "size": 985216
+        "sha256": "bdfaad3b810512922c66ba0305790e295c96babd2cd902f3cbae2a77cf154991",
+        "size": 983216
       },
       {
         "addr": "0xe000",
@@ -38,7 +38,7 @@
       {
         "addr": "0x3D0000",
         "file": "firmware/littlefs-blank.bin",
-        "sha256": "df319834cded97a0a2df65625ec56686c497d5a029418065b89622a9d979033c",
+        "sha256": "724c2045e2168b43f8ad1c85a48bb508893e9f4db37315c633d5142bf2657630",
         "size": 131072
       }
     ]
