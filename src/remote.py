@@ -430,6 +430,15 @@ def tunnel_id() -> str:
     return tunnel_id_detail()[0]
 
 
+def _tunnel_token_value(res) -> str:
+    """توکن تونل از پاسخ کلادفلر: رشته، یا شیء با کلید token."""
+    if isinstance(res, str):
+        return res.strip()
+    if isinstance(res, dict) and isinstance(res.get("token"), str):
+        return res["token"].strip()
+    return ""
+
+
 def tunnel_token_detail() -> tuple[str, str]:
     """توکن تونل و علت خطا (اگر نبود). اول فایل کنار برنامه، بعد از حساب کلادفلر."""
     t = _secret("tunnel-token", "rosetash-tunnel-token")
@@ -443,9 +452,11 @@ def tunnel_token_detail() -> tuple[str, str]:
         return "", "شناسهٔ حساب کلادفلر در تنظیمات نیست"
     got, res, err = _cf("/accounts/%s/cfd_tunnel/%s/token"
                         % (cfg["account_id"], tid))
-    if got and isinstance(res, dict) and res.get("token"):
-        _store_secret("tunnel-token", "rosetash-tunnel-token", res["token"])
-        return res["token"], ""
+    # کلادفلر توکن تونل را مستقیم به صورت رشته در result می‌دهد؛ شکل قدیمی (شیء با کلید token) هم پذیرفته می‌شود
+    tok = _tunnel_token_value(res) if got else ""
+    if tok:
+        _store_secret("tunnel-token", "rosetash-tunnel-token", tok)
+        return tok, ""
     if got:
         return "", "کلادفلر توکن تونل را خالی برگرداند"
     return "", "گرفتن توکن تونل ناموفق — %s" % err

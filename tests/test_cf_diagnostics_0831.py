@@ -165,5 +165,33 @@ class TunnelDetailTests(unittest.TestCase):
         self.assertIn("نامعتبر", err)
 
 
+class TunnelTokenShapeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.enterContext(patch.dict(os.environ, {"ROZTASH_CF_HOME": self.tmp}))
+        self.enterContext(patch.object(remote, "_secret", return_value=""))
+
+    def test_token_returned_as_plain_string_is_accepted(self):
+        # کلادفلر result را رشته می‌دهد؛ قبلاً این شکل «خالی» گزارش می‌شد
+        with patch.object(remote, "config", return_value={"account_id": "acc1", "tunnel_id": "t1"}), \
+                patch.object(remote, "_cf", return_value=(True, "eyJhIjoiYiJ9-token", "")):
+            tok, err = remote.tunnel_token_detail()
+        self.assertEqual(tok, "eyJhIjoiYiJ9-token")
+        self.assertEqual(err, "")
+
+    def test_token_in_object_shape_is_still_accepted(self):
+        with patch.object(remote, "config", return_value={"account_id": "acc1", "tunnel_id": "t1"}), \
+                patch.object(remote, "_cf", return_value=(True, {"token": "abc-token"}, "")):
+            tok, _ = remote.tunnel_token_detail()
+        self.assertEqual(tok, "abc-token")
+
+    def test_empty_result_still_reports_a_reason(self):
+        with patch.object(remote, "config", return_value={"account_id": "acc1", "tunnel_id": "t1"}), \
+                patch.object(remote, "_cf", return_value=(True, "", "")):
+            tok, err = remote.tunnel_token_detail()
+        self.assertEqual(tok, "")
+        self.assertIn("خالی", err)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
