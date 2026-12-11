@@ -72,7 +72,7 @@ def test_embedded_settings_are_read_in_memory_only():
         _reset()
 
 
-def test_secrets_are_not_written_to_the_state_folder_when_carried():
+def test_carried_mode_keeps_tokens_on_disk_but_never_the_mail_password():
     with tempfile.TemporaryDirectory() as tmp:
         exe = _frozen_exe(tmp, {"remote.json": "{}", "cf-api-token": "carried-token-value-123456"})
         _reset()
@@ -85,8 +85,10 @@ def test_secrets_are_not_written_to_the_state_folder_when_carried():
             assert remote._secret("tunnel-token", "rosetash-tunnel-token") == "tun-123"
             remote._save_config({"zone": "example.com", "tunnel_id": "t1"})
             assert remote.config()["tunnel_id"] == "t1"
-        leftovers = [p.name for p in home.glob("*")] if home.exists() else []
-        assert not any("token" in n or "remote" in n for n in leftovers), leftovers
+        # 0.8.34: Cloudflare tokens and settings are saved in the data folder again;
+        # the mail password must never be written there.
+        assert (home / "rosetash-tunnel-token").read_text(encoding="utf-8") == "tun-123"
+        assert "smtp" not in (home / "rosetash-remote.json").read_text(encoding="utf-8")
         _reset()
 
 

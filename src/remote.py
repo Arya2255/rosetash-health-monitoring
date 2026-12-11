@@ -114,20 +114,22 @@ def _carried() -> bool:
 
 
 def _secret(profile_name: str, filename: str) -> str:
-    """مقدار یک راز: حافظه، بعد خود EXE، و در آخر فایل قدیمی (فقط برای سازگاری)."""
+    """مقدار یک راز: حافظه، بعد فایل پوشهٔ داده (آخرین ذخیره از برنامه)، و در آخر خود EXE."""
     if profile_name in _OVERLAY["secrets"]:
         return _OVERLAY["secrets"][profile_name]
-    emb = _embedded(profile_name)
-    if emb:
-        return emb
-    return _read(os.path.join(_home(), filename))
+    disk = _read(os.path.join(_home(), filename))
+    if disk:
+        return disk
+    return _embedded(profile_name)
 
 
 def _store_secret(profile_name: str, filename: str, value: str) -> None:
-    """وقتی EXE تنظیماتش را دارد، راز فقط در حافظه می‌ماند و روی دیسک نمی‌رود."""
+    """راز را در حافظه و در پوشهٔ داده نگه می‌دارد (مثل قبل، کنار برنامه).
+
+    رمز ایمیل هرگز نوشته نمی‌شود؛ فقط توکن‌های کلادفلر نوشته می‌شوند.
+    """
     if _carried():
         _OVERLAY["secrets"][profile_name] = value
-        return
     _write(os.path.join(_home(), filename), value)
 
 
@@ -172,30 +174,39 @@ def _cfg_path() -> str:
     return os.path.join(_home(), "rosetash-remote.json")
 
 
-def config() -> dict:
-    if _OVERLAY["config"] is not None:
-        return dict(_OVERLAY["config"])
-    emb = _embedded("remote.json")
-    if emb:
-        try:
-            doc = json.loads(emb)
-            return doc if isinstance(doc, dict) else {}
-        except Exception:
-            return {}
+def _read_doc(path: str) -> dict:
     try:
-        with open(_cfg_path(), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
         return doc if isinstance(doc, dict) else {}
     except Exception:
         return {}
 
 
+def config() -> dict:
+    if _OVERLAY["config"] is not None:
+        return dict(_OVERLAY["config"])
+    emb = _embedded("remote.json")
+    if emb:
+        try:
+            base = json.loads(emb)
+            base = base if isinstance(base, dict) else {}
+        except Exception:
+            base = {}
+        # ذخیره‌های برنامه (زون، شناسه‌ها) روی تنظیمات داخل EXE می‌نشینند؛
+        # smtp همیشه از خود EXE می‌آید و هرگز از فایل پوشه خوانده نمی‌شود.
+        disk = {k: v for k, v in _read_doc(_cfg_path()).items() if k != "smtp"}
+        return {**base, **disk}
+    return _read_doc(_cfg_path())
+
+
 def _save_config(doc: dict) -> None:
     if _carried():
         _OVERLAY["config"] = dict(doc)
-        return
+    # رمز ایمیل روی دیسک نمی‌رود؛ بقیهٔ تنظیمات مثل قبل در پوشهٔ داده نوشته می‌شود
+    disk = {k: v for k, v in doc.items() if k != "smtp"} if _carried() else doc
     try:
-        _write(_cfg_path(), json.dumps(doc, ensure_ascii=False, indent=2))
+        _write(_cfg_path(), json.dumps(disk, ensure_ascii=False, indent=2))
     except Exception:
         pass
 
@@ -246,8 +257,9 @@ def ensure_config(force: bool = False) -> dict:
         if not zones:
             return {"ok": False, "err": "دامنه‌ای روی این حساب کلادفلر نیست",
                     **cfg}
-        # اگر چند دامنه باشد، اولی — در فایل تنظیمات قابل تغییر است
-        z = zones[0]
+        # اگر «zone» در تنظیمات باشد همان دامنه؛ وگرنه اولی (قابل تغییر در فایل)
+        want = cfg.get("zone") or ""
+        z = next((x for x in zones if x.get("name") == want), zones[0])
         cfg["zone"] = z.get("name", "")
         cfg["zone_id"] = z.get("id", "")
         cfg["account_id"] = (z.get("account") or {}).get("id", "")
