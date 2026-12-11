@@ -444,7 +444,8 @@ edit_images = [image for image in image_controls(app9.page.dialogs[2])
 check("فرم ویرایش: عکس در کنترل Image", len(edit_images) == 1)
 check("فرم ویرایش: بایت‌های عکس یکسان با فهرست و پروفایل",
       bool(edit_images) and has_fixture_photo(edit_images[0])
-      and edit_images[0].src in imgs(view) and edit_images[0].src in imgs(p4))
+      and _as_data_uri(edit_images[0].src) in imgs(view)
+      and _as_data_uri(edit_images[0].src) in imgs(p4))
 check("فرم ویرایش: مچ‌بند قفل", norm(f"مچ‌بند {MAC1}") in d9c)
 check("فرم ویرایش: سال تولد از سن فعلی", str(_jy - 34) in d9c)
 

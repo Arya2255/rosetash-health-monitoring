@@ -24,7 +24,7 @@ class HiddenUnregisteredGatewayTests(IsolatedBridge):
         self.assertEqual((ok, err), (True, ""))
         for gw in ("gw-ok", "gw-ghost"):
             bridge.ingest(f"roztash/{gw}/status",
-                          json.dumps({"online": True, "fw": "0.5.7-manual-parallel"}), NOW)
+                          json.dumps({"online": True, "fw": "0.5.8-manual-reason"}), NOW)
 
     def test_view_lists_only_registered_gateways(self):
         rows = bridge._gateways_view(bridge.db(), NOW)

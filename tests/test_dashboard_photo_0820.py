@@ -35,8 +35,8 @@ def test_person_avatar_uses_photo_bytes_when_available():
         avatar = common.person_avatar({"name": "علی", "photo": "/api/photo/x"}, r=19)
     finally:
         common.photo_src = original
-    assert isinstance(avatar, ft.CircleAvatar)
-    assert avatar.foreground_image_src == PNG
+    assert isinstance(avatar, ft.Container)
+    assert avatar.content.src == PNG
 
 
 def test_person_avatar_falls_back_to_initial_without_photo():

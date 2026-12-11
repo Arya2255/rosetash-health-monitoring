@@ -43,7 +43,7 @@ def check_lines():
 
 def check_parse():
     cases = {
-        "[gw] boot — fw 0.5.7-manual-parallel": ("boot", {"fw": "0.5.7-manual-parallel"}),
+        "[gw] boot — fw 0.5.8-manual-reason": ("boot", {"fw": "0.5.8-manual-reason"}),
         "[gw] ready": ("ready", {}),
         "[gw] valid configuration required; use the app to provision this gateway": ("no_config", {}),
         "[gw] broker: 192.168.50.10:1883 (discovered)": (
@@ -75,14 +75,14 @@ def check_pick_port():
 def check_status_flow():
     applog.setup(directory=TMP, force=True)
     esp32_usb._set(state="reading", port="COM7", vendor="Espressif")
-    for line in ["[gw] boot — fw 0.5.7-manual-parallel", "[gw] ready",
+    for line in ["[gw] boot — fw 0.5.8-manual-reason", "[gw] ready",
                  "[eth] cable link up; DHCP address pending",
                  "[eth] DHCP IP: 192.168.50.77  mask: 255.255.255.0",
                  "[gw] broker: 192.168.50.10:1883 (discovered)",
                  "[dht] temp=24.5 hum=40.0"]:
         esp32_usb.apply_line(line)
     st = esp32_usb.status()
-    assert st["fw_version"] == "0.5.7-manual-parallel", st
+    assert st["fw_version"] == "0.5.8-manual-reason", st
     assert st["ready"] is True and st["eth_link"] == "up", st
     assert st["ip"] == "192.168.50.77" and st["broker"] == "192.168.50.10:1883", st
     assert st["temp"] == 24.5 and st["hum"] == 40.0, st
@@ -173,12 +173,12 @@ class _FakeModule:
 def check_reader_loop():
     applog.setup(directory=TMP, force=True)
     esp32_usb._stop.clear()
-    _FakeSerial.chunks = [b"[gw] boot \xe2\x80\x94 fw 0.5.7-manual-parallel\n[gw] re", b"ady\n"]
+    _FakeSerial.chunks = [b"[gw] boot \xe2\x80\x94 fw 0.5.8-manual-reason\n[gw] re", b"ady\n"]
     esp32_usb._read_session(_FakeModule, "COM7", "Espressif")
     assert _FakeSerial.opened_with == {"port": "COM7", "dtr": False, "rts": False}, _FakeSerial.opened_with
     st = _FakeSerial.seen
     assert st["state"] == "reading" and st["ready"] is True, st
-    assert st["fw_version"] == "0.5.7-manual-parallel", st
+    assert st["fw_version"] == "0.5.8-manual-reason", st
     assert esp32_usb.status()["state"] == "no_port" and esp32_usb._port_open is False
     esp32_usb._stop.clear()
     _FakeBusySerial.chunks = []

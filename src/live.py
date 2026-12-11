@@ -487,7 +487,7 @@ def scan_local_ble(*, actor: str) -> tuple[bool, list[dict] | str]:
 # نشانی عکس شامل ?v=زمان‌بروزرسانی است، پس تغییر عکس خودبه‌خود کلید تازه می‌سازد.
 _PHOTO_CACHE: dict = {}
 _PHOTO_CACHE_MAX = 300
-_PHOTO_FAIL_TTL = 30.0  # شکست بارگذاری را ۳۰ ثانیه نگه می‌داریم تا UI هر بار منتظر نماند
+_PHOTO_FAIL_TTL = 5.0  # شکست بارگذاری را ۵ ثانیه نگه می‌داریم؛ بعدش دوباره امتحان می‌شود
 
 
 def photo_src(emp) -> str | None:

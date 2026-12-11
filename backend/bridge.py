@@ -748,6 +748,9 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                 record_battery_result(c, gw, {**doc, "mac": mac}, ts)
                 staff_alert_policy.record_result(c, gw, {**doc, "mac": mac}, ts)
                 measurement_policy.record_result(c, gw, {**doc, "mac": mac}, ts)
+                if doc.get("reason") == "manual_measure":
+                    log(f"manual {doc.get('type')} gw={gw} mac={mac or '-'} "
+                        f"detail={doc.get('detail') or '-'}")
             c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
                       (ts, gw, doc.get("type", leaf), mac or None, payload))
         # هرس سبک

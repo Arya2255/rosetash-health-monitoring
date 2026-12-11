@@ -29,6 +29,7 @@ from data import (
     STAFF_GROUPS, SHIFTS, can_delete_employees,
 )
 from layout import dialog_w
+from components.common import _cached_photo_bytes
 from components.monitoring import WeeklyScheduleEditor, monitoring_admin
 
 _BIRTH_YOUNGEST, _BIRTH_OLDEST = 15, 80  # بازهٔ سنی فهرست «سال تولد»
@@ -283,9 +284,9 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
             preview_holder.content = ft.Image(
                 src=base64.b64encode(photo_state["bytes"]).decode(),
                 width=64, height=64, fit=ft.BoxFit.COVER)
-        elif cur_url and not photo_state["cleared"]:
+        elif cur_url and not photo_state["cleared"] and _cached_photo_bytes(cur_url):
             preview_holder.content = ft.Image(
-                src=cur_url, width=64, height=64, fit=ft.BoxFit.COVER)
+                src=_cached_photo_bytes(cur_url), width=64, height=64, fit=ft.BoxFit.COVER)
         else:
             preview_holder.content = ft.Icon(
                 ft.Icons.PERSON, size=26, color=TEXT_MUTED)

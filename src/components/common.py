@@ -231,16 +231,21 @@ def _cached_photo_bytes(url):
 def person_avatar(emp, r=19, fallback_bg="#E9EBEE", fg=TEXT_MAIN):
     """آواتار کارکن — عکس پرسنلی اگر باشد، وگرنه حرف اول نام.
 
-    emp دیکشنری کارکن از پل است (فیلد photo نشانی نسبی پل)؛ اگر رشتهٔ ساده
-    داده شود فقط دایرهٔ حرف اول ساخته می‌شود.
+    عکس با ft.Image و بایت خام نشان داده می‌شود (نه CircleAvatar)، داخل یک ظرف
+    گرد بریده‌شده. اگر ft.Image بارگذاری نشود، error_content همان حرف اول را
+    نشان می‌دهد، پس کارت هیچ‌وقت خالی نمی‌ماند.
     """
+    name = emp.get("name") if isinstance(emp, dict) else emp
+    initial = avatar_circle(name or "؟", r=r, bg=fallback_bg, fg=fg)
     if isinstance(emp, dict):
         url = photo_src(emp)
         if url:
             raw = _cached_photo_bytes(url)
             if raw is not None:
-                return ft.CircleAvatar(radius=r, foreground_image_src=raw)
-        name = emp.get("name")
-    else:
-        name = emp
-    return avatar_circle(name or "؟", r=r, bg=fallback_bg, fg=fg)
+                return ft.Container(
+                    width=2 * r, height=2 * r, border_radius=r,
+                    clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+                    content=ft.Image(src=raw, width=2 * r, height=2 * r,
+                                     fit=ft.BoxFit.COVER, error_content=initial),
+                )
+    return initial

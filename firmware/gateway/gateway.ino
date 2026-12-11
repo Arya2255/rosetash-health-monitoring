@@ -29,7 +29,7 @@
 #include "discovery.h"
 #include "broker_discovery_retry.h"
 
-const char* kFwVersion = "0.5.7-manual-parallel";
+const char* kFwVersion = "0.5.8-manual-reason";
 
 // ── سیم‌بندی ──
 // W5500 از پین‌های ۹ تا ۱۳ استفاده می‌کند. سه ماژول زیر روی پین‌های آزاد:
@@ -269,6 +269,19 @@ void setup() {
   Serial.println("[gw] ready");
 }
 
+// Reason of a failed manual job: the exact stage that stopped it (connect, subscribe,
+// write, timeout or policy), so the app can say what to check instead of one generic text.
+static const char* manualFailDetail(const BleCentral& lane) {
+  switch (lane.failure()) {
+    case BleCentral::Fail::Connect: return "manual_connect_failed";
+    case BleCentral::Fail::Subscribe: return "manual_subscribe_failed";
+    case BleCentral::Fail::Write: return "manual_write_failed";
+    case BleCentral::Fail::Timeout: return "manual_timeout";
+    case BleCentral::Fail::Policy: return "policy_revoked";
+    default: return "health_job_failed";
+  }
+}
+
 static void finishManualJob() {
   if (ble_manual.jobRevoked() || !mqtt.policy().allowsHealth(ble_manual.jobMac(), millis())) {
     mqtt.finishManualMeasure("measure_reject", "policy_revoked");
@@ -281,7 +294,7 @@ static void finishManualJob() {
     mqtt.finishManualMeasure("measure_done");
   else
     mqtt.finishManualMeasure("measure_fail", ble_manual.state() != BleCentral::JobState::Done
-        ? "health_job_failed" : (ble_manual.validHrSampleCount() == 0
+        ? manualFailDetail(ble_manual) : (ble_manual.validHrSampleCount() == 0
             ? "no_hr_samples" : "health_publish_failed"));
 }
 
