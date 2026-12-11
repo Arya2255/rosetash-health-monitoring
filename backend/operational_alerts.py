@@ -134,6 +134,11 @@ def _health_records(employees):
         for issue in issues:
             if not isinstance(issue, str) or not issue:
                 continue
+            # هم‌نام با staff_alerts.is_notifiable_issue: کدهای تأیید‌نشده و اطلاعی خبر داده نمی‌شوند
+            if issue in ("measure_retry", "measure_lost"):
+                continue
+            if issue.endswith("_unconfirmed") and status != "danger":
+                continue
             # The issue code is intentionally retained for the UI's label map.
             fingerprint = f"health:{mac}:{issue}"
             records[fingerprint] = {

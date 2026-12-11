@@ -59,7 +59,11 @@ def test_saved_thresholds_are_used_and_permission_enforced():
 def test_status_uses_saved_thresholds():
     health = {"state": "done", "n": 5, "avg": 80.0, "wearing": True, "fail": "none"}
     # اکسیژن ۹۳ با حد پیش‌فرض ۹۴ هشدار است
+    # نسخهٔ ۰.۸.۳۸: خوانش اول «تأیید نشده» است؛ با خوانش قبلی همان شرط «تأیید شده» می‌شود
     _, issues = bridge._employee_status(True, health, {"spo2": 93, "battery": 80})
+    assert "spo2_low_unconfirmed" in issues, issues
+    _, issues = bridge._employee_status(True, health, {"spo2": 93, "battery": 80},
+                                        prior={"spo2": 92})
     assert "spo2_low" in issues, issues
     # با حد ۹۰ دیگر هشدار نیست
     _, issues = bridge._employee_status(True, health, {"spo2": 93, "battery": 80},

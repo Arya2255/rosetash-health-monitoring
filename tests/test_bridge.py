@@ -289,7 +289,8 @@ def main(_clock) -> None:
         "hrv_raw": []}), recv_ts=NOW - 2)
     e = {x["mac"]: x for x in bridge.snapshot(now=NOW)["employees"]}[MAC]
     assert e["status"] == "danger", e["status"]
-    assert "hr_high" in e["issues"] and "spo2_low" in e["issues"]
+    # نسخهٔ ۰.۸.۳۸: خوانش اول تأیید نشده است؛ وضعیت اضطراری همچنان قرمز است
+    assert "hr_high_unconfirmed" in e["issues"] and "spo2_low_unconfirmed" in e["issues"]
     assert "battery_low" in e["issues"]
     assert e["vitals"]["spo2"] == 85, e["vitals"]["spo2"]
 

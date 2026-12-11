@@ -26,7 +26,7 @@ from components.battery_alerts import battery_alert_panel
 
 CHART_LEN = 60          # ستون‌های نمودار
 FEED_LEN = 6            # ردیف‌های خوراک رویداد
-NOISE_KINDS = {"presence", "status", "health", "measure_fail", "offline_replay"}
+NOISE_KINDS = {"presence", "status", "health", "measure_fail", "measure_attempt", "offline_replay"}
 
 _FAIL_FA = {
     "connect": "اتصال برقرار نشد",

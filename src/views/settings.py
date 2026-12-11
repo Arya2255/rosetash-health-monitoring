@@ -386,6 +386,7 @@ def settings_view(app):
         ("spo2_warn", "اکسیژن — هشدار (٪)", "94"),
         ("spo2_danger", "اکسیژن — اضطراری (٪)", "92"),
         ("battery_warn", "باتری — هشدار (٪)", "20"),
+        ("no_data_minutes", "بی‌داده — بعد از (دقیقه)", "30"),
     ]
     threshold_inputs = {}
     for key, label, fallback in _fields:

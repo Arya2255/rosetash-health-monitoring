@@ -112,7 +112,8 @@ class MonitoringRuntimeTests(IsolatedBridge):
         snap = bridge.snapshot(NOW)
         self.assertEqual(snap["health"], [])
         self.assertEqual(snap["vitals"], [])
-        self.assertEqual(snap["employees"][0]["issues"], [])
+        # دادهٔ بازپخش‌شده تازه حساب نمی‌شود: فقط «بی‌ارتباط» (گیت‌وی زنده نیست) مجاز است
+        self.assertEqual(snap["employees"][0]["issues"], ["gateway_silent"])
         self.assertEqual(bridge.db().execute(
             "SELECT COUNT(*) FROM events WHERE kind='offline_replay'").fetchone()[0], 3)
 

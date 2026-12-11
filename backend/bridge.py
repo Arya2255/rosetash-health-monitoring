@@ -125,12 +125,13 @@ THRESHOLD_DEFAULTS = {
     "spo2_warn": 94.0,        # اکسیژن ≤ این عدد → هشدار
     "spo2_danger": 92.0,      # اکسیژن < این عدد → اضطراری
     "battery_warn": 20.0,     # درصد باتری ≤ این عدد → هشدار
+    "no_data_minutes": 30.0,  # بیش از این مدت بدون اندازه‌گیری موفق → هشدار بی‌داده
 }
 THRESHOLD_LIMITS = {
     "hr_warn_high": (60.0, 200.0), "hr_warn_low": (30.0, 100.0),
     "hr_danger_high": (60.0, 220.0), "hr_danger_low": (20.0, 100.0),
     "spo2_warn": (70.0, 100.0), "spo2_danger": (50.0, 100.0),
-    "battery_warn": (5.0, 50.0),
+    "battery_warn": (5.0, 50.0), "no_data_minutes": (5.0, 240.0),
 }
 
 SCHEMA = """
@@ -1906,17 +1907,103 @@ def _decode_spo2(spo2_raw) -> int | None:
     return None
 
 
+def _gateway_online(c, gw: str, now: float) -> bool:
+    row = c.execute("SELECT last_seen FROM gateways WHERE gw=?", (gw,)).fetchone()
+    return (row is not None and bool(row["last_seen"])
+            and 0 <= now - row["last_seen"] <= GATEWAY_ONLINE_TTL)
+
+
+def _any_gateway_online(c, now: float) -> bool:
+    return any(bool(r["last_seen"]) and 0 <= now - r["last_seen"] <= GATEWAY_ONLINE_TTL
+               for r in c.execute("SELECT last_seen FROM gateways"))
+
+
+def _no_data_state(c, mac: str, now: float, floor: float, minutes: float) -> tuple[bool, bool]:
+    """(بی‌داده، بی‌ارتباط) برای مچ‌بند کارکنی که باید پایش شود.
+
+    ساعت بی‌داده از آخرین اندازه‌گیری موفق یا شروع شیفت فعلی (هرکدام دیرتر) می‌شمارد.
+    اگر گیت‌وی آخرین دیدِ مچ‌بند (یا هیچ گیت‌وی‌ای) گزارش نداده باشد، «بی‌ارتباط» است.
+    """
+    row = c.execute("SELECT ts FROM health WHERE mac=? AND state='done' AND n>0 "
+                    "ORDER BY ts DESC,id DESC LIMIT 1", (mac,)).fetchone()
+    since = max(row["ts"] if row else 0.0, floor or 0.0)
+    if now - since <= minutes * 60:
+        return False, False
+    band = c.execute("SELECT gw FROM bands WHERE mac=?", (mac,)).fetchone()
+    if band is not None and band["gw"]:
+        silent = not _gateway_online(c, band["gw"], now)
+    else:
+        silent = not _any_gateway_online(c, now)
+    return True, silent
+
+
+def _prior_readings(c, mac: str, floor: float, health_done: bool) -> dict:
+    """خوانش موفق قبلی ضربان و اکسیژن در همین شیفت — برای تأیید هشدار."""
+    prior = {"avg": None, "spo2": None}
+    rows = [r for r in c.execute(
+        "SELECT ts, avg FROM health WHERE mac=? AND state='done' AND n>0 "
+        "ORDER BY ts DESC,id DESC LIMIT 2", (mac,)) if r["ts"] >= (floor or 0.0)]
+    if health_done and len(rows) >= 2:
+        prior["avg"] = rows[1]["avg"]
+    spo2_vals = []
+    for r in c.execute(
+            "SELECT spo2_raw FROM vitals WHERE mac=? AND ts>=? AND spo2_raw IS NOT NULL "
+            "AND spo2_raw != '[]' ORDER BY ts DESC,id DESC LIMIT 20", (mac, floor or 0.0)):
+        try:
+            raw = json.loads(r["spo2_raw"] or "[]")
+        except (TypeError, ValueError):
+            continue
+        value = _decode_spo2(raw)
+        if value is not None:
+            spo2_vals.append(value)
+            if len(spo2_vals) == 2:
+                break
+    if len(spo2_vals) == 2:
+        prior["spo2"] = spo2_vals[1]
+    return prior
+
+
+def _repeats(value, met) -> bool:
+    """خوانش قبلی وقتی همان شرط را داشته باشد، تکرار تأییدکننده است."""
+    return value is not None and bool(met(value))
+
+
+# کدهایی که فقط اطلاع‌اند و وضعیت کارکن را هشدار نمی‌کنند
+_INFO_ISSUES = {"measure_retry"}
+
+
 def _employee_status(present: bool, health: dict | None, vitals: dict | None,
-                     th: dict | None = None):
+                     th: dict | None = None, *, prior: dict | None = None,
+                     no_data: bool = False, gateway_silent: bool = False,
+                     attempt: dict | None = None):
     """وضعیت کارکن از دادهٔ واقعی — (status، فهرست کدهای مشکل).
 
     off = مچ‌بند در دید هیچ گیت‌ویی نیست؛ warn/danger از ضربان، اکسیژن،
     باتری و وضعیت اندازه‌گیری می‌آید. «قرمز فقط برای وضعیت اضطراری».
+
+    prior = خوانش موفق قبلی {avg, spo2}: ضربان و اکسیژن وقتی «تأیید شده» هستند
+    که خوانش قبلی هم همان شرط را داشته باشد؛ وگرنه کد «…_unconfirmed».
+    وضعیت اضطراری همیشه قرمز می‌ماند، فقط برچسب تأیید نشده می‌گیرد.
+    باتری از battery_alerts می‌آید و منطق تأیید جدا ندارد.
+    no_data / gateway_silent: بی‌داده، یا بی‌ارتباط (گیت‌وی گزارش نداده).
+    attempt = آخرین تلاش {attempt, result}: تلاش ۱ ناموفق فقط اطلاع است.
     """
-    if not present:
-        return "off", []
     th = th or THRESHOLD_DEFAULTS
     issues: list[str] = []
+    if gateway_silent:
+        issues.append("gateway_silent")
+    elif no_data:
+        issues.append("no_data")
+    if attempt:
+        if attempt.get("attempt") == 1 and attempt.get("result") == "fail":
+            issues.append("measure_retry")
+        elif attempt.get("result") == "lost":
+            issues.append("measure_lost")
+    if not present:
+        alarms = [i for i in issues if i not in _INFO_ISSUES]
+        return ("warn" if alarms else "off"), issues
+    prior = prior or {}
+    prev_avg, prev_spo2 = prior.get("avg"), prior.get("spo2")
     avg = None
     if health and health.get("state") == "done" and health.get("n"):
         raw_avg = health.get("avg")
@@ -1928,11 +2015,14 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
     spo2 = (vitals or {}).get("spo2")
     battery = (vitals or {}).get("battery")
     if avg is not None and avg >= th["hr_warn_high"]:
-        issues.append("hr_high")
+        confirmed = _repeats(prev_avg, lambda v: v >= th["hr_warn_high"])
+        issues.append("hr_high" if confirmed else "hr_high_unconfirmed")
     if avg is not None and avg <= th["hr_warn_low"]:
-        issues.append("hr_low")
+        confirmed = _repeats(prev_avg, lambda v: v <= th["hr_warn_low"])
+        issues.append("hr_low" if confirmed else "hr_low_unconfirmed")
     if spo2 is not None and spo2 <= th["spo2_warn"]:
-        issues.append("spo2_low")
+        confirmed = _repeats(prev_spo2, lambda v: v <= th["spo2_warn"])
+        issues.append("spo2_low" if confirmed else "spo2_low_unconfirmed")
     if battery is not None and battery <= th["battery_warn"]:
         issues.append("battery_low")
     if (health and health.get("state") == "done"
@@ -1946,7 +2036,8 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
               or (avg is not None and avg <= th["hr_danger_low"]))
     if danger:
         return "danger", issues
-    return ("warn" if issues else "ok"), issues
+    alarms = [i for i in issues if i not in _INFO_ISSUES]
+    return ("warn" if alarms else "ok"), issues
 
 
 def _last_row(c: sqlite3.Connection, table: str, mac: str, now: float,
@@ -2045,11 +2136,15 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     # آخرین اندازه‌گیری موفق ضربان و آخرین باتری ثبت‌شده: حتی اگر اندازه‌گیری
     # بعدی ناموفق باشد، کارت کارکن این مقادیر را نگه می‌دارد (با سن آن‌ها).
     attempts = {}
+    attempt_events = {}
     for r in c.execute("SELECT * FROM events WHERE ts >= ? AND kind IN "
-                       "('measure_unavailable','measure_ok','measure_fail') ORDER BY ts DESC,id DESC",
-                       (now - HEALTH_TTL,)):
+                       "('measure_unavailable','measure_ok','measure_fail','measure_attempt') "
+                       "ORDER BY ts DESC,id DESC", (now - HEALTH_TTL,)):
         if _mac_data_visible(c, r["mac"], r["ts"], now):
-            attempts.setdefault(r["mac"], r)
+            if r["kind"] == "measure_attempt":
+                attempt_events.setdefault(r["mac"], r)
+            else:
+                attempts.setdefault(r["mac"], r)
 
     fresh = {m for m, b in seen.items()
              if b["seen_at"] >= now - PRESENCE_TTL
@@ -2088,7 +2183,23 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             if vitals.get("battery") is None:
                 vitals["battery"] = bat["battery"]
                 vitals["battery_age_s"] = round(now - bat["ts"], 1)
-        status, issues = _employee_status(present, health, vitals, thresholds)
+        floor = monitoring.get("data_floor") or 0.0
+        no_data = gateway_silent = False
+        prior, attempt_info = {}, None
+        if active and e is not None:
+            no_data, gateway_silent = _no_data_state(
+                c, mac, now, floor, thresholds["no_data_minutes"])
+            prior = _prior_readings(c, mac, floor, bool(h and h["state"] == "done"))
+        ae = attempt_events.get(mac) if active else None
+        if ae is not None and (h is None or ae["ts"] >= h["ts"]):
+            try:
+                ae_doc = json.loads(ae["payload"] or "{}")
+            except (TypeError, ValueError):
+                ae_doc = {}
+            attempt_info = {"attempt": ae_doc.get("attempt"), "result": ae_doc.get("result")}
+        status, issues = _employee_status(present, health, vitals, thresholds, prior=prior,
+                                          no_data=no_data, gateway_silent=gateway_silent,
+                                          attempt=attempt_info)
         last = _last_presence_view(last_map.get(mac), now)
         attempt = attempts.get(mac)
         if (active and attempt is not None and attempt["kind"] == "measure_unavailable"

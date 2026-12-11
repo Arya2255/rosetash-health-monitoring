@@ -44,6 +44,19 @@ RETRY_WINDOW_SECONDS = 480
 MAX_PULSES = 10          # سقف پالس ویبره در هر هشدار (فرمور جدید)
 
 
+def is_notifiable_issue(issue: str, status: str) -> bool:
+    """کدهای تأیید‌نشده و اطلاعی به کارکنان خبر داده نمی‌شوند.
+
+    ضربان/اکسیژن «تأیید نشده» فقط وقتی اعلام می‌شود که وضعیت اضطراری باشد؛
+    در غیر این صورت منتظر اندازه‌گیری بعدی می‌ماند. هم‌نام با operational_alerts.
+    """
+    if issue in ("measure_retry", "measure_lost"):
+        return False
+    if issue.endswith("_unconfirmed"):
+        return status == "danger"
+    return True
+
+
 def ensure_schema(connection):
     connection.executescript(SCHEMA)
     # ستون تعداد پالس مورد انتظار: ردیف‌های قدیمی همان ۳ پالس را دارند
@@ -74,6 +87,8 @@ def sync_episodes(connection, employees, now, gas_gateways=()):
             continue
         for issue in person.get("issues") or ():
             if not isinstance(issue, str) or not issue or len(issue) > 64:
+                continue
+            if not is_notifiable_issue(issue, str(person.get("status") or "")):
                 continue
             company = str(person.get("company") or "").strip().casefold()
             dept = str(person.get("dept") or "").strip().casefold()

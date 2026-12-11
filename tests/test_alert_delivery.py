@@ -15,6 +15,8 @@ class DeliveryTests(IsolatedBridge):
     def setUp(self):
         super().setUp()
         self.enterContext(patch.object(bridge, "log"))
+        # بی‌داده در تست جدا پوشش داده می‌شود (test_no_data_confirm_0838)؛ اینجا فقط تحویل هشدار سنجیده می‌شود
+        self.enterContext(patch.object(bridge, "_no_data_state", lambda *a, **k: (False, False)))
         for mac, group, unit in ((MAC,"employee","Unit A"),(HSE1,"hse","Unit A"),
                                  (HSE2,"hse","Unit B"),(LEAD,"shift_leader","Unit A")):
             self.employee(mac)
