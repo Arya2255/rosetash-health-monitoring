@@ -17,7 +17,7 @@ from theme import (
 )
 import applog
 from data import live_scan_board
-from layout import is_phone, page_scroll
+from layout import is_phone
 from components.common import SHADOW, card, rel_age
 
 STATE_LABEL = {
@@ -235,13 +235,13 @@ def scan_board_view(app):
         "این وضعیت نشان داده نمی‌شود؛ «منتظر اسکن» یعنی رویداد شروعی نرسیده است.",
         size=12, font=FONT, color=TEXT_MUTED)
 
-    gateways_row = ft.Row(wrap=True, spacing=12, run_spacing=12)
-    bands_col = ft.Column(spacing=10)
-    results_col = ft.Column(spacing=0)
-    logic_col = ft.Column(spacing=12)
-    logic_bands_col = ft.Column(spacing=0)
+    gateways_row = ft.Column(spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+    bands_col = ft.Column(spacing=10, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+    results_col = ft.Column(spacing=0, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+    logic_col = ft.Column(spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+    logic_bands_col = ft.Column(spacing=0, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
     rules_col = ft.Column([txt(f"{i}. {rule}", size=12, font=FONT, color=TEXT_MAIN)
-                           for i, rule in enumerate(RULES, start=1)], spacing=6)
+                           for i, rule in enumerate(RULES, start=1)], spacing=6, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
     placeholder = txt("", size=13, font=FONT, color=TEXT_MUTED)
 
     def _apply(doc):
@@ -259,10 +259,7 @@ def scan_board_view(app):
         mode_txt.value = f"به‌روز — {_clock(now)}"
         mode_dot.bgcolor = OK
         gws = doc.get("gateways") or []
-        gateways_row.controls = [
-            ft.Container(content=_gateway_card(g, now), width=300 if not phone else None,
-                         expand=phone) for g in gws
-        ] or [txt("گیت‌وی نصب‌شده‌ای نیست.", size=13, font=FONT, color=TEXT_MUTED)]
+        gateways_row.controls = [_gateway_card(g, now) for g in gws] or [txt("گیت‌وی نصب‌شده‌ای نیست.", size=13, font=FONT, color=TEXT_MUTED)]
         bands = doc.get("bands") or []
         active = [b for b in bands if b.get("state") != "off_duty"]
         bands_col.controls = [_band_card(b, now) for b in active] or [
@@ -282,8 +279,8 @@ def scan_board_view(app):
             txt("هنوز نتیجه‌ای ثبت نشده است.", size=13, font=FONT, color=TEXT_MUTED)]
 
     def _section(title: str, body):
-        return card(ft.Column([txt(title, size=15, font=FONT_B, color=INK), body], spacing=10),
-                    pad=16)
+        return card(ft.Column([txt(title, size=15, font=FONT_B, color=INK), body], spacing=10,
+                             horizontal_alignment=ft.CrossAxisAlignment.STRETCH), pad=16)
 
     async def _loop():
         while state.get("view") == "scan_board" and state.get("scan_board_gen") == gen:
@@ -303,7 +300,7 @@ def scan_board_view(app):
     if hasattr(app.page, "run_task"):
         app.page.run_task(_loop)
 
-    return page_scroll(app, [
+    return ft.ListView(spacing=14, expand=True, controls=[
         header,
         note,
         _section("گیت‌وی‌ها و برنامهٔ اسکن", gateways_row),
