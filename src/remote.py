@@ -96,12 +96,47 @@ def _write(path: str, text: str, mode: int = 0o600) -> None:
         pass
 
 
+_OVERLAY = {"config": None, "secrets": {}}
+
+
+def _embedded(name: str) -> str:
+    """فایل همراه خود EXE (فقط در حافظه)؛ اگر EXE همراه نداشته باشد خالی است."""
+    try:
+        from private_profile import embedded_text
+        return embedded_text(name)
+    except Exception:
+        return ""
+
+
+def _carried() -> bool:
+    """آیا این EXE تنظیمات ایمیل/کلادفلر را خودش همراه دارد؟"""
+    return bool(_embedded("remote.json"))
+
+
+def _secret(profile_name: str, filename: str) -> str:
+    """مقدار یک راز: حافظه، بعد خود EXE، و در آخر فایل قدیمی (فقط برای سازگاری)."""
+    if profile_name in _OVERLAY["secrets"]:
+        return _OVERLAY["secrets"][profile_name]
+    emb = _embedded(profile_name)
+    if emb:
+        return emb
+    return _read(os.path.join(_home(), filename))
+
+
+def _store_secret(profile_name: str, filename: str, value: str) -> None:
+    """وقتی EXE تنظیماتش را دارد، راز فقط در حافظه می‌ماند و روی دیسک نمی‌رود."""
+    if _carried():
+        _OVERLAY["secrets"][profile_name] = value
+        return
+    _write(os.path.join(_home(), filename), value)
+
+
 def _token() -> str:
-    """توکن API کلادفلر — از محیط، یا از فایل کنار برنامه."""
+    """توکن API کلادفلر — از محیط، بعد از EXE، یا از فایل قدیمی."""
     t = _env("ROZTASH_CF_API_TOKEN", "ROSETASH_CF_API_TOKEN")
     if t:
         return t.strip()
-    return _read(os.path.join(_home(), "rosetash-cf-api-token"))
+    return _secret("cf-api-token", "rosetash-cf-api-token")
 
 
 def token_saved() -> bool:
@@ -123,7 +158,7 @@ def save_api_token(raw: str) -> tuple[bool, str]:
     got, _res, err = _cf("/user/tokens/verify", token=tok)
     if not got:
         return False, "کلادفلر این توکن را نپذیرفت — %s" % err
-    _write(os.path.join(_home(), "rosetash-cf-api-token"), tok)
+    _store_secret("cf-api-token", "rosetash-cf-api-token", tok)
     applog.info("توکن API کلادفلر از داخل برنامه ذخیره شد")
     if _env("ROZTASH_CF_API_TOKEN", "ROSETASH_CF_API_TOKEN"):
         return True, ("توکن ذخیره شد، ولی متغیر محیطی ROZTASH_CF_API_TOKEN "
@@ -138,6 +173,15 @@ def _cfg_path() -> str:
 
 
 def config() -> dict:
+    if _OVERLAY["config"] is not None:
+        return dict(_OVERLAY["config"])
+    emb = _embedded("remote.json")
+    if emb:
+        try:
+            doc = json.loads(emb)
+            return doc if isinstance(doc, dict) else {}
+        except Exception:
+            return {}
     try:
         with open(_cfg_path(), encoding="utf-8") as fh:
             doc = json.load(fh)
@@ -147,6 +191,9 @@ def config() -> dict:
 
 
 def _save_config(doc: dict) -> None:
+    if _carried():
+        _OVERLAY["config"] = dict(doc)
+        return
     try:
         _write(_cfg_path(), json.dumps(doc, ensure_ascii=False, indent=2))
     except Exception:
@@ -292,7 +339,7 @@ def tunnel_id() -> str:
 
 def tunnel_token() -> str:
     """توکن تونل — اول فایل کنار برنامه، بعد از حساب کلادفلر."""
-    t = _read(os.path.join(_home(), "rosetash-tunnel-token"))
+    t = _secret("tunnel-token", "rosetash-tunnel-token")
     if t:
         return t
     cfg = config()
@@ -301,8 +348,7 @@ def tunnel_token() -> str:
         got, res, _ = _cf("/accounts/%s/cfd_tunnel/%s/token"
                           % (cfg["account_id"], tid))
         if got and isinstance(res, dict) and res.get("token"):
-            _write(os.path.join(_home(), "rosetash-tunnel-token"),
-                   res["token"])
+            _store_secret("tunnel-token", "rosetash-tunnel-token", res["token"])
             return res["token"]
     return ""
 
@@ -699,9 +745,10 @@ def setup(progress=None) -> tuple[bool, str]:
     if not tok:
         return False, ("توکن تونل به دست نیامد — دسترسی Tunnel توکن API را "
                        "بررسی کن")
-    _write(os.path.join(_home(), "rosetash-tunnel-token"), tok)
-    _write(os.path.join(_home(), "rosetash-tunnel.env"),
-           "TUNNEL_TOKEN=%s\n" % tok)
+    _store_secret("tunnel-token", "rosetash-tunnel-token", tok)
+    if not _carried():
+        _write(os.path.join(_home(), "rosetash-tunnel.env"),
+               "TUNNEL_TOKEN=%s\n" % tok)
 
     note("نصب سرویس دائمی")
     svc_ok, svc_msg = _install_service()

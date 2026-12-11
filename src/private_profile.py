@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import sys
 from pathlib import Path, PurePosixPath
 import struct
 import zipfile
@@ -73,8 +74,37 @@ def append_profile(executable, data):
         stream.write(TRAILER.pack(len(data), hashlib.sha256(data).digest(), MAGIC))
 
 
-def install_profile(executable, root):
-    """Never replace any existing settings or database on an upgrade."""
+_CARRIED = {}
+
+
+def _carried_archive():
+    """The EXE's own profile, read once into memory. Nothing is written to disk."""
+    if 'archive' not in _CARRIED:
+        archive = None
+        if getattr(sys, 'frozen', False):
+            try:
+                data = read_profile(sys.executable)
+            except (ValueError, OSError):
+                data = None
+            if data:
+                archive = zipfile.ZipFile(io.BytesIO(data))
+        _CARRIED['archive'] = archive
+    return _CARRIED['archive']
+
+
+def embedded_text(name):
+    """Text of one file carried by this EXE ('' when the EXE has no such file)."""
+    archive = _carried_archive()
+    if archive is None or name not in archive.namelist():
+        return ''
+    return archive.read(name).decode('utf-8').strip()
+
+
+def install_profile(executable, root, names=None):
+    """Never replace any existing settings or database on an upgrade.
+
+    names limits what is copied to disk; secrets are read from the EXE instead.
+    """
     root = Path(root)
     data = read_profile(executable)
     if data is None:
@@ -82,6 +112,8 @@ def install_profile(executable, root):
     installed = []
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for name in archive.namelist():
+            if names is not None and name not in names:
+                continue
             target = root / FILES.get(name, name)
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             try:

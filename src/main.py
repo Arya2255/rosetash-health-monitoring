@@ -383,14 +383,17 @@ def main(page: ft.Page):
     
     # تابع بررسی کلید
     def _verify_key(key):
-        if not key or not os.path.exists(key_file):
+        if not key:
             return False
-        try:
-            with open(key_file, "r") as f:
-                correct = f.read().strip()
-            return key == correct
-        except:
-            return False
+        from private_profile import embedded_text
+        correct = embedded_text("emergency-key")
+        if not correct and os.path.exists(key_file):
+            try:
+                with open(key_file, "r") as f:
+                    correct = f.read().strip()
+            except Exception:
+                return False
+        return bool(correct) and key == correct
     
     # تابع قفل کردن
     def _do_lock():

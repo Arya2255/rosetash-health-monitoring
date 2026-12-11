@@ -53,10 +53,20 @@ def _ensure_dir():
 
 
 def _read_roles() -> dict:
-    """خواندن فایل نقش‌ها."""
+    """خواندن فایل نقش‌ها؛ اگر نبود، فهرست همراه EXE."""
     try:
         with open(ROLES_FILE, encoding="utf-8") as f:
             return json.load(f)
+    except Exception:
+        return _carried_roles()
+
+
+def _carried_roles() -> dict:
+    """فهرست نقش‌های همراه EXE (فقط خواندن)."""
+    try:
+        from private_profile import embedded_text
+        doc = json.loads(embedded_text("admin_roles.json") or "{}")
+        return doc if isinstance(doc, dict) else {}
     except Exception:
         return {}
 

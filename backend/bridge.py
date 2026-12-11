@@ -171,6 +171,8 @@ CREATE TABLE IF NOT EXISTS employees(
   schedule_updated_by TEXT, schedule_updated_at REAL, created_at REAL, updated_at REAL);
 CREATE TABLE IF NOT EXISTS monitoring_settings(
   key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at REAL);
+CREATE TABLE IF NOT EXISTS employee_photos(
+  mac TEXT PRIMARY KEY, ext TEXT NOT NULL, data BLOB NOT NULL, updated_at REAL);
 CREATE TABLE IF NOT EXISTS band_registry(
   mac TEXT PRIMARY KEY, label TEXT, note TEXT, created_at REAL, updated_at REAL,
   inactive_since REAL);
@@ -300,7 +302,7 @@ def db() -> sqlite3.Connection:
             "INSERT OR IGNORE INTO monitoring_settings(key,value) VALUES(?,?)",
             ("health_interval_s", "600"))
         _db.commit()
-        os.makedirs(PHOTOS_DIR, exist_ok=True)
+        _import_legacy_photos(_db)
     return _db
 
 
@@ -1212,17 +1214,14 @@ def _photo_stem(mac: str) -> str:
     return mac.replace(":", "-")
 
 
+
 def _delete_photos(mac: str) -> None:
-    """همهٔ فایل‌های عکس یک مچ‌بند را از پوشهٔ عکس‌ها پاک می‌کند."""
-    stem = _photo_stem(mac)
+    """عکس یک مچ‌بند را از پایگاه داده پاک می‌کند."""
+    conn = db()
     try:
-        for name in os.listdir(PHOTOS_DIR):
-            if name.rsplit(".", 1)[0] == stem:
-                try:
-                    os.remove(os.path.join(PHOTOS_DIR, name))
-                except OSError:
-                    pass
-    except OSError:
+        conn.execute("DELETE FROM employee_photos WHERE mac=?", (_norm_mac(mac),))
+        conn.commit()
+    except sqlite3.Error:
         pass
 
 
@@ -1241,43 +1240,61 @@ def _store_photo(mac: str, data_uri: str) -> tuple[bool, str]:
         return False, "photo too large"
     if not _PHOTO_MAGIC[ext](raw):
         return False, "bad photo"
-    os.makedirs(PHOTOS_DIR, exist_ok=True)
     fname = f"{_photo_stem(mac)}.{ext}"
-    _delete_photos(mac)  # فرمت قبلی (مثلاً png) جا نماند
+    conn = db()
     try:
-        with open(os.path.join(PHOTOS_DIR, fname), "wb") as fh:
-            fh.write(raw)
-    except OSError:
+        # یک ردیف برای هر کارکن؛ فرمت قبلی (مثلاً png) با همین ردیف جایگزین می‌شود.
+        conn.execute("INSERT OR REPLACE INTO employee_photos(mac,ext,data,updated_at)"
+                     " VALUES(?,?,?,?)",
+                     (_norm_mac(mac), ext, sqlite3.Binary(raw), time.time()))
+        conn.commit()
+    except sqlite3.Error:
         return False, "photo save failed"
     return True, fname
 
 
+
+def _import_legacy_photos(conn) -> None:
+    """یک‌بار: عکس‌های فایلی نسخه‌های قبلی را وارد پایگاه داده می‌کند.
+
+    بعد از این، برنامه هیچ پوشهٔ عکسی لازم ندارد؛ فایل‌های قدیمی دست‌نخورده می‌مانند.
+    """
+    legacy = os.path.join(os.path.dirname(DB_PATH), "photos")
+    try:
+        rows = conn.execute("SELECT mac, photo FROM employees"
+                            " WHERE photo IS NOT NULL AND photo != ''").fetchall()
+    except sqlite3.Error:
+        return
+    for mac, fname in rows:
+        fname = str(fname)
+        ext = fname.rsplit(".", 1)[-1].lower()
+        if ext not in _PHOTO_MIME.values():
+            continue
+        if conn.execute("SELECT 1 FROM employee_photos WHERE mac=?", (mac,)).fetchone():
+            continue
+        try:
+            with open(os.path.join(legacy, os.path.basename(fname)), "rb") as fh:
+                raw = fh.read()
+        except OSError:
+            continue
+        if len(raw) > PHOTO_MAX_BYTES or not _PHOTO_MAGIC.get(ext, lambda b: False)(raw):
+            continue
+        conn.execute("INSERT INTO employee_photos(mac,ext,data,updated_at) VALUES(?,?,?,?)",
+                     (mac, ext, sqlite3.Binary(raw), time.time()))
+    conn.commit()
+
+
 def get_photo(mac) -> tuple[bytes, str] | None:
-    """عکس پرسنلی کارکن — (بایت، نوع محتوا) یا None اگر عکسی نیست."""
+    """عکس پرسنلی کارکن از پایگاه داده — (بایت، نوع محتوا) یا None."""
     mac = _norm_mac(mac)
     with _lock:
-        row = db().execute("SELECT photo FROM employees WHERE mac=?",
+        row = db().execute("SELECT ext, data FROM employee_photos WHERE mac=?",
                            (mac,)).fetchone()
-    fname = str((row["photo"] if row is not None else "") or "")
-    if not fname:
+    if row is None:
         return None
-    # نام فایل فقط از رکورد پایگاه داده می‌آید — نه از ورودی کاربر
-    path = os.path.join(PHOTOS_DIR, os.path.basename(fname))
-    try:
-        with open(path, "rb") as fh:
-            data = fh.read()
-    except OSError:
-        return None
-    ext = fname.rsplit(".", 1)[-1].lower()
     mime = {"jpg": "image/jpeg", "png": "image/png",
-            "webp": "image/webp"}.get(ext, "application/octet-stream")
-    return data, mime
-
-
-# ─────────────────── دفتر مچ‌بندها — برچسب و یادداشت هر مچ‌بند ───────────────────
-# مک هر مچ‌بند می‌تواند پیش از تخصیص به کارکن اینجا ثبت شود (برچسب و یادداشت)؛
-# فهرست ادغام‌شدهٔ «مچ‌بندهای شناخته‌شده» (دفتر + در دید + تخصیص کارکنان)
-# خوراک بخش «مچ‌بندها» و فهرست انتخاب فرم کارکن است.
+            "webp": "image/webp"}.get(str(row["ext"] or ""), "application/octet-stream")
+    return bytes(row["data"]), mime
 
 
 def upsert_band(doc: dict) -> tuple[bool, str]:
