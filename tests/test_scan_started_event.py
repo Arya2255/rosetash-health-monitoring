@@ -22,10 +22,10 @@ def must(cond, msg):
 
 # ۱) زمان‌بندی: else بعد از startHealth همان رویداد را می‌فرستد
 sched = re.search(
-    r"if \(!ble\.startHealth\(mac\.data\(\), vitals\)\)\s*"
-    r"mqtt\.publishEvent\(\"measure_fail\", mac\.data\(\), \"job could not start\"\);\s*"
-    r"else\s*mqtt\.publishEvent\(\"scan_started\", mac\.data\(\), \"\"\);", SRC)
-must(sched, "زمان‌بندی: scan_started باید در شاخهٔ موفق startHealth باشد")
+    r"if \(!ble\.startHealth\(mac\.data\(\), vitals\)\) \{\s*"
+    r"scheduledAttemptFailed\(mac, round, attempt, \"job_could_not_start\"\);\s*return;\s*\}\s*"
+    r"mqtt\.publishEvent\(\"scan_started\", mac\.data\(\), \"\"\);", SRC)
+must(sched, "زمان‌بندی: scan_started باید پس از شروع موفق startHealth باشد")
 
 # ۲) دستی: پس از شروع موفق، همراه manualMeasureStarted
 manual = re.search(

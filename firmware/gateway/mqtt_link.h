@@ -59,6 +59,9 @@ class MqttLink {
   bool publishHealth(const BleCentral& ble);
   void publishVitals(const BleCentral& ble);
   void publishEvent(const char* type, const char* mac, const char* detail);
+  // One attempt of a scheduled round: result is ok, fail or lost.
+  void publishMeasureAttempt(const char* mac, uint32_t round, uint8_t attempt,
+                             const char* result, const char* reason);
 
   // Remote commands from roztash/<gw>/cmd — consume-once.
   bool takeCommand(char* action, size_t action_cap, char* mac, size_t mac_cap,

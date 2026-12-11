@@ -171,23 +171,89 @@ static void resumeScheduledScan() {
   mqtt.publishEvent("scan_resumed", "", "manual_done");
 }
 
+// Scheduled-round attempts (main loop only). Each band gets up to two attempts
+// in a round. A failed first attempt is retried at once; a failed second attempt
+// is final and moves the band to the front of the next round.
+static roztash::PolicyMac health_retry_mac{};
+static bool health_retry_pending = false;
+static roztash::PolicyMac health_job_mac{};
+static uint8_t health_job_attempt = 0;  // 0 = the running job is not a round attempt
+static uint32_t health_job_round = 0;
+
+static const char* failReasonText(BleCentral::Fail fail) {
+  switch (fail) {
+    case BleCentral::Fail::Connect: return "connect_failed";
+    case BleCentral::Fail::Subscribe: return "subscribe_failed";
+    case BleCentral::Fail::Write: return "write_failed";
+    case BleCentral::Fail::Timeout: return "timeout";
+    case BleCentral::Fail::Policy: return "policy_revoked";
+    default: return "measure_failed";
+  }
+}
+
+static void scheduledAttemptFailed(const roztash::PolicyMac& mac, uint32_t round,
+                                   uint8_t attempt, const char* reason) {
+  mqtt.publishMeasureAttempt(mac.data(), round, attempt, "fail", reason);
+  if (attempt == 1) {
+    health_retry_mac = mac;
+    health_retry_pending = true;
+    Serial.printf("[round %lu] attempt 1 failed (%s); retrying once\n",
+                  (unsigned long)round, reason);
+    return;
+  }
+  health_schedule.markFailed(mac);
+  mqtt.publishEvent("measure_fail", mac.data(), reason);
+  Serial.printf("[round %lu] attempt 2 failed (%s); band carried to next round\n",
+                (unsigned long)round, reason);
+}
+
 static void pickNextBand() {
-  roztash::PolicyMac mac{};
+  if (health_schedule.paused()) return;  // manual measurement holds the round
   const uint32_t now = millis();
-  if (!health_schedule.next(mqtt.policy(), now, mac)) return;
+  const uint32_t round = health_schedule.generation();
+  roztash::PolicyMac mac{};
+  uint8_t attempt = 1;
+  if (health_retry_pending) {
+    mac = health_retry_mac;
+    health_retry_pending = false;
+    attempt = 2;
+  } else if (!health_schedule.next(mqtt.policy(), now, mac)) {
+    return;
+  }
   if (bandHeld(ble_manual, mac.data())) {
-    mqtt.publishEvent("measure_fail", mac.data(), "band_busy_manual");
+    scheduledAttemptFailed(mac, round, attempt, "band_busy_manual");
     return;
   }
   if (!ble.hasFreshSighting(mac.data(), now)) {
+    // Absent band: not an attempt. It goes first next round.
     mqtt.publishEvent("measure_unavailable", mac.data(), "no fresh advertisement within 60s");
+    health_schedule.markFailed(mac);
     return;
   }
-  const bool vitals = (health_schedule.generation() % kVitalsEveryN) == 0;
-  if (!ble.startHealth(mac.data(), vitals))
-    mqtt.publishEvent("measure_fail", mac.data(), "job could not start");
-  else
-    mqtt.publishEvent("scan_started", mac.data(), "");
+  const bool vitals = (round % kVitalsEveryN) == 0;
+  if (!ble.startHealth(mac.data(), vitals)) {
+    scheduledAttemptFailed(mac, round, attempt, "job_could_not_start");
+    return;
+  }
+  mqtt.publishEvent("scan_started", mac.data(), "");
+  health_job_mac = mac;
+  health_job_attempt = attempt;
+  health_job_round = round;
+  Serial.printf("[round %lu] attempt %u started\n", (unsigned long)round, (unsigned)attempt);
+}
+
+// Result of a finished scheduled attempt: ok, or a failure with retry rules.
+static void reportScheduledAttempt(const BleCentral& job) {
+  if (job.state() == BleCentral::JobState::Done) {
+    health_schedule.markOk(health_job_mac, millis());
+    mqtt.publishMeasureAttempt(health_job_mac.data(), health_job_round, health_job_attempt,
+                               "ok", "");
+    Serial.printf("[round %lu] attempt %u ok\n", (unsigned long)health_job_round,
+                  (unsigned)health_job_attempt);
+    return;
+  }
+  scheduledAttemptFailed(health_job_mac, health_job_round, health_job_attempt,
+                         failReasonText(job.failure()));
 }
 
 // خواندن سنسور DHT11.
@@ -376,7 +442,7 @@ void loop() {
     if (dht_state != 0) mqtt.setSensorReading(true, dht_temperature, dht_humidity);
     else if (!dht_valid) mqtt.setSensorReading(false, 0.0f, 0.0f);
     mqtt.requestStatusPublish();
-    Serial.printf("[gw] health window %lu open\n", (unsigned long)health_schedule.generation());
+    Serial.printf("[gw] health round %lu open\n", (unsigned long)health_schedule.generation());
   }
   // فرمان دستی دما/رطوبت مستقل از GATT اجرا می‌شود — خواندن سنسور
   // محلی است و نباید منتظر آزاد شدن اتصال مچ‌بند بماند.
@@ -400,6 +466,8 @@ void loop() {
     mqtt.publishEvent(alarm_on ? "alarm_on" : "alarm_off", "", "");
   }
 
+  // A retry only makes sense inside the round that scheduled it.
+  if (!health_schedule.active()) health_retry_pending = false;
   if (!ble.healthBusy()) {
     if (ble.jobFinished()) {
       if (ble.wasVibrate()) {
@@ -413,12 +481,16 @@ void loop() {
         mqtt.finishDiagnosticProbe(ble);
       } else if (ble.jobRevoked() || !mqtt.policy().allows(ble.jobMac(), millis())) {
         // Discard all results of revoked work; do not leak an off-duty sample.
+        if (health_job_attempt)
+          mqtt.publishMeasureAttempt(health_job_mac.data(), health_job_round,
+                                     health_job_attempt, "lost", "policy_revoked");
       } else {
         mqtt.publishHealth(ble);
         mqtt.publishVitals(ble);
-        if (ble.state() == BleCentral::JobState::Failed)
+        if (health_job_attempt) reportScheduledAttempt(ble);
+        else if (ble.state() == BleCentral::JobState::Failed)
           mqtt.publishEvent("measure_fail", ble.jobMac(), "");
-        else if (!ble.wearingOk())
+        if (ble.state() != BleCentral::JobState::Failed && !ble.wearingOk())
           mqtt.publishEvent("wearing_error", ble.jobMac(), "");
       }
       if (scheduled_job_preempted) {
@@ -426,6 +498,7 @@ void loop() {
         scheduled_job_preempted = false;
         Serial.printf("[manual] band %s returns to the scheduled queue\n", ble.jobMac());
       }
+      health_job_attempt = 0;
       ble.clearJob();
     } else {
       // Commands get a turn between jobs; never overlap a health connection.

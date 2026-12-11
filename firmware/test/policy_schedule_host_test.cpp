@@ -85,7 +85,7 @@ static void parser_boundaries() {
   assert(!parse(wire("[]", all)) && std::strcmp(error, "capacity") == 0);
 }
 
-static void sequential_windows() {
+static void continuous_rounds_with_pause() {
   roztash::PolicyState state;
   roztash::HealthSchedule queue;
   roztash::PolicyMac next{};
@@ -93,49 +93,76 @@ static void sequential_windows() {
   std::strcpy(p.active[1].data(), B);
   std::strcpy(p.health[1].data(), B);
   p.active_count = p.health_count = 2;
-  p.health_interval_s = 10; p.lease_s = 90;
+  p.lease_s = 90;
   state.apply(p, 0); queue.sync(state, 0);
-  for (uint32_t t : {5000, 9999}) {
-    state.apply(p, t); queue.sync(state, t);
-    assert(!queue.openIfDue(state, t));
-  }
-  assert(queue.openIfDue(state, 10000));
-  assert(queue.next(state, 10000, next) && std::strcmp(next.data(), A) == 0);
-  // A connection failed: advance once, do not close or retry the whole window.
-  assert(queue.next(state, 10001, next) && std::strcmp(next.data(), B) == 0);
-  p.health_interval_s = 20;
-  state.apply(p, 10002); queue.sync(state, 10002);
-  assert(!queue.next(state, 10002, next) && !queue.active());
-  assert(!queue.openIfDue(state, 29999));
-  assert(queue.openIfDue(state, 30000));
-  assert(queue.generation() == 2);
-  assert(queue.next(state, 30000, next) && std::strcmp(next.data(), A) == 0);
-  // Revoked pending B must stay removed even if a later refresh re-adds it.
-  p.health_count = 1; state.apply(p, 30001); queue.sync(state, 30001);
-  p.health_count = 2; state.apply(p, 30002); queue.sync(state, 30002);
-  assert(!queue.next(state, 30002, next));
-  assert(queue.openIfDue(state, 50000));
-  state.revoke(); queue.sync(state, 50001);
-  assert(!queue.active() && !queue.next(state, 50001, next));
-  state.apply(p, UINT32_MAX - 9999); queue.sync(state, UINT32_MAX - 9999);
-  assert(!queue.openIfDue(state, 9999) && queue.openIfDue(state, 10000));
-  assert(!queue.next(state, 80000, next)); // lease expired, no late GATT work
-  p.active_count = p.health_count = 0;
-  state.apply(p, 90000); queue.sync(state, 90000);
-  assert(!queue.openIfDue(state, 110000));
+  // The first round waits one pause after the policy is ready.
+  assert(!queue.openIfDue(state, roztash::kRoundPauseMs - 1));
+  assert(queue.openIfDue(state, roztash::kRoundPauseMs) && queue.generation() == 1);
+  assert(queue.next(state, 5000, next) && std::strcmp(next.data(), A) == 0);
+  // Advance once; the round closes when the snapshot is used up.
+  assert(queue.next(state, 5001, next) && std::strcmp(next.data(), B) == 0);
+  assert(!queue.next(state, 5002, next) && !queue.active());
+  // No fixed period: the next round opens one pause after this one closed.
+  assert(!queue.openIfDue(state, 5002 + roztash::kRoundPauseMs - 1));
+  assert(queue.openIfDue(state, 5002 + roztash::kRoundPauseMs) && queue.generation() == 2);
 }
 
-static void no_overlap_when_overdue() {
-  auto p = fixture(); p.lease_s = 90; p.health_interval_s = 1;
+static void priority_failed_then_oldest_success() {
+  roztash::PolicyState state;
+  roztash::HealthSchedule queue;
+  roztash::PolicyMac next{};
+  auto p = fixture();
+  std::strcpy(p.active[1].data(), B);
+  std::strcpy(p.health[1].data(), B);
+  p.active_count = p.health_count = 2;
+  p.lease_s = 90;
+  state.apply(p, 0); queue.sync(state, 0);
+  assert(queue.openIfDue(state, 5000));
+  assert(queue.next(state, 5000, next) && std::strcmp(next.data(), A) == 0);
+  queue.markOk(next, 5000);                     // A measured successfully
+  assert(queue.next(state, 5001, next) && std::strcmp(next.data(), B) == 0);
+  queue.markFailed(next);                       // B failed both attempts
+  assert(!queue.next(state, 5002, next));
+  // Next round: the failed band first, then the band measured successfully.
+  assert(queue.openIfDue(state, 10002));
+  assert(queue.next(state, 10002, next) && std::strcmp(next.data(), B) == 0);
+  assert(queue.next(state, 10003, next) && std::strcmp(next.data(), A) == 0);
+  assert(!queue.next(state, 10004, next));
+}
+
+static void removal_stays_removed_and_revoke_closes() {
+  roztash::PolicyState state;
+  roztash::HealthSchedule queue;
+  roztash::PolicyMac next{};
+  auto p = fixture();
+  std::strcpy(p.active[1].data(), B);
+  std::strcpy(p.health[1].data(), B);
+  p.active_count = p.health_count = 2;
+  p.lease_s = 90;
+  state.apply(p, 0); queue.sync(state, 0);
+  assert(queue.openIfDue(state, 5000));
+  // B leaves the policy mid-round; a later refresh that re-adds it must not bring it back.
+  p.health_count = 1; state.apply(p, 5001); queue.sync(state, 5001);
+  assert(queue.next(state, 5001, next) && std::strcmp(next.data(), A) == 0);
+  p.health_count = 2; state.apply(p, 5002); queue.sync(state, 5002);
+  assert(!queue.next(state, 5002, next));
+  assert(queue.openIfDue(state, 5002 + roztash::kRoundPauseMs));
+  state.revoke(); queue.sync(state, 20000);
+  assert(!queue.active() && !queue.next(state, 20000, next));
+}
+
+static void no_overlap_while_round_open() {
+  auto p = fixture(); p.lease_s = 90;
   roztash::PolicyState state; roztash::HealthSchedule queue; roztash::PolicyMac mac{};
   state.apply(p, 0); queue.sync(state, 0);
-  assert(queue.openIfDue(state, 1000));
-  assert(queue.next(state, 1000, mac));
+  assert(queue.openIfDue(state, 5000));
+  assert(queue.next(state, 5000, mac));
   state.apply(p, 30000); queue.sync(state, 30000);
-  assert(!queue.openIfDue(state, 30000)); // still finishing the previous job
-  assert(!queue.next(state, 30000, mac)); // close the completed snapshot
-  assert(queue.openIfDue(state, 30001));
-  assert(queue.generation() == 2);       // no burst of missed intervals
+  assert(!queue.openIfDue(state, 30000)); // round still open: no second round
+  assert(!queue.next(state, 30000, mac)); // close the round
+  assert(!queue.openIfDue(state, 30001)); // pause after it closed
+  assert(queue.openIfDue(state, 35000));
+  assert(queue.generation() == 2);
 }
 static void mqtt_packet_boundaries() {
   roztash::MqttPacketGuard guard;
@@ -157,8 +184,10 @@ static void mqtt_packet_boundaries() {
 int main() {
   lease_lifecycle();
   parser_boundaries();
-  sequential_windows();
-  no_overlap_when_overdue();
+  continuous_rounds_with_pause();
+  priority_failed_then_oldest_success();
+  removal_stays_removed_and_revoke_closes();
+  no_overlap_while_round_open();
   mqtt_packet_boundaries();
-  std::puts("policy_schedule_host_test: 5 suites PASS (lease, parser/capacity, queue, overrun, MQTT frame guard)");
+  std::puts("policy_schedule_host_test: 7 suites PASS (lease, parser/capacity, round pause, priority, removal, overlap, MQTT frame guard)");
 }
