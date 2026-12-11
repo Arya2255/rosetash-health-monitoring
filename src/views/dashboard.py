@@ -14,6 +14,9 @@ from layout import filter_row, flow, is_phone, list_card, page_scroll
 from components.common import card, pill, stat_card
 from components.employee_card import STATUS_ORDER, employee_card
 
+# فاصلهٔ تازه‌سازی داشبورد (ثانیه)
+DASHBOARD_REFRESH_S = 5
+
 FILTERS = [
     ("all", "همه"), ("danger", "اضطراری"), ("warn", "هشدار"),
     ("ok", "عادی"), ("off", "قطع اتصال"),
@@ -123,7 +126,7 @@ def dashboard_view(app):
 
     async def loop():
         while state.get("view") == "dashboard" and state.get("dashboard_gen") == generation:
-            await asyncio.sleep(2)
+            await asyncio.sleep(DASHBOARD_REFRESH_S)
             doc = await asyncio.to_thread(live_status)
             if state.get("view") != "dashboard" or state.get("dashboard_gen") != generation:
                 return
