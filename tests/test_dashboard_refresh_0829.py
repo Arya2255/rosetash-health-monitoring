@@ -21,7 +21,7 @@ EMP = {
     "mac": MAC, "registered": True, "name": "کارکن آزمایشی", "dept": "تولید",
     "status": "ok", "present": True, "last_seen_age_s": 7.0, "zone": "سالن",
     "health": {"state": "done", "n": 3, "avg": 83, "age_s": 8},
-    "vitals": {"battery": 80, "spo2": 98}, "issues": [],
+    "vitals": {"battery": 80, "spo2": 98, "battery_age_s": 4.0}, "issues": [],
 }
 EMP2 = dict(EMP, mac=MAC2, name="کارکن دوم", last_seen_age_s=3.0)
 
@@ -33,6 +33,20 @@ def walk(control):
         yield from walk(content)
     for child in getattr(control, "controls", []) or []:
         yield from walk(child)
+
+
+def _find_tag(control, tag):
+    if getattr(control, "data", None) == tag:
+        return control
+    children = list(getattr(control, "controls", None) or [])
+    content = getattr(control, "content", None)
+    if isinstance(content, ft.Control):
+        children.append(content)
+    for child in children:
+        found = _find_tag(child, tag)
+        if found is not None:
+            return found
+    return None
 
 
 def doc(*emps):
@@ -73,8 +87,9 @@ class DashboardRefreshTests(unittest.TestCase):
     def test_unchanged_employee_keeps_the_same_card_control(self):
         app, grid = self.build(doc(EMP, EMP2))
         before = {id(c) for c in grid.controls}
-        # سن رؤیت از ۷ به ۷٫۹ ثانیه می‌رود؛ متن نمایش همان «۷ ثانیه پیش» است
-        self.poll_once(app, doc(dict(EMP, last_seen_age_s=7.9), EMP2))
+        # سن‌های «چند ثانیه پیش» هر تازه‌سازی عوض می‌شوند؛ کارت نباید دوباره ساخته شود
+        self.poll_once(app, doc(dict(EMP, last_seen_age_s=7.9, health=dict(EMP["health"], age_s=13),
+                                     vitals=dict(EMP["vitals"], battery_age_s=9.0)), EMP2))
         after = {id(c) for c in grid.controls}
         self.assertEqual(len(grid.controls), 2)
         self.assertEqual(before, after)
@@ -86,11 +101,13 @@ class DashboardRefreshTests(unittest.TestCase):
         self.assertIsNot(grid.controls[0], first_card)
         self.assertIs(grid.controls[1], second_card)
 
-    def test_card_is_rebuilt_when_displayed_age_text_changes(self):
+    def test_seen_text_updates_in_place_and_card_is_kept(self):
         app, grid = self.build(doc(EMP))
         first = grid.controls[0]
         self.poll_once(app, doc(dict(EMP, last_seen_age_s=12.0)))
-        self.assertIsNot(grid.controls[0], first)
+        self.assertIs(grid.controls[0], first)
+        seen = _find_tag(first, "emp:seen")
+        self.assertEqual(seen.value, "۱۲ ثانیه پیش")
 
     def test_removed_employee_is_dropped_from_grid(self):
         app, grid = self.build(doc(EMP, EMP2))

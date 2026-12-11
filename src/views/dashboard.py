@@ -12,18 +12,37 @@ from theme import (
 )
 from data import live_status
 from layout import filter_row, flow, is_phone, list_card, page_scroll
-from components.common import card, pill, rel_age, stat_card
-from components.employee_card import STATUS_ORDER, employee_card
+from components.common import card, pill, stat_card
+from components.employee_card import STATUS_ORDER, employee_card, seen_text_for
 
 # فاصلهٔ تازه‌سازی داشبورد (ثانیه)
 DASHBOARD_REFRESH_S = 5
 
+def _strip_ages(value):
+    """سن‌های «چند ثانیه پیش» هر تازه‌سازی عوض می‌شوند؛ کارت به آن‌ها بستگی ندارد جز متن «آخرین دیده‌شدن»."""
+    if isinstance(value, dict):
+        return {k: _strip_ages(v) for k, v in value.items() if not str(k).endswith("age_s")}
+    if isinstance(value, list):
+        return [_strip_ages(v) for v in value]
+    return value
+
+
 def _card_sig(emp):
-    """امضای داده‌ای که کارت را می‌سازد؛ سن رؤیت با همان متنی که کارت نشان می‌دهد مقایسه می‌شود."""
-    view = dict(emp)
-    if "last_seen_age_s" in view:
-        view["last_seen_age_s"] = rel_age(view["last_seen_age_s"])
-    return json.dumps(view, sort_keys=True, default=str, ensure_ascii=False)
+    return json.dumps(_strip_ages(emp), sort_keys=True, default=str, ensure_ascii=False)
+
+
+def _find_tag(control, tag):
+    if getattr(control, "data", None) == tag:
+        return control
+    children = list(getattr(control, "controls", None) or [])
+    content = getattr(control, "content", None)
+    if isinstance(content, ft.Control):
+        children.append(content)
+    for child in children:
+        found = _find_tag(child, tag)
+        if found is not None:
+            return found
+    return None
 
 
 FILTERS = [
@@ -107,10 +126,14 @@ def dashboard_view(app):
             sig = _card_sig(e)
             hit = card_cache.get(key)
             if hit and hit[0] == sig:
-                ctl = hit[1]
+                ctl, seen_txt = hit[1], hit[2]
+                text = seen_text_for(e)
+                if seen_txt.value != text:
+                    seen_txt.value = text
             else:
                 ctl = employee_card(e, open_emp)
-                card_cache[key] = (sig, ctl)
+                seen_txt = _find_tag(ctl, "emp:seen")
+                card_cache[key] = (sig, ctl, seen_txt)
             cards.append(ctl)
             seen.add(key)
         for key in [k for k in card_cache if k not in seen]:
