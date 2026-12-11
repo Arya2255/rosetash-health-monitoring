@@ -216,6 +216,18 @@ def _photo_bytes(url):
         return None
 
 
+_AVATAR_BYTES: dict = {}
+
+
+def _cached_photo_bytes(url):
+    """بایت عکس را یک بار رمزگشایی می‌کند تا هر بازسازی کارت دوباره کار نکند."""
+    if url not in _AVATAR_BYTES:
+        if len(_AVATAR_BYTES) >= 300:
+            _AVATAR_BYTES.clear()
+        _AVATAR_BYTES[url] = _photo_bytes(url)
+    return _AVATAR_BYTES[url]
+
+
 def person_avatar(emp, r=19, fallback_bg="#E9EBEE", fg=TEXT_MAIN):
     """آواتار کارکن — عکس پرسنلی اگر باشد، وگرنه حرف اول نام.
 
@@ -225,7 +237,7 @@ def person_avatar(emp, r=19, fallback_bg="#E9EBEE", fg=TEXT_MAIN):
     if isinstance(emp, dict):
         url = photo_src(emp)
         if url:
-            raw = _photo_bytes(url)
+            raw = _cached_photo_bytes(url)
             if raw is not None:
                 return ft.CircleAvatar(radius=r, foreground_image_src=raw)
         name = emp.get("name")

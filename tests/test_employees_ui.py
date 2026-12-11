@@ -162,10 +162,21 @@ def image_controls(ctrl, out=None):
     return out
 
 
+def _as_data_uri(value):
+    """Avatars receive raw bytes since 0.8.20; compare them as the same data URI."""
+    if isinstance(value, bytes) and value.startswith(b"\x89PNG"):
+        return "data:image/png;base64," + base64.b64encode(value).decode("ascii")
+    return value
+
+
 def imgs(ctrl):
-    return [value for image in image_controls(ctrl)
-            for attr in ("src", "foreground_image_src", "background_image_src")
-            if isinstance(value := getattr(image, attr, None), str)]
+    out = []
+    for image in image_controls(ctrl):
+        for attr in ("src", "foreground_image_src", "background_image_src"):
+            value = _as_data_uri(getattr(image, attr, None))
+            if isinstance(value, str):
+                out.append(value)
+    return out
 
 
 def has_fixture_photo(ctrl):
@@ -337,7 +348,7 @@ check("پروفایل: کارت پروندهٔ پزشکی", norm("پروندهٔ
 check("پروفایل: بیماری زمینه‌ای", "فشار خون بالا" in pvals)
 check("پروفایل: داروی خاص", "آملودیپین" in pvals)
 check("پروفایل: عکس پرسنلی", has_fixture_photo(p4))
-check("پروفایل: دریافت عکس همان کارکن", len(photo_fetches) > fetches_before_profile)
+check("پروفایل: عکس همان کارکن از کش می‌آید (بدون درخواست تازه)", len(photo_fetches) == fetches_before_profile)
 check("پروفایل: عکس یکسان با فهرست", imgs(p4) == imgs(view))
 
 # ── ۴ب) پروفایل مچ‌بند ثبت‌نشده: دکمهٔ ثبت، بدون دکمهٔ حذف ──

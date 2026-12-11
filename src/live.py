@@ -484,6 +484,12 @@ def scan_local_ble(*, actor: str) -> tuple[bool, list[dict] | str]:
     return False, _ERROR_FA.get(error, error)
 
 
+# نشانی عکس شامل ?v=زمان‌بروزرسانی است، پس تغییر عکس خودبه‌خود کلید تازه می‌سازد.
+_PHOTO_CACHE: dict = {}
+_PHOTO_CACHE_MAX = 300
+_PHOTO_FAIL_TTL = 30.0  # شکست بارگذاری را ۳۰ ثانیه نگه می‌داریم تا UI هر بار منتظر نماند
+
+
 def photo_src(emp) -> str | None:
     """نشانی کامل عکس پرسنلی کارکن برای ft.Image — None یعنی عکسی نیست."""
     photo = emp.get("photo") if isinstance(emp, dict) else None
@@ -491,18 +497,32 @@ def photo_src(emp) -> str | None:
         return None
     if not str(photo).startswith("/api/photo/"):
         return None
+    key = str(photo)
+    # کارت داشبورد هر چند ثانیه بازسازی می‌شود؛ عکس را یک بار می‌گیریم و
+    # همان نتیجه را نگه می‌داریم تا هر بازسازی درخواست و چشمک سفید نداشته باشد.
+    now = time.monotonic()
+    hit = _PHOTO_CACHE.get(key)
+    if hit is not None:
+        value, stamp = hit
+        if value is not None or now - stamp < _PHOTO_FAIL_TTL:
+            return value
     # Fetch on the app host: a remote browser's localhost is another computer.
+    value = None
     try:
         import base64
-        with urllib.request.urlopen(BRIDGE + str(photo), timeout=3) as response:
+        with urllib.request.urlopen(BRIDGE + key, timeout=3) as response:
             mime = response.headers.get("Content-Type", "").split(";")[0]
             blob = response.read(1_600_001)
-        if mime not in ("image/png", "image/jpeg", "image/webp") or len(blob) > 1_600_000:
-            return None
-        return "data:" + mime + ";base64," + base64.b64encode(blob).decode("ascii")
+        if mime in ("image/png", "image/jpeg", "image/webp") and len(blob) <= 1_600_000:
+            value = "data:" + mime + ";base64," + base64.b64encode(blob).decode("ascii")
+        else:
+            applog.warning("عکس کارکن نوع یا اندازهٔ نامعتبر دارد")
     except Exception as exc:
         applog.warning("عکس کارکن بارگذاری نشد: %s", type(exc).__name__)
-        return None
+    if len(_PHOTO_CACHE) >= _PHOTO_CACHE_MAX:
+        _PHOTO_CACHE.clear()
+    _PHOTO_CACHE[key] = (value, now)
+    return value
 
 
 def save_band(doc: dict) -> tuple[bool, str]:
