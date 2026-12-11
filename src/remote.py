@@ -122,7 +122,11 @@ def save_api_token(raw: str) -> tuple[bool, str]:
         return False, "این شبیه توکن API کلادفلر نیست — دوباره کپی کنید"
     got, _res, err = _cf("/user/tokens/verify", token=tok)
     if not got:
-        return False, "کلادفلر این توکن را نپذیرفت — %s" % err
+        # توکن‌های نوع «حساب» با مسیر کاربر تأیید نمی‌شوند؛ یک بار با مسیر حساب هم سنجیده می‌شود
+        got2, _res2, err2 = _cf("/accounts", token=tok)
+        if not got2:
+            return False, "کلادفلر این توکن را نپذیرفت — %s" % (err2 or err)
+        applog.info("توکن از نوع حساب (Account) است و با مسیر حساب تأیید شد")
     _write(os.path.join(_home(), "rosetash-cf-api-token"), tok)
     applog.info("توکن API کلادفلر از داخل برنامه ذخیره شد")
     if _env("ROZTASH_CF_API_TOKEN", "ROSETASH_CF_API_TOKEN"):
@@ -153,11 +157,61 @@ def _save_config(doc: dict) -> None:
         pass
 
 
+_WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def _needed_perm(path: str, method: str) -> str:
+    """نام دسترسی‌ای که کلادفلر برای این مسیر می‌خواهد (برای پیام خطا 403)."""
+    rw = "Edit" if method in _WRITE_METHODS else "Read"
+    if "/access/" in path:
+        return "Account › Access: Apps and Policies › " + rw
+    if "/cfd_tunnel" in path:
+        return "Account › Cloudflare Tunnel › " + rw
+    if path.startswith("/zones"):
+        return "Zone › Zone › Read"
+    if path.startswith("/accounts"):
+        return "Account › Account Settings › Read"
+    return "دسترسی مربوط به این مسیر"
+
+
+def _cf_reason(status: int, method: str, path: str) -> str:
+    """علت خطا به زبان ساده — برای لاگ و پیام به کاربر."""
+    if status == 401:
+        return "توکن نامعتبر، منقضی یا ناقص کپی شده است"
+    if status == 403:
+        return ("توکن معتبر است ولی دسترسی «%s» را ندارد"
+                % _needed_perm(path, method))
+    if status == 404:
+        return "مسیر یا شناسه روی کلادفلر پیدا نشد (حساب یا تونل عوض شده؟)"
+    if status == 429:
+        return "کلادفلر تعداد درخواست‌ها را محدود کرده — کمی بعد دوباره"
+    if status >= 500:
+        return "خطای داخلی کلادفلر (%d) — بعداً دوباره" % status
+    return "پاسخ غیرمنتظرهٔ کلادفلر (%d)" % status
+
+
+def _cf_error_fields(raw: str) -> tuple[str, str]:
+    """کد و پیام خطای کلادفلر از بدنهٔ JSON (اگر باشد)."""
+    try:
+        doc = json.loads(raw or "")
+    except ValueError:
+        return "", ""
+    errs = doc.get("errors") if isinstance(doc, dict) else None
+    if errs and isinstance(errs[0], dict):
+        return str(errs[0].get("code") or ""), str(errs[0].get("message") or "")
+    return "", ""
+
+
 def _cf(path: str, method: str = "GET", body: dict | None = None,
         token: str = "") -> tuple[bool, object, str]:
-    """یک درخواست به API کلادفلر — نتیجه: (موفق، داده، پیام خطا)."""
+    """یک درخواست به API کلادفلر — نتیجه: (موفق، داده، علت خطای فارسی).
+
+    هر خطا با وضعیت HTTP، کد و پیام کلادفلر در لاگ می‌آید؛ توکن هیچ‌وقت
+    در لاگ یا پیام نمی‌آید.
+    """
     tok = token or _token()
     if not tok:
+        applog.warn("کلادفلر — توکن API پیدا نشد؛ «%s» انجام نشد", path)
         return False, {}, "توکن API کلادفلر تنظیم نشده است"
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(API + path, data=data, method=method)
@@ -165,22 +219,43 @@ def _cf(path: str, method: str = "GET", body: dict | None = None,
     req.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-            doc = json.loads(resp.read().decode("utf-8"))
+            status = resp.status
+            raw = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
+        status = exc.code
         try:
-            doc = json.loads(exc.read().decode("utf-8"))
-            errs = doc.get("errors") or []
-            msg = errs[0].get("message") if errs else str(exc)
+            raw = exc.read().decode("utf-8", "replace")
         except Exception:
-            msg = "%s %s" % (exc.code, exc.reason)
-        applog.error("کلادفلر — %s %s — %s", method, path, msg)
-        return False, {}, msg
-    except Exception as exc:
-        applog.error("کلادفلر — %s %s — %s", method, path, exc)
-        return False, {}, "اتصال به کلادفلر برقرار نشد"
+            raw = ""
+        code, cf_msg = _cf_error_fields(raw)
+        reason = _cf_reason(status, method, path)
+        applog.error("کلادفلر %s %s — HTTP %s — %s — کد خطا: %s — پیام کلادفلر: %s",
+                     method, path, status, reason, code or "-", cf_msg or "-")
+        return False, {}, reason + (" (%s)" % cf_msg if cf_msg else "")
+    except OSError as exc:
+        reason_obj = getattr(exc, "reason", exc)
+        if isinstance(exc, TimeoutError) or isinstance(reason_obj, TimeoutError):
+            why = "زمان انتظار تمام شد"
+        else:
+            why = "اینترنت یا دی‌ان‌اس کار نمی‌کند"
+        applog.error("کلادفلر %s %s — اتصال برقرار نشد — %s (%s)",
+                     method, path, why, type(reason_obj).__name__)
+        return False, {}, "اتصال به کلادفلر برقرار نشد — " + why
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        applog.error("کلادفلر %s %s — HTTP %s ولی پاسخ JSON نیست", method, path, status)
+        return False, {}, "پاسخ کلادفلر خوانده نشد"
+    if not isinstance(doc, dict):
+        applog.error("کلادفلر %s %s — ساختار پاسخ غیرمنتظره بود", method, path)
+        return False, {}, "پاسخ کلادفلر ساختار غیرمنتظره داشت"
     if not doc.get("success", True):
-        errs = doc.get("errors") or []
-        return False, doc, (errs[0].get("message") if errs else "خطای کلادفلر")
+        code, cf_msg = _cf_error_fields(raw)
+        applog.error("کلادفلر %s %s — HTTP %s — کلادفلر خطا برگرداند — کد خطا: %s — پیام: %s",
+                     method, path, status, code or "-", cf_msg or "-")
+        return False, doc, cf_msg or "کلادفلر خطا برگرداند"
+    if method in _WRITE_METHODS:
+        applog.info("کلادفلر %s %s — انجام شد (HTTP %s)", method, path, status)
     return True, doc.get("result") or {}, ""
 
 
@@ -272,39 +347,53 @@ def _run(args: list[str], timeout: int = 40) -> tuple[int, str]:
         return 1, str(exc)
 
 
-def tunnel_id() -> str:
-    """شناسهٔ تونل — از تنظیمات، یا با جست‌وجو در حساب."""
+def tunnel_id_detail() -> tuple[str, str]:
+    """شناسهٔ تونل و علت (اگر پیدا نشد). از تنظیمات، یا با جست‌وجو در حساب."""
     cfg = config()
     if cfg.get("tunnel_id"):
-        return cfg["tunnel_id"]
+        return cfg["tunnel_id"], ""
     acc = cfg.get("account_id")
     if not acc:
-        return ""
-    got, res, _ = _cf("/accounts/%s/cfd_tunnel" % acc)
+        return "", "شناسهٔ حساب کلادفلر در تنظیمات نیست"
+    got, res, err = _cf("/accounts/%s/cfd_tunnel" % acc)
+    if not got:
+        return "", "فهرست تونل‌های حساب گرفته نشد — %s" % err
+    for row in (res if isinstance(res, list) else []):
+        if row.get("name") == "rosetash-panel":
+            cfg["tunnel_id"] = row.get("id", "")
+            _save_config(cfg)
+            return cfg["tunnel_id"], ""
+    applog.info("تونل rosetash-panel هنوز در حساب نیست — ساخته می‌شود")
+    return "", ""
+
+
+def tunnel_id() -> str:
+    return tunnel_id_detail()[0]
+
+
+def tunnel_token_detail() -> tuple[str, str]:
+    """توکن تونل و علت خطا (اگر نبود). اول فایل کنار برنامه، بعد از حساب کلادفلر."""
+    t = _read(os.path.join(_home(), "rosetash-tunnel-token"))
+    if t:
+        return t, ""
+    cfg = config()
+    tid, err = tunnel_id_detail()
+    if not tid:
+        return "", err or "شناسهٔ تونل پیدا نشد"
+    if not cfg.get("account_id"):
+        return "", "شناسهٔ حساب کلادفلر در تنظیمات نیست"
+    got, res, err = _cf("/accounts/%s/cfd_tunnel/%s/token"
+                        % (cfg["account_id"], tid))
+    if got and isinstance(res, dict) and res.get("token"):
+        _write(os.path.join(_home(), "rosetash-tunnel-token"), res["token"])
+        return res["token"], ""
     if got:
-        for row in (res if isinstance(res, list) else []):
-            if row.get("name") == "rosetash-panel":
-                cfg["tunnel_id"] = row.get("id", "")
-                _save_config(cfg)
-                return cfg["tunnel_id"]
-    return ""
+        return "", "کلادفلر توکن تونل را خالی برگرداند"
+    return "", "گرفتن توکن تونل ناموفق — %s" % err
 
 
 def tunnel_token() -> str:
-    """توکن تونل — اول فایل کنار برنامه، بعد از حساب کلادفلر."""
-    t = _read(os.path.join(_home(), "rosetash-tunnel-token"))
-    if t:
-        return t
-    cfg = config()
-    tid = cfg.get("tunnel_id") or tunnel_id()
-    if tid and cfg.get("account_id"):
-        got, res, _ = _cf("/accounts/%s/cfd_tunnel/%s/token"
-                          % (cfg["account_id"], tid))
-        if got and isinstance(res, dict) and res.get("token"):
-            _write(os.path.join(_home(), "rosetash-tunnel-token"),
-                   res["token"])
-            return res["token"]
-    return ""
+    return tunnel_token_detail()[0]
 
 
 # ═══════════ تونل — سرویس دائمی یا فرایند خود برنامه ═══════════
@@ -660,8 +749,12 @@ def setup(progress=None) -> tuple[bool, str]:
     """راه‌اندازی کامل: پیش‌نیاز + تونل + سرویس + آدرس — به‌ترتیب امن.
 
     آدرس عمومی فقط وقتی باز می‌شود که قفل ورود ایمیل داشته باشد.
+    هر توقف در لاگ با نام مرحله و علت ثبت می‌شود.
     """
+    last = {"step": "شروع"}
+
     def note(msg):
+        last["step"] = msg
         applog.info("راه‌اندازی دسترسی از اینترنت — %s", msg)
         if progress:
             try:
@@ -669,6 +762,14 @@ def setup(progress=None) -> tuple[bool, str]:
             except Exception:
                 pass
 
+    ok, msg = _setup_steps(note)
+    if not ok:
+        applog.error("راه‌اندازی دسترسی از اینترنت متوقف شد — مرحلهٔ «%s» — %s",
+                     last["step"], msg)
+    return ok, msg
+
+
+def _setup_steps(note) -> tuple[bool, str]:
     note("بررسی توکن و تنظیمات همراه برنامه")
     cfg = ensure_config()
     if not cfg.get("ok"):
@@ -680,7 +781,9 @@ def setup(progress=None) -> tuple[bool, str]:
         return False, err
 
     note("ساخت/یافتن تونل")
-    tid = tunnel_id()
+    tid, terr = tunnel_id_detail()
+    if terr:
+        return False, "یافتن تونل ناموفق بود — %s" % terr
     if not tid:
         got, res, err = _cf(
             "/accounts/%s/cfd_tunnel" % cfg["account_id"], "POST",
@@ -695,10 +798,10 @@ def setup(progress=None) -> tuple[bool, str]:
         return False, "شناسهٔ تونل به دست نیامد"
 
     note("توکن تونل")
-    tok = tunnel_token()
+    tok, terr = tunnel_token_detail()
     if not tok:
-        return False, ("توکن تونل به دست نیامد — دسترسی Tunnel توکن API را "
-                       "بررسی کن")
+        return False, ("توکن تونل به دست نیامد — %s. دسترسی «Account › Cloudflare "
+                       "Tunnel › Read» را به توکن API بده" % (terr or "علت نامشخص"))
     _write(os.path.join(_home(), "rosetash-tunnel-token"), tok)
     _write(os.path.join(_home(), "rosetash-tunnel.env"),
            "TUNNEL_TOKEN=%s\n" % tok)

@@ -100,7 +100,7 @@ def _logic_gateway_card(g: dict):
         head_chips.append(_stage_chip("معلق: دستی در جریان", "#B4690E"))
     head = ft.Row([txt(g.get("label") or g.get("gw") or "—", size=14, font=FONT_B, color=INK,
                        expand=True)] + head_chips,
-                  spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True)
+                  spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER)
     lines = []
     scanning = g.get("scanning") or []
     lines.append(_pair("در حال اسکن (زمان‌بندی)",
@@ -119,7 +119,7 @@ def _logic_gateway_card(g: dict):
         rows.append(ft.Container(content=ft.Column([
             ft.Row([txt(q["name"], size=13, font=FONT_MED, color=INK, expand=True),
                     _stage_chip(q["stage_label"], STAGE_COLOR.get(q["stage"], TEXT_MUTED))],
-                   spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True),
+                   spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
             txt(q.get("detail") or "", size=11, font=FONT, color=TEXT_MUTED),
         ], spacing=3, tight=True),
             padding=ft.Padding.symmetric(vertical=6),
@@ -189,23 +189,37 @@ def _band_card(b: dict, now: float):
     ], spacing=8), pad=14)
 
 
-def _result_row(r: dict):
-    state_label, color = STATE_LABEL.get(r.get("state"), (r.get("state") or "—", TEXT_MUTED))
-    fail = FAIL_LABEL.get(r.get("fail") or "none", r.get("fail") or "—")
-    samples = fa_num(r.get("n")) if r.get("n") is not None else "—"
-    avg = fa_num(round(r["avg"])) if r.get("avg") is not None else "—"
-    return ft.Container(
-        content=ft.Row([
-            txt(_clock(r.get("ts")), size=12, font=FONT_MED, color=TEXT_MAIN, width=70),
-            txt(r.get("gw") or "—", size=12, font=FONT, color=TEXT_MAIN, width=110),
-            txt(r.get("mac") or "—", size=12, font=FONT, color=TEXT_MUTED, width=150),
-            txt(state_label, size=12, font=FONT_MED, color=color, width=90),
-            txt(fail, size=12, font=FONT, color=TEXT_MUTED, expand=True),
-            txt(f"نمونه {samples} / میانگین {avg}", size=11, font=FONT, color=TEXT_MUTED),
-        ], spacing=8, wrap=True),
-        padding=ft.Padding.symmetric(vertical=6),
-        border=ft.Border.only(bottom=ft.BorderSide(1, BORDER)),
+RESULT_COLUMNS = ("زمان", "گیت‌وی", "مچ‌بند", "وضعیت", "علت خطا", "نمونه / میانگین")
+
+
+def _results_table(results: list):
+    """نتیجهٔ اسکن‌ها به‌صورت جدول: هر ردیف یک اسکن، ستون‌ها ثابت، و اسکرول افقی روی موبایل."""
+    rows = []
+    for r in results:
+        state_label, color = STATE_LABEL.get(r.get("state"), (r.get("state") or "—", TEXT_MUTED))
+        fail = FAIL_LABEL.get(r.get("fail") or "none", r.get("fail") or "—")
+        samples = fa_num(r.get("n")) if r.get("n") is not None else "—"
+        avg = fa_num(round(r["avg"])) if r.get("avg") is not None else "—"
+        rows.append(ft.DataRow(cells=[
+            ft.DataCell(txt(_clock(r.get("ts")), size=12, font=FONT_MED, color=TEXT_MAIN)),
+            ft.DataCell(txt(r.get("gw") or "—", size=12, font=FONT, color=TEXT_MAIN)),
+            ft.DataCell(txt(r.get("mac") or "—", size=12, font=FONT, color=TEXT_MUTED)),
+            ft.DataCell(txt(state_label, size=12, font=FONT_MED, color=color)),
+            ft.DataCell(txt(fail, size=12, font=FONT, color=TEXT_MUTED)),
+            ft.DataCell(txt(f"{samples} / {avg}", size=12, font=FONT, color=TEXT_MUTED)),
+        ]))
+    table = ft.DataTable(
+        columns=[ft.DataColumn(txt(h, size=12, font=FONT_B, color=INK)) for h in RESULT_COLUMNS],
+        rows=rows,
+        column_spacing=22,
+        horizontal_margin=12,
+        heading_row_color="#F1F2F4",
+        data_row_min_height=38,
+        horizontal_lines=ft.BorderSide(1, BORDER),
+        border=ft.Border.all(1, BORDER),
+        border_radius=8,
     )
+    return ft.Row([table], scroll=ft.ScrollMode.AUTO)
 
 
 def scan_board_view(app):
@@ -221,14 +235,12 @@ def scan_board_view(app):
         bgcolor="#F1F2F4", border_radius=999,
         padding=ft.Padding.symmetric(horizontal=12, vertical=5),
     )
-    header = ft.Row([
-        ft.Column([
-            txt("جدول اسکن مچ‌بندها", size=22 if not phone else 18, font=FONT_B, color=INK),
-            txt("کدام مچ‌بند به کدام گیت‌وی وصل است، هر گیت‌وی چه اسکن‌هایی دارد، و نتیجهٔ هر کدام",
-                size=12, font=FONT, color=TEXT_MUTED),
-        ], spacing=2, expand=True),
+    header = ft.Column([
+        txt("جدول اسکن مچ‌بندها", size=22 if not phone else 18, font=FONT_B, color=INK),
+        txt("کدام مچ‌بند به کدام گیت‌وی وصل است، هر گیت‌وی چه اسکن‌هایی دارد، و نتیجهٔ هر کدام",
+            size=12, font=FONT, color=TEXT_MUTED),
         mode_chip,
-    ], vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True, spacing=12)
+    ], spacing=8, horizontal_alignment=ft.CrossAxisAlignment.START)
 
     note = txt(
         "«در حال اسکن» فقط با فرم‌ور جدید (رویداد شروع اسکن) دیده می‌شود. با فرم‌ور فعلی "
@@ -275,7 +287,7 @@ def scan_board_view(app):
             txt("همهٔ دستبندهای برنامه در دید مالک‌شان هستند.", size=12, font=FONT,
                 color=TEXT_MUTED)]
         results = doc.get("results") or []
-        results_col.controls = [_result_row(r) for r in results] or [
+        results_col.controls = [_results_table(results)] if results else [
             txt("هنوز نتیجه‌ای ثبت نشده است.", size=13, font=FONT, color=TEXT_MUTED)]
 
     def _section(title: str, body):

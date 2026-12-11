@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import flet as ft  # noqa: E402
+from theme import DANGER_BG  # noqa: E402
 import views.dashboard as dashboard  # noqa: E402
 
 MAC = "aa:bb:cc:dd:ee:01"
@@ -94,12 +95,15 @@ class DashboardRefreshTests(unittest.TestCase):
         self.assertEqual(len(grid.controls), 2)
         self.assertEqual(before, after)
 
-    def test_changed_employee_gets_a_new_card_and_others_stay(self):
+    def test_changed_employee_updates_in_place_and_others_stay(self):
         app, grid = self.build(doc(EMP, EMP2))
         first_card, second_card = grid.controls[0], grid.controls[1]
         self.poll_once(app, doc(dict(EMP, status="danger"), EMP2))
-        self.assertIsNot(grid.controls[0], first_card)
+        # کارت تغییر کرده هم همان کنترل قبلی می‌ماند و درجا به‌روز می‌شود؛
+        # بازسازی کارت، عکس پروفایل را دوباره می‌سازد و لحظه‌ای سفید می‌کند.
+        self.assertIs(grid.controls[0], first_card)
         self.assertIs(grid.controls[1], second_card)
+        self.assertEqual(first_card.bgcolor, DANGER_BG)
 
     def test_seen_text_updates_in_place_and_card_is_kept(self):
         app, grid = self.build(doc(EMP))

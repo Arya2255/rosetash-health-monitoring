@@ -119,7 +119,8 @@ def dashboard_view(app):
         if query:
             rows = [e for e in rows if query in str(e.get("name") or "").casefold()]
         rows = sorted(rows, key=lambda e: STATUS_ORDER.get(e.get("status"), 3))
-        # کارت‌های بدون تغییر همان کنترل قبلی را نگه می‌دارند؛ بازسازی همه کارت‌ها هر چند ثانیه لرزش و سفیدی عکس می‌آورد
+        # کارت هر کارکن یک بار ساخته می‌شود و بعد «درجا» به‌روز می‌شود؛
+        # عکس پروفایل هیچ‌وقت دوباره ساخته نمی‌شود تا لحظه‌ای سفید نشود.
         cards, seen = [], set()
         for e in rows:
             key = str(e.get("mac") or e.get("name") or id(e))
@@ -131,9 +132,13 @@ def dashboard_view(app):
                 if seen_txt.value != text:
                     seen_txt.value = text
             else:
-                ctl = employee_card(e, open_emp)
-                seen_txt = _find_tag(ctl, "emp:seen")
-                card_cache[key] = (sig, ctl, seen_txt)
+                if hit:
+                    ctl, seen_txt = hit[1], hit[2]
+                    hit[3](e)  # به‌روزرسانی درجا — بدون ساختن دوبارهٔ کارت
+                else:
+                    ctl = employee_card(e, open_emp)
+                    seen_txt = _find_tag(ctl, "emp:seen")
+                card_cache[key] = (sig, ctl, seen_txt, ctl._apply)
             cards.append(ctl)
             seen.add(key)
         for key in [k for k in card_cache if k not in seen]:

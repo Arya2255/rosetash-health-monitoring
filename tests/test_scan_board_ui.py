@@ -51,6 +51,15 @@ def texts(ctrl, out=None):
     if isinstance(controls, list):
         for c in controls:
             texts(c, out)
+    # جدول نتیجه‌ها: DataTable.columns/rows، DataRow.cells، DataColumn.label
+    for attr in ("columns", "rows", "cells"):
+        items = getattr(ctrl, attr, None)
+        if isinstance(items, list):
+            for c in items:
+                texts(c, out)
+    label = getattr(ctrl, "label", None)
+    if label is not None and not isinstance(label, str):
+        texts(label, out)
     content = getattr(ctrl, "content", None)
     if isinstance(content, str):
         out.append(content)
