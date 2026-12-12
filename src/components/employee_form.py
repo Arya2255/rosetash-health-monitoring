@@ -215,7 +215,9 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
     year_keys = [str(y) for y in range(jy_now - _BIRTH_OLDEST,
                                        jy_now - _BIRTH_YOUNGEST + 1)]
     cur_birth = None
-    if emp.get("age"):
+    if emp.get("birth_year") and str(emp["birth_year"]) in year_keys:
+        cur_birth = str(emp["birth_year"])  # منبع حقیقت: سال تولد ذخیره‌شده
+    elif emp.get("age"):
         try:
             cand = str(int(jy_now - int(emp["age"])))
             if cand in year_keys:
@@ -413,6 +415,7 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
             "mac": mac_val, "name": name,
             "company": (company_f.value or "").strip(),
             "age": age_val,
+            "birth_year": birth_dd.value if birth_dd.value in year_keys else "",
             "dept": (dept_f.value or "").strip(),
             "line": (line_f.value or "").strip(),
             "role": (role_f.value or "").strip(),

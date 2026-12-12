@@ -260,7 +260,7 @@ def db() -> sqlite3.Connection:
                              ("scan_resume_at", "REAL"),
                              ("schedule_updated_by", "TEXT"),
                              ("schedule_updated_at", "REAL"),
-                             ("bale_id", "INTEGER")):
+                             ("bale_id", "INTEGER"), ("birth_year", "INTEGER")):
             if col not in cols:
                 _db.execute(f"ALTER TABLE employees ADD COLUMN {col} {coltype}")
         gcols = {r[1] for r in _db.execute("PRAGMA table_info(gateway_registry)")}
@@ -836,6 +836,11 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
                 return False, "invalid age"
             if not 1 <= age_new <= 120:
                 return False, "invalid age"
+    # سال تولد شمسی (منبع حقیقت)؛ "" یا نامعتبر → پاک‌کردن، غایب → دست‌نخورده
+    birth_new = None
+    if "birth_year" in doc:
+        raw_by = str(doc.get("birth_year") or "").strip()
+        birth_new = int(raw_by) if raw_by.isdigit() and 1300 <= int(raw_by) <= 1500 else 0
 
     now = time.time()
     with _lock:
@@ -883,6 +888,8 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
              pick("conditions"), pick("medications"), photo_val,
              pick("company"), pick("line"), age_val, schedule_val, paused,
              pause_by, pause_at, resume_at, schedule_by, schedule_at, now, now))
+        if birth_new is not None:
+            c.execute("UPDATE employees SET birth_year=? WHERE mac=?", (birth_new or None, mac))
         if "staff_group" in doc:
             c.execute("UPDATE employees SET staff_group=? WHERE mac=?", (doc["staff_group"], mac))
         if bale_new is not None:
@@ -2028,7 +2035,9 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
     if (health and health.get("state") == "done"
             and health.get("wearing") is False):
         issues.append("not_wearing")
-    if (health and health.get("state") != "done"
+    # تلاش ۱ ناموفق فقط اطلاع است؛ هشدار measure_fail فقط برای شکست نهایی (تلاش ۲).
+    retrying = bool(attempt and attempt.get("attempt") == 1 and attempt.get("result") == "fail")
+    if (health and health.get("state") != "done" and not retrying
             and str(health.get("fail") or "none") != "none"):
         issues.append("measure_fail")
     danger = ((spo2 is not None and spo2 < th["spo2_danger"])
@@ -2227,6 +2236,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "company": e["company"] if e else None,
             "line": e["line"] if e else None,
             "age": (e["age"] if (e is not None and e["age"]) else None),
+            "birth_year": (e["birth_year"] if (e is not None and e["birth_year"]) else None),
             "conditions": e["conditions"] if e else None,
             "medications": e["medications"] if e else None,
             "band_label": ((breg[mac]["label"] or None)
