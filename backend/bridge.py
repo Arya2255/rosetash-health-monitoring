@@ -643,6 +643,18 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
                     "seen_at=excluded.seen_at, address_type=excluded.address_type "
                     "WHERE excluded.seen_at >= bands.seen_at",
                     (mac, gw, b.get("rssi"), observed_at, b.get("address_type")))
+            # مچ‌بندی که گیت‌وی به آن وصل است (اندازه‌گیری سلامت) تبلیغ نمی‌کند،
+            # پس از ۶۰ ثانیه از فهرست حضور می‌افتاد و «قطع اتصال» نشان داده می‌شد.
+            # اتصال فعلی خودش دلیل حضور است: زمان دیدنش را تازه می‌کنیم.
+            connected = _norm_mac(doc.get("connected_mac")) if doc.get("connected_mac") else ""
+            if (connected and _valid_mac(connected) and connected not in {a["mac"] for a in accepted}
+                    and _mac_scan_eligible(c, connected, ts)
+                    and _mac_data_visible(c, connected, ts, ts, presence=True)):
+                c.execute("UPDATE band_observations SET seen_at=? WHERE mac=? AND gw=? AND seen_at<?",
+                          (ts, connected, gw, ts))
+                c.execute("UPDATE bands SET gw=?, seen_at=? WHERE mac=? AND seen_at<?",
+                          (gw, ts, connected, ts))
+                accepted.append({"mac": connected, "rssi": None, "age_ms": 0, "connected": True})
             c.execute("INSERT INTO events(ts,gw,kind,mac,payload) VALUES(?,?,?,?,?)",
                       (ts, gw, "presence", None,
                        json.dumps({"bands": accepted}, ensure_ascii=False)))
