@@ -1,0 +1,55 @@
+# Multi-gateway: API for the Flet UI
+
+Status: backend and firmware parts are in `feature/multi-gateway`. Nothing here is wired to the
+pages or to the bridge yet, and nothing has run on hardware.
+
+## 1. Python API (`src/multi_gateway.py`, pure, no UI)
+
+| Name | Use in the UI |
+|---|---|
+| `clamp_rssi_period(seconds)` | Value for the RSSI period setting. Default 10, minimum 1, raises `ValueError` below 1. |
+| `clamp_max_conn(requested, build_cap)` | Value for the per-gateway connection cap. Default 10; clamped to the build cap (currently 3). |
+| `MOVE_ALERT_COUNT`, `HYSTERESIS_DB`, `HYSTERESIS_ROUNDS` | Defaults for the move-alert threshold (3), hysteresis (6 dB, 3 rounds). |
+| `MoveCounter(threshold)` | `record(macs)` returns bands that just reached the alert threshold (once each). |
+| `SampleBook(window_s)` | `add(gw, mac, rssi, t_s)`, `median(gw, mac, now)`, `gateways_seeing(mac, now)`. |
+| `Assigner(cap, ...)` | `assign(macs, medians, busy_gateways)` returns `Assignment(by_band, unassigned, moves)`. |
+| `plan_round(medians, gateways, cap)` | Per-gateway band lists for one round. |
+| `assign_payload(round_no, macs, valid_s)` | Body for `roztash/<gw>/assign`. Raises `ValueError` on bad input. |
+| `RoundCollector(round_no, gateways, started_s, deadline_s)` | `record(round, gw, {mac: outcome}, now)`, `closed(now)`, `summary(now)`. |
+| `position_estimate(sightings, last_known, last_known_at_s)` | Map point. `quality` is `ok`, `low` (one gateway) or `stale` (none seen, last known). |
+| `weight(rssi)` | `10^(rssi/10)`. |
+
+Round summary (`RoundCollector.summary`):
+
+```json
+{"round": 7, "closed": true, "timed_out": false, "missing_gateways": [],
+ "outcome_counts": {"ok": 5, "connect_failed": 1}, "bands": {"aa:bb:...": "ok"}}
+```
+
+## 2. MQTT topics (per gateway, `roztash/<gw>/...`)
+
+| Topic | Direction | Body | Notes |
+|---|---|---|---|
+| `settings` | app → gateway | `{"rssi_period_s":10,"max_conn":10}` | Gateway replies with `settings_applied` (effective `max_conn` is in the detail) or `settings_error`. |
+| `assign` | app → gateway | `{"v":1,"round":N,"valid_s":S,"macs":[...]}` | Not retained. Gateway replies `assign_applied` or `assign_error`. Expired or missing assignment means the full list. |
+| `presence` | gateway → app | `bands`, `samples` (`mac`, `rssi`, `age_ms`), `dropped` | Samples are sent once per RSSI period. |
+| `health` | gateway → app | `fail`, `reason` | `reason` is one of `connect_failed`, `measure_timeout`, `not_worn`, `policy_blocked`, `unknown`. |
+| `status` | gateway → app | `gas_detected`, temperature, humidity | Gas changes are sent at once. |
+| `event` | gateway → app | `type`, `mac`, `detail` | Includes `assign_applied`, `settings_applied`, and errors. |
+
+## 3. Alerts the UI should show
+
+- **Not seen:** `unassigned` with reason `not_seen` (from `Assignment`) or `measure_unavailable` event.
+- **Not worn:** `reason = not_worn` in health.
+- **Connect failed:** `reason = connect_failed`.
+- **Moved too often:** a band returned by `MoveCounter.record`.
+- **Gas:** `gas_detected` in status (immediate).
+
+Gas and temperature alerts are not part of the measurement round.
+
+## 4. Not yet connected (needs bridge and UI work)
+
+- The bridge does not send `settings` or `assign` yet, and does not feed `SampleBook` from `presence.samples`.
+- No page uses these functions yet.
+- Firmware cannot measure several bands at once (one job at a time). `assign` only narrows which bands run, one after another.
+- The 10-connection build is not available: the precompiled ESP32 BT libraries limit it to 3 connections.
