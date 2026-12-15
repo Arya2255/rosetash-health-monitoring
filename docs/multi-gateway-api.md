@@ -54,7 +54,7 @@ Gas and temperature alerts are not part of the measurement round.
 - **Rounds:** one round runs back to back. Deadline = `health_interval_s` (the health window). Each gateway gets `roztash/<gw>/assign` with `valid_s = min(health_interval_s, 600)`. Gateways with no bands get an empty list.
 - **Outcomes:** a band's `health` result counts only if the band was assigned to that gateway and the message is not a manual one (`request_id`). Gateways that sent nothing by the deadline are listed as `silent_gateways`; assigned bands without a result are `unknown`.
 - **Round closes only at the deadline.** The firmware does not yet send a per-round "done" event, so the round cannot close early.
-- **HTTP:** `GET /api/multi-gateway/settings` returns `settings`, `effective` (cap after the build limit), `round_deadline_s`, `round` and `last` (last round summary). `POST` the same path with the four settings and `actor` (needs the same role as monitoring settings). Errors return 400, or 403 for `forbidden`.
+- **HTTP:** `GET /api/multi-gateway/settings` returns `settings`, `effective` (cap after the build limit), `round_deadline_s`, `round`, `now_s` (server clock, seconds), `samples` (current window: `{gw, mac, rssi, t_s}`, same clock as `now_s`) and `last` (last round summary, including `assignment`: `{gw: [mac, ...]}`, and `unassigned`). `POST` the same path with the four settings and `actor` (needs the same role as monitoring settings). Errors return 400, or 403 for `forbidden`.
 
 ## 5. Not yet connected
 

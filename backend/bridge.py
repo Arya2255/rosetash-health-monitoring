@@ -2158,10 +2158,12 @@ def _mg_effective() -> tuple[mg_rounds.Effective, int]:
 
 def multi_gateway_settings() -> dict:
     eff, interval = _mg_effective()
+    now = time.time()
     with _mg_lock:
         round_state = {"round": _mg.round_no, "open": _mg.active is not None,
                        "last": _mg.last_summary}
-    return {"ok": True,
+        samples = _mg.book.window(now)
+    return {"ok": True, "now_s": now, "samples": samples,
             "settings": {"rssi_period_s": eff.rssi_period_s,
                          "max_conn": eff.max_conn_requested,
                          "move_alert_count": eff.move_alert_count,

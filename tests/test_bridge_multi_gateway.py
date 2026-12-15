@@ -37,7 +37,7 @@ def test_defaults_and_effective_cap():
     doc = bridge.multi_gateway_settings()
     assert doc["settings"] == {"rssi_period_s": 10, "max_conn": 10,
                                "move_alert_count": 3, "move_hysteresis_db": 6.0}
-    assert doc["effective"] == {"max_conn": 3, "build_cap": 3}  # سقف بیلد فعلی
+    assert doc["effective"] == {"max_conn": 10, "build_cap": 10}  # سقف بیلد با کتابخانه‌های ۱۰تایی
     assert doc["round_deadline_s"] == 600
 
 
@@ -55,7 +55,7 @@ def test_settings_write_requires_role_and_validates():
         assert (ok, err) == (True, "")
     doc = bridge.multi_gateway_settings()
     assert doc["settings"]["rssi_period_s"] == 2 and doc["settings"]["move_alert_count"] == 2
-    assert doc["effective"]["max_conn"] == 3
+    assert doc["effective"]["max_conn"] == 10
     # برگرداندن به پیش‌فرض برای تست‌های بعدی
     with patch.object(bridge, "get_role", side_effect=_role):
         bridge.set_multi_gateway_settings({"actor": OWNER, "rssi_period_s": 10, "max_conn": 10,
@@ -69,6 +69,16 @@ def test_presence_samples_reach_sample_book_and_plain_bands_do_not():
         "samples": [{"mac": A, "rssi": -52, "age_ms": 0}, {"mac": A, "rssi": 3, "age_ms": 0}]}),
         recv_ts=NOW)
     assert bridge._mg.book.median("gw1", A, NOW) == -52.0  # مقدار مثبت نادیده گرفته شد
+
+
+def test_settings_view_exposes_clock_and_window_samples():
+    _fresh()
+    bridge._mg.book.window_s = 30.0
+    bridge._mg.book.add("gw1", A, -55.0, bridge.time.time() - 1)
+    doc = bridge.multi_gateway_settings()
+    assert abs(doc["now_s"] - bridge.time.time()) < 5
+    assert [(s["gw"], s["mac"], s["rssi"]) for s in doc["samples"]] == [("gw1", A, -55.0)]
+    assert doc["last"] is None and doc["open"] is False
 
 
 def test_tick_publishes_settings_and_assignments_then_closes_by_deadline():
@@ -93,7 +103,7 @@ def test_tick_publishes_settings_and_assignments_then_closes_by_deadline():
         assign = {t: p for t, p in sent if t.endswith("/assign")}
         assert assign["roztash/gw1/assign"] == {"v": 1, "round": 1, "valid_s": 600, "macs": [A]}
         assert assign["roztash/gw2/assign"]["macs"] == [B]
-        assert all(p == {"rssi_period_s": 10, "max_conn": 3} for t, p in sent if t.endswith("/settings"))
+        assert all(p == {"rssi_period_s": 10, "max_conn": 10} for t, p in sent if t.endswith("/settings"))
 
         # دور باز است: تیک دوم نباید دور جدید باز کند
         sent.clear()

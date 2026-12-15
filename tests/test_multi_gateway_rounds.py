@@ -139,6 +139,19 @@ def test_finish_closes_round_and_reports_silent_gateway_and_missing_result():
     assert r.active is None
 
 
+def test_last_summary_carries_assignment_and_window_lists_fresh_samples():
+    r = _runner_with([("gw1", A, -50), ("gw2", B, -60)])
+    r.start_round(100.0, [A, B], ["gw1", "gw2"], _eff(), valid_s=60, deadline_s=60)
+    r.note_heard("gw1", 110.0)
+    r.note_heard("gw2", 110.0)
+    s = r.finish_if_due(160.0)
+    assert s["assignment"] == {"gw1": [A], "gw2": [B]}
+    assert r.last_summary is s
+    old = r.book.window(110.0)
+    assert {(x["gw"], x["mac"]) for x in old} == {("gw1", A), ("gw2", B)}
+    assert r.book.window(10_000.0) == []  # نمونه‌های قدیمی بیرون پنجره
+
+
 def test_late_health_after_deadline_is_dropped():
     r = _runner_with([("gw1", A, -50)])
     r.start_round(100.0, [A], ["gw1"], _eff(), valid_s=60, deadline_s=60)

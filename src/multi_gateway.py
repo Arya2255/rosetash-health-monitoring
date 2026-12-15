@@ -71,6 +71,16 @@ class SampleBook:
             else:
                 del self._samples[key]
 
+    def window(self, now_s: float) -> list[dict]:
+        """نمونه‌های داخل پنجره برای نمایش: {gw, mac, rssi, t_s}."""
+        cutoff = now_s - self.window_s
+        out = []
+        for (gw, mac), items in sorted(self._samples.items()):
+            for t_s, rssi in items:
+                if t_s >= cutoff:
+                    out.append({"gw": gw, "mac": mac, "rssi": rssi, "t_s": t_s})
+        return out
+
     def median(self, gw: str, mac: str, now_s: float) -> float | None:
         """میانهٔ نمونه‌های تازهٔ داخل پنجره؛ اگر نمونه‌ای نباشد None."""
         cutoff = now_s - self.window_s

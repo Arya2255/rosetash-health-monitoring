@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import multi_gateway as mg
 
 # باید با kBuildMaxConn در firmware/gateway/config.h یکی باشد.
-FIRMWARE_BUILD_MAX_CONN = 3
+FIRMWARE_BUILD_MAX_CONN = 10
 MAX_REQUEST_CONN = 10
 SETTING_DEFAULTS = {
     "rssi_period_s": str(mg.DEFAULT_RSSI_PERIOD_S),
@@ -196,6 +196,7 @@ class RoundRunner:
         summary["unassigned"] = dict(r.unassigned)
         summary["move_alerts"] = list(r.move_alerts)
         summary["assigned_counts"] = {gw: len(macs) for gw, macs in r.assignment.items()}
+        summary["assignment"] = {gw: list(macs) for gw, macs in r.assignment.items()}
         self.last_summary = summary
         self.active = None
         return summary
