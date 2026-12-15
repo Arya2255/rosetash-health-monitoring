@@ -47,6 +47,7 @@ import signal
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import applog
@@ -839,6 +840,40 @@ def setup(progress=None) -> tuple[bool, str]:
     return ok, msg
 
 
+def dns_route(cfg: dict, tid: str) -> tuple[bool, str]:
+    """رکورد CNAME آدرس پنل را به تونل وصل می‌کند، فقط با توکن API.
+
+    دستور cloudflared tunnel route dns به فایل cert.pem نیاز دارد که روی
+    این رایانه نیست؛ پس رکورد مستقیم از API ساخته یا به‌روز می‌شود.
+    """
+    zone_id = cfg.get("zone_id") or ""
+    host = cfg.get("host") or ""
+    if not zone_id or not host or not tid:
+        return False, "شناسهٔ زون، آدرس یا تونل کامل نیست"
+    want = "%s.cfargotunnel.com" % tid
+    got, rows, err = _cf("/zones/%s/dns_records?type=CNAME&name=%s"
+                         % (zone_id, urllib.parse.quote(host)))
+    if not got:
+        return False, err or "خواندن رکورد DNS ناموفق بود"
+    record = next((r for r in (rows if isinstance(rows, list) else [])
+                   if r.get("name") == host), None)
+    if record and record.get("content") == want and record.get("proxied"):
+        applog.info("رکورد DNS پنل از قبل درست است")
+        return True, ""
+    body = {"type": "CNAME", "name": host, "content": want,
+            "proxied": True, "ttl": 1}
+    if record:
+        got, _, err = _cf("/zones/%s/dns_records/%s" % (zone_id, record.get("id")),
+                          "PUT", body)
+    else:
+        got, _, err = _cf("/zones/%s/dns_records" % zone_id, "POST", body)
+    if not got:
+        applog.error("ثبت رکورد DNS از API ناموفق — %s", err)
+        return False, err or "ثبت رکورد DNS ناموفق بود"
+    applog.info("رکورد DNS پنل از API ثبت شد")
+    return True, ""
+
+
 def _setup_steps(note) -> tuple[bool, str]:
     note("بررسی توکن و تنظیمات همراه برنامه")
     cfg = ensure_config()
@@ -890,11 +925,9 @@ def _setup_steps(note) -> tuple[bool, str]:
         return True, ("راه‌اندازی انجام شد — برای باز شدن آدرس، اول ایمیل "
                       "ادمین را در همین صفحه اضافه کن")
     note("اتصال مسیر پنل به تونل")
-    code, out = _run(["--no-autoupdate", "tunnel", "route", "dns", tid,
-                      cfg["host"]], timeout=60)
-    if code != 0 and "already" not in out.lower():
-        applog.error("ثبت رکورد DNS ناموفق — %s", out.strip()[-200:])
-        return True, "راه‌اندازی انجام شد ولی ثبت آدرس ناموفق بود — بعداً دوباره امتحان کن"
+    dns_ok, dns_msg = dns_route(cfg, tid)
+    if not dns_ok:
+        return True, "راه‌اندازی انجام شد ولی ثبت آدرس ناموفق بود — %s" % dns_msg
     note("بررسی پایانی")
     if not svc_ok:
         applog.info("سرویس دائمی فعال نشد — %s", svc_msg)

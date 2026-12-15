@@ -479,14 +479,14 @@ def settings_view(app):
                 app.render()
             return _do
 
-        def _net_copy(e=None):
+        async def _net_copy(e=None):
             url = rs.get("url") or ""
             try:
                 svc = getattr(app.page, "services", None)
                 if svc is not None and url:
                     clip = ft.Clipboard()
                     svc.append(clip)
-                    clip.set(url)
+                    await clip.set(url)
                     app.snack("آدرس کپی شد")
                 else:
                     app.snack("کپی خودکار ممکن نشد — آدرس را دستی انتخاب کن")

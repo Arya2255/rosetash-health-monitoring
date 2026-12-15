@@ -83,7 +83,7 @@ def _nav_column(active, on_nav, alert_count=0, *, role=""):
 
     brand = ft.Column([
         ft.Image(src="logo-white.png", height=30, fit=ft.BoxFit.CONTAIN),
-        txt("پایش سلامت کارکنان", size=13, font=FONT_B, color=WHITE),
+        txt("ایمنی و پایش سلامت کارکنان", size=13, font=FONT_B, color=WHITE),
         txt("کارخانه رزتاش", size=10, font=FONT, color=SIDE_MUTED),
     ], spacing=6, horizontal_alignment=ft.CrossAxisAlignment.CENTER)
 
