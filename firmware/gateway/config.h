@@ -4,8 +4,10 @@
 
 #include <Arduino.h>
 
-// Upper bound for simultaneous BLE connections in this build. Must match
-// CONFIG_BT_NIMBLE_MAX_CONNECTIONS. The app may request less, never more.
+// Upper bound for simultaneous BLE connections in this build. The real limit is
+// set by the precompiled ESP32 BT libraries (CONFIG_BT_NIMBLE_MAX_CONNECTIONS=3,
+// CONFIG_BT_CTRL_BLE_MAX_ACT=6). Raising it needs rebuilt libraries, not a sketch
+// edit. The app may request less, never more.
 constexpr uint8_t kBuildMaxConn = 3;
 
 struct GatewayConfig {

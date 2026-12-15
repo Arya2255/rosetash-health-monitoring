@@ -29,7 +29,7 @@
 #include "discovery.h"
 #include "broker_discovery_retry.h"
 
-const char* kFwVersion = "0.6.0-multi-gateway";
+const char* kFwVersion = "0.6.1-multi-gateway";
 
 // ── سیم‌بندی ──
 // W5500 از پین‌های ۹ تا ۱۳ استفاده می‌کند. سه ماژول زیر روی پین‌های آزاد:
@@ -388,6 +388,23 @@ void loop() {
           fabsf(dht_humidity - prev_h) >= 0.05f) {
         mqtt.requestStatusPublish();
       }
+    }
+  }
+
+  // B1) گاز: خوانش هر ۲۰۰ میلی‌ثانیه، مستقل از BLE و پنجرهٔ سلامت. با هر
+  // تغییر وضعیت، status فوری می‌رود تا هشدار گاز منتظر ۶۰ ثانیه نماند.
+  static uint32_t last_gas_poll_ms = 0;
+  static bool gas_state_known = false;
+  static bool gas_state = false;
+  if (uint32_t(now - last_gas_poll_ms) >= 200) {
+    last_gas_poll_ms = now;
+    const bool g = readGasDetected();
+    if (!gas_state_known || g != gas_state) {
+      gas_state_known = true;
+      gas_state = g;
+      mqtt.setGasDetected(g);
+      mqtt.requestStatusPublish();
+      Serial.printf("[gw] gas %s\n", g ? "detected" : "clear");
     }
   }
 
