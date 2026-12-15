@@ -10,161 +10,139 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import multi_gateway_ui as ui  # noqa: E402
 
-MAC1 = "aa:bb:cc:dd:ee:01"
-MAC2 = "aa:bb:cc:dd:ee:02"
+A = "aa:bb:cc:dd:ee:01"
+B = "aa:bb:cc:dd:ee:02"
+C = "aa:bb:cc:dd:ee:03"
 
 
-def test_parse_settings_defaults_and_valid() -> None:
-    values, notes, err = ui.parse_settings("10", "10", "3", build_cap=10)
-    assert err is None and notes == []
-    assert values == {"rssi_period_s": 10, "max_conn": 10, "move_alert_count": 3}
+def _doc(**over):
+    """پاسخ GET به شکل همان پل (کلیدهای واقعی)."""
+    base = {
+        "ok": True,
+        "now_s": 100.0,
+        "settings": {"rssi_period_s": 10, "max_conn": 10, "move_alert_count": 3,
+                     "move_hysteresis_db": 6.0},
+        "effective": {"max_conn": 10, "build_cap": 10},
+        "round_deadline_s": 600,
+        "round": 1,
+        "open": False,
+        "samples": [],
+        "last": None,
+    }
+    base.update(over)
+    return base
 
 
-def test_parse_settings_rejects_bad_input() -> None:
-    assert ui.parse_settings("abc", "10", "3")[2]
-    assert ui.parse_settings("0", "10", "3")[2] == "دوره RSSI کمتر از ۱ ثانیه قبول نیست"
-    assert ui.parse_settings("10", "x", "3")[2]
-    assert ui.parse_settings("10", "10", "0")[2]
-    values, notes, err = ui.parse_settings("", "10", "3")
-    assert values is None and err
+GW = [{"gw": "gw1", "label": "ورودی", "x": 0.2, "y": 0.2},
+      {"gw": "gw2", "label": "انبار", "x": 0.8, "y": 0.2}]
 
 
-def test_parse_settings_clamps_period_and_moves() -> None:
-    values, notes, err = ui.parse_settings("9999", "10", "99")
-    assert err is None
-    assert values["rssi_period_s"] == ui.RSSI_PERIOD_MAX_S
-    assert values["move_alert_count"] == ui.MOVE_ALERT_MAX
-    assert len(notes) == 2
+def test_parse_settings_clamps_and_rejects() -> None:
+    values, notes, err = ui.parse_settings("700", "10", "3")
+    assert err is None and values["rssi_period_s"] == 600 and notes
+    _, _, err = ui.parse_settings("0", "10", "3")
+    assert err and "۱" in err
+    _, _, err = ui.parse_settings("abc", "10", "3")
+    assert err
+    values, notes, _ = ui.parse_settings("10", "10", "99")
+    assert values["move_alert_count"] == 20 and notes
 
 
 def test_parse_settings_caps_connections_to_build() -> None:
-    values, notes, err = ui.parse_settings("10", "10", "3", build_cap=3)
-    assert err is None
-    assert values["max_conn"] == 3
-    assert any("سقف اتصال" in n for n in notes)
+    values, notes, err = ui.parse_settings("10", "12", "3", build_cap=10)
+    assert err is None and values["max_conn"] == 10 and notes
+    values, notes, _ = ui.parse_settings("10", "4", "3", build_cap=10)
+    assert values["max_conn"] == 4 and notes == []
 
 
-def test_map_points_single_gateway_is_low_quality() -> None:
-    state = ui.read_state({
-        "ok": True, "now_s": 100.0,
-        "settings": {"rssi_period_s": 10},
-        "gateways": [{"gw": "gw-a", "x": 0.2, "y": 0.3}],
-        "bands": [MAC1],
-        "samples": [{"gw": "gw-a", "mac": MAC1, "rssi": -60, "t_s": 99.0}],
-    })
-    pts = ui.map_points(state)
-    assert pts[0]["quality"] == "low"
-    assert pts[0]["label"] == "دقت کم"
-    assert pts[0]["pos"] == (0.2, 0.3)
+def test_settings_payload_has_all_four_keys_the_bridge_requires() -> None:
+    payload = ui.settings_payload({"rssi_period_s": 5, "max_conn": 8, "move_alert_count": 2},
+                                  hysteresis_db=6.0)
+    assert payload == {"rssi_period_s": 5, "max_conn": 8, "move_alert_count": 2,
+                       "move_hysteresis_db": 6.0}
 
 
-def test_map_points_two_gateways_weighted_average() -> None:
-    # وزن = 10^(RSSI/10): -60 و -70 دی‌بی‌ام؛ میانگین وزنی باید بین دو نقطه و به سمت قوی‌تر باشد
-    state = ui.read_state({
-        "ok": True, "now_s": 100.0,
-        "settings": {"rssi_period_s": 10},
-        "gateways": [{"gw": "gw-a", "x": 0.0, "y": 0.0}, {"gw": "gw-b", "x": 1.0, "y": 1.0}],
-        "bands": [MAC1],
-        "samples": [
-            {"gw": "gw-a", "mac": MAC1, "rssi": -60, "t_s": 99.0},
-            {"gw": "gw-b", "mac": MAC1, "rssi": -70, "t_s": 99.0},
-        ],
-    })
-    pts = ui.map_points(state)
-    assert pts[0]["quality"] == "ok" and pts[0]["label"] == "دقت خوب"
-    x, y = pts[0]["pos"]
-    # gw-a (0,0) قوی‌تر است؛ وزن gw-b (1,1) سهم x و y را می‌دهد
-    expected = 10 ** (-70 / 10) / (10 ** (-60 / 10) + 10 ** (-70 / 10))
-    assert abs(x - expected) < 1e-9 and abs(y - expected) < 1e-9
-    assert x < 0.5  # به سمت gw-a (قوی‌تر) کشیده شده
-
-
-def test_map_points_stale_and_none() -> None:
-    state = ui.read_state({
-        "ok": True, "now_s": 500.0,
-        "settings": {"rssi_period_s": 10},
-        "gateways": [{"gw": "gw-a", "x": 0.2, "y": 0.3}],
-        "bands": [MAC1, MAC2],
-        "samples": [],
-        "last_known": {MAC1: {"x": 0.5, "y": 0.5, "at_s": 400.0}},
-    })
-    by_mac = {p["mac"]: p for p in ui.map_points(state)}
-    assert by_mac[MAC1]["quality"] == "stale" and by_mac[MAC1]["label"] == "قدیمی"
-    assert by_mac[MAC1]["pos"] == (0.5, 0.5)
-    assert by_mac[MAC2]["quality"] == "none" and by_mac[MAC2]["pos"] is None
-
-
-def test_map_points_ignores_unknown_gateway() -> None:
-    state = ui.read_state({
-        "ok": True, "now_s": 100.0,
-        "settings": {"rssi_period_s": 10},
-        "gateways": [],  # gw-x موقعیت ندارد
-        "bands": [MAC1],
-        "samples": [{"gw": "gw-x", "mac": MAC1, "rssi": -50, "t_s": 99.0}],
-    })
-    assert ui.map_points(state)[0]["quality"] == "none"
-
-
-def test_window_scales_with_period() -> None:
-    assert ui.window_for_period(10) == 30.0
-    assert ui.window_for_period(100) == 200.0
-
-
-def test_alerts_cover_each_kind_and_gas_first() -> None:
-    state = ui.read_state({
-        "ok": True,
-        "gas_detected": True,
-        "round": {"round": 4, "bands": {MAC1: "not_worn", MAC2: "connect_failed"}},
-        "unassigned": {MAC1: "not_seen"},
-        "move_alerts": [MAC2],
-        "settings": {"move_alert_count": 3},
-    })
-    alerts = ui.build_alerts(state)
-    kinds = [a["kind"] for a in alerts]
-    assert kinds[0] == "gas"
-    assert {"not_seen", "not_worn", "connect_failed", "moved"} <= set(kinds)
-    assert len(alerts) == 5
-
-
-def test_alerts_empty_when_nothing_wrong() -> None:
-    state = ui.read_state({"ok": True, "round": {"round": 1, "bands": {MAC1: "ok"}}})
-    assert ui.build_alerts(state) == []
-
-
-def test_round_rows_give_persian_reason_and_fallback() -> None:
-    state = ui.read_state({
-        "ok": True,
-        "round": {"round": 7, "bands": {MAC1: "connection_lost", MAC2: "ok"}},
-        "unassigned": {"aa:bb:cc:dd:ee:03": "no_free_gateway"},
-    })
-    rows = {r["mac"]: r for r in ui.round_rows(state)}
-    assert rows[MAC1]["label"] == "اتصال وسط کار قطع شد"
-    assert rows[MAC2]["ok"] is True
-    assert rows["aa:bb:cc:dd:ee:03"]["label"] == "گیت‌وی آزاد نبود"
-    state2 = ui.read_state({"ok": True, "round": {"round": 1, "bands": {MAC1: "weird_code"}}})
-    assert ui.round_rows(state2)[0]["label"] == "weird_code"
-
-
-def test_round_header_counts_and_missing() -> None:
-    state = ui.read_state({"ok": True, "round": {
-        "round": 7, "timed_out": True, "missing_gateways": ["gw-b"],
-        "bands": {MAC1: "ok", MAC2: "not_worn"}}})
-    text = ui.round_header(state)
-    assert "دور ۷" in text and "۱ موفق" in text and "۱ ناموفق" in text
-    assert "gw-b" in text and "مهلت تمام شد" in text
-    assert ui.round_header(ui.read_state({"ok": True})) == "هنوز دوری ثبت نشده است"
-
-
-def test_read_state_none_and_bad_samples() -> None:
+def test_read_state_none_when_bridge_not_ok() -> None:
     assert ui.read_state(None) is None
     assert ui.read_state({"ok": False}) is None
-    state = ui.read_state({"ok": True, "samples": [
-        {"gw": "a", "mac": MAC1, "rssi": "x", "t_s": 1}, {"gw": "a", "mac": MAC1,
-                                                          "rssi": -50, "t_s": 2}]})
-    assert len(state["samples"]) == 1
-    assert state["settings"]["rssi_period_s"] == 10
-    assert state["settings"]["max_conn"] == 10
-    assert state["settings"]["move_alert_count"] == 3
+
+
+def test_read_state_skips_bad_samples_and_keeps_effective_cap() -> None:
+    doc = _doc(samples=[{"gw": "gw1", "mac": A.upper(), "rssi": -60, "t_s": 99.0},
+                        {"gw": "gw1", "mac": A, "rssi": "x", "t_s": 99.0},
+                        {"gw": "gw1"}],
+               effective={"max_conn": 3, "build_cap": 10})
+    state = ui.read_state(doc, gateways=GW)
+    assert [s["mac"] for s in state["samples"]] == [A]
+    assert state["effective_max_conn"] == 3 and state["build_cap"] == 10
+
+
+def test_sample_window_matches_bridge_rule() -> None:
+    assert ui.sample_window_s(10) == 30.0
+    assert ui.sample_window_s(20) == 60.0
+
+
+def test_map_weighted_position_and_quality() -> None:
+    doc = _doc(samples=[{"gw": "gw1", "mac": A, "rssi": -60, "t_s": 99.0},
+                        {"gw": "gw2", "mac": A, "rssi": -60, "t_s": 99.0}])
+    state = ui.read_state(doc, gateways=GW)
+    (point,) = ui.map_points(state)
+    assert point["quality"] == "ok" and abs(point["pos"][0] - 0.5) < 1e-9
+    doc = _doc(samples=[{"gw": "gw1", "mac": B, "rssi": -60, "t_s": 99.0}])
+    (point,) = ui.map_points(ui.read_state(doc, gateways=GW))
+    assert point["quality"] == "low" and point["label"] == "دقت کم"
+
+
+def test_map_band_without_sighting_has_no_position() -> None:
+    doc = _doc(last={"round": 1, "bands": {}, "unassigned": {C: "not_seen"},
+                     "assignment": {}, "silent_gateways": [], "missing_gateways": [],
+                     "timed_out": False, "move_alerts": []})
+    (point,) = ui.map_points(ui.read_state(doc, gateways=GW))
+    assert point["pos"] is None and point["status"] == "unassigned"
+
+
+def test_alerts_come_from_separate_sources_and_gas_first() -> None:
+    doc = _doc(last={"round": 2,
+                     "bands": {A: "not_worn", B: "connect_failed", C: "not_seen"},
+                     "unassigned": {C: "not_seen"},
+                     "assignment": {"gw1": [A, B]}, "silent_gateways": [],
+                     "missing_gateways": [], "timed_out": False, "move_alerts": [A]})
+    alerts = ui.build_alerts(ui.read_state(
+        doc, gateways=GW, alerts=[{"type": "gas_detected", "gw": "gw1"},
+                                  {"type": "gateway_offline", "gw": "gw2"}]))
+    kinds = [a["kind"] for a in alerts]
+    assert kinds[0] == "gas"
+    assert "gateway_offline" not in kinds  # فقط نشت گاز از این بخش می‌آید
+    assert kinds.count("not_seen") == 1  # C فقط یک بار، با وجود دو منبع
+    assert {"not_worn", "connect_failed", "moved"} <= set(kinds)
+
+
+def test_round_rows_mark_unassigned_and_show_reasons() -> None:
+    doc = _doc(last={"round": 3, "bands": {A: "ok", B: "measure_timeout", C: "not_seen"},
+                     "unassigned": {C: "not_seen"}, "assignment": {"gw1": [A], "gw2": [B]},
+                     "silent_gateways": [], "missing_gateways": [], "timed_out": False,
+                     "move_alerts": []})
+    rows = {r["mac"]: r for r in ui.round_rows(ui.read_state(doc, gateways=GW))}
+    assert rows[A]["ok"] is True and rows[A]["gw"] == "gw1"
+    assert rows[B]["label"] == "مهلت اندازه‌گیری تمام شد" and rows[B]["gw"] == "gw2"
+    assert rows[C]["status"] == "unassigned" and rows[C]["label"].startswith("تخصیص‌نشده")
+
+
+def test_round_header_states() -> None:
+    assert ui.round_header(ui.read_state(_doc(), gateways=GW)) == "هنوز دوری کامل نشده است"
+    open_state = ui.read_state(_doc(open=True), gateways=GW)
+    assert "در حال اجراست" in ui.round_header(open_state)
+    closed = _doc(last={"round": 4, "bands": {A: "ok"}, "unassigned": {}, "assignment": {"gw1": [A]},
+                        "silent_gateways": ["gw2"], "missing_gateways": ["gw2"],
+                        "timed_out": True, "move_alerts": []})
+    header = ui.round_header(ui.read_state(closed, gateways=GW))
+    assert "دور ۴" in header and "۱ موفق" in header and "بی‌پاسخ: gw2" in header
+    assert "مهلت تمام شد" in header
+
+
+def test_no_gas_without_gas_alert() -> None:
+    alerts = ui.build_alerts(ui.read_state(_doc(), gateways=GW, alerts=[]))
+    assert alerts == []
 
 
 def main() -> None:

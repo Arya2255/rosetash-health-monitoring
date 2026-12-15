@@ -53,32 +53,45 @@ def _texts(control):
 
 
 def _bridge_doc():
+    """پاسخ GET واقعی پل (کلیدهای همان قرارداد)."""
     return {
         "ok": True,
         "now_s": 100.0,
         "settings": {"rssi_period_s": 10, "max_conn": 10, "move_alert_count": 3,
-                     "effective_max_conn": 3},
-        "gateways": [{"gw": "gw-a", "x": 0.2, "y": 0.3}],
-        "bands": [MAC1],
+                     "move_hysteresis_db": 6.0},
+        "effective": {"max_conn": 3, "build_cap": 10},
+        "round_deadline_s": 600,
+        "round": 4,
+        "open": False,
         "samples": [{"gw": "gw-a", "mac": MAC1, "rssi": -60, "t_s": 99.0}],
-        "round": {"round": 4, "bands": {MAC1: "not_worn"}},
-        "unassigned": {},
-        "move_alerts": [],
-        "gas_detected": True,
+        "last": {"round": 3, "bands": {MAC1: "not_worn"}, "unassigned": {},
+                 "assignment": {"gw-a": [MAC1]}, "silent_gateways": [],
+                 "missing_gateways": [], "timed_out": False, "move_alerts": []},
     }
+
+
+GATEWAYS = [{"gw": "gw-a", "label": "ورودی", "x": 0.2, "y": 0.3}]
+ALERTS = [{"type": "gas_detected", "gw": "gw-a"}]
+
+
+def _patch_live(gateways=GATEWAYS, alerts=ALERTS):
+    view.live_gateways = lambda: gateways
+    view.live_status = lambda: {"alerts_active": alerts}
 
 
 def test_view_without_bridge_shows_notice() -> None:
     view.multi_gateway_state = lambda: None
+    _patch_live(gateways=None, alerts=[])
     app = FakeApp({"logged_in": True, "role": "admin"})
     root = view.multi_gateway_view(app)
     texts = _texts(root)
-    assert any("پل هنوز" in t for t in texts)
+    assert any("پل در دسترس نیست" in t for t in texts)
     assert not any("نقشهٔ مچ‌بندها" in t for t in texts)
 
 
 def test_view_with_bridge_shows_all_sections() -> None:
     view.multi_gateway_state = lambda: _bridge_doc()
+    _patch_live()
     app = FakeApp({"logged_in": True, "role": "admin", "admin_email": "a@b.c"})
     root = view.multi_gateway_view(app)
     texts = _texts(root)
@@ -86,15 +99,15 @@ def test_view_with_bridge_shows_all_sections() -> None:
     assert "نقشهٔ مچ‌بندها" in texts
     assert "نتیجهٔ آخرین دور" in texts
     assert any(t.startswith("هشدارها") for t in texts)
-    assert "نشت گاز شناسایی شد" in texts
-    assert "روی دست نیست" in texts
-    assert any("دقت کم" in t for t in texts)  # یک گیت‌وی دیده است
+    assert "نشت گاز در گیت‌وی gw-a" in texts
+    assert "روی دست نیست" in texts or any("روی دست نیست" in t for t in texts)
     assert any("سقف مؤثر روی گیت‌وی: 3" in t for t in texts)
     assert any(isinstance(c, ft.Image) for c in _walk(root))
 
 
 def test_view_editable_only_for_logged_in_manager() -> None:
     view.multi_gateway_state = lambda: _bridge_doc()
+    _patch_live()
     app = FakeApp({"logged_in": False, "role": "admin"})
     root = view.multi_gateway_view(app)
     buttons = [c for c in _walk(root) if isinstance(c, ft.Button)

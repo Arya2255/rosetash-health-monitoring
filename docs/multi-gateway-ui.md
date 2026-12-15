@@ -1,81 +1,69 @@
-# Multi-gateway: Flet screen and the bridge contract it needs
+# صفحهٔ «چند گیت‌وی» — قرارداد با پل
 
-Status: the screen is written and unit-tested on this PC. It is **not** yet fed by the bridge.
-Until the bridge serves `/api/multi_gateway/state`, the screen shows a notice and nothing else.
-Nothing here has run on hardware.
+این صفحه (`src/views/multi_gateway.py`) فقط نمایش و ذخیره می‌کند. قاعدهٔ تخصیص، میانگین و جمع‌بندی در `src/multi_gateway.py` و پل (`backend/multi_gateway_rounds.py`) است.
 
-## 1. Files
+## ۱. مسیرها
 
-| File | Role |
-|---|---|
-| `src/multi_gateway_ui.py` | Pure logic for display: form parsing, bridge data → inputs, alert and result text. No `flet`. |
-| `src/views/multi_gateway.py` | The screen (`multi_gateway_view`). Reads through `data.py` only. |
-| `src/live.py` | `multi_gateway_state()` (GET) and `save_multi_gateway_settings()` (POST). |
-| `src/data.py` | Re-exports the two functions above (views never import `live` directly). |
-| `src/main.py` | Registers the view as `multi_gateway`. |
-| `src/views/gateways.py` | "چند گیت‌وی" button next to "گیت‌وی جدید". |
-| `tests/test_multi_gateway_ui.py` | Unit tests (14). |
-| `tests/test_multi_gateway_view.py` | Screen smoke tests with a fake app (3). |
+| روش | مسیر | کار |
+|---|---|---|
+| GET | `/api/multi-gateway/settings` | تنظیمات، نمونه‌های RSSI، آخرین دور |
+| POST | `/api/multi-gateway/settings` | ذخیره تنظیمات (همان نقش تنظیمات پایش) |
 
-Logic is not repeated in the UI: rounding, weighting, quality, hysteresis and the round
-summary all come from `src/multi_gateway.py`.
+مسیر با خط تیره است، نه زیرخط. `live.py` همین را صدا می‌زند.
 
-## 2. Bridge endpoints the screen expects (not yet implemented)
+## ۲. پاسخ GET (شکل واقعی پل)
 
-### GET `/api/multi_gateway/state`
-
-Response (`ok` must be `true`; anything else means "not available"):
-
-```json
-{
-  "ok": true,
-  "now_s": 1234.5,
-  "settings": {"rssi_period_s": 10, "max_conn": 10, "move_alert_count": 3, "effective_max_conn": 3},
-  "gateways": [{"gw": "gw-a", "x": 0.28, "y": 0.25}],
-  "bands": ["aa:bb:cc:dd:ee:01"],
-  "samples": [{"gw": "gw-a", "mac": "aa:bb:cc:dd:ee:01", "rssi": -60, "t_s": 1234.0}],
-  "last_known": {"aa:bb:cc:dd:ee:01": {"x": 0.5, "y": 0.5, "at_s": 1200.0}},
-  "round": {"round": 7, "closed": true, "timed_out": false, "missing_gateways": [],
-            "outcome_counts": {"ok": 5}, "bands": {"aa:bb:cc:dd:ee:01": "ok"}},
-  "unassigned": {"aa:bb:cc:dd:ee:02": "not_seen"},
-  "move_alerts": ["aa:bb:cc:dd:ee:03"],
-  "gas_detected": false
-}
+```text
+{ok, now_s,                      ساعت سرور (ثانیه)
+ settings: {rssi_period_s, max_conn, move_alert_count, move_hysteresis_db},
+ effective: {max_conn, build_cap},   سقف مؤثر پس از محدود شدن به سقف بیلد
+ round_deadline_s,               مهلت هر دور (= فاصلهٔ پایش سلامت)
+ round,                          شمارهٔ آخرین دور (عدد)
+ open,                           آیا دور جاری باز است
+ samples: [{gw, mac, rssi, t_s}],  نمونه‌های داخل پنجره (هم‌ساعت با now_s)
+ last: {round, bands, unassigned, assignment, silent_gateways,
+        missing_gateways, timed_out, move_alerts} | null }
 ```
 
-- `round` is the `RoundCollector.summary` output, or `null` before the first round.
-- `move_alerts` is what `MoveCounter.record` returned (bands that just reached the threshold).
-- `samples` is the RSSI window the screen feeds into `SampleBook`. Its window is
-  `max(30, 2 × rssi_period_s)` seconds (choice of the screen; the bridge only sends samples).
-- `last_known` is used only when a band has no sample in the window (quality `stale`).
+- `last` فقط بعد از بسته شدن دور پر می‌شود؛ تا آن `null` است.
+- `last.assignment` = `{gw: [mac, ...]}`؛ هر مچ‌بند فقط در گیت‌وی تخصیص‌یافته اندازه‌گیری می‌شود.
+- `last.unassigned` = `{mac: reason}`؛ دلیل‌ها: `not_seen`، `no_free_gateway`.
+- `last.bands` = `{mac: outcome}`؛ نتیجهٔ اندازه‌گیری یا دلیل شکست (`not_worn`، `connect_failed`، `measure_timeout`، `connection_lost`، `band_busy_scheduled`، `unknown`).
 
-### POST `/api/multi_gateway/settings`
+## ۳. پاسخ POST
 
-Body: `{"rssi_period_s": 10, "max_conn": 10, "move_alert_count": 3}` with the usual signed
-actor header (the screen sends `admin_email` as the actor).
+بدنه باید هر چهار کلید را داشته باشد، به‌علاوهٔ `actor` (همان کاربری که امضا شده):
 
-- The screen clamps before sending: period 1–600 s, move threshold 1–20, connections ≥ 1 and ≤ the
-  build cap (`DEFAULT_MAX_CONN`, currently 10).
-- The bridge then sends `settings` to each gateway over MQTT, and the real effective value comes
-  back from the gateway (`settings_applied`). The screen shows `effective_max_conn` when present.
+```json
+{"rssi_period_s": 10, "max_conn": 10, "move_alert_count": 3,
+ "move_hysteresis_db": 6.0, "actor": "owner@example.test"}
+```
 
-## 3. Reasons the result table shows
+- `rssi_period_s` بین ۱ و ۶۰۰، `max_conn` بین ۱ و ۱۰، `move_alert_count` بین ۱ و ۹۹، `move_hysteresis_db` بین ۰ و ۳۰.
+- پاسخ: `{ok: true}` یا `{ok: false, error}`؛ خطای `forbidden` با کد ۴۰۳.
 
-`ok`, `connect_failed`, `measure_timeout`, `not_worn`, `policy_blocked`, `unknown`,
-`connection_lost`, `band_busy_scheduled`, `not_seen`, `no_free_gateway`.
-Unknown reasons are shown as the raw code, so new firmware reasons do not crash the screen.
+## ۴. نگاشت صفحه
 
-## 4. Alerts shown (separate from the log)
+| بخش صفحه | منبع |
+|---|---|
+| تنظیمات | `settings` و `effective.max_conn` / `effective.build_cap` |
+| نقشه | `samples` و جای گیت‌وی‌ها از `live_gateways()` (x و y بین ۰ تا ۱) |
+| هشدار گاز | `alerts_active` با نوع `gas_detected` (از `live_status()`) |
+| هشدار دیده‌نشده / روی دست نیست / اتصال ناموفق | `last.unassigned` و `last.bands` |
+| هشدار جابه‌جایی | `last.move_alerts` و `settings.move_alert_count` |
+| نتیجهٔ آخرین دور | `last` (هر مچ‌بند: گیت‌وی، دلیل، یا «تخصیص‌نشده») |
 
-- **Gas** (`gas_detected`): first, always.
-- **Not seen** (`unassigned` = `not_seen`).
-- **Not worn** and **connect failed** (`round.bands`).
-- **Moved too often** (`move_alerts`).
+- مچ‌بندی که در دور «تخصیص‌نشده» است روی نقشه و در نتیجه با رنگ خاکستری و عبارت «تخصیص‌نشده» نشان داده می‌شود.
+- دقت موقعیت از `position_estimate`: `ok` (دو گیت‌وی یا بیشتر)، `low` (یک گیت‌وی)، `none` (بدون موقعیت).
 
-## 5. Known gaps
+## ۵. تست‌ها
 
-- The screen draws the map from the factory image, but only with the bridge state above. No
-  live data is verified yet.
-- `position_estimate` also returns quality `none` (no sighting and no last-known position). The
-  screen shows it as "بدون موقعیت". This value is not listed in `docs/multi-gateway-api.md`.
-- Only the Python side is tested. The screen has not been run on a real display.
+- `tests/test_multi_gateway_ui.py`: منطق نمایش روی پاسخ‌های نمونه با کلیدهای واقعی.
+- `tests/test_multi_gateway_view.py`: ساخت صفحه با داده و بدون پل.
+- `tests/test_multi_gateway_contract.py`: همان خروجی واقعی `backend/bridge.py` (دور بسته‌شده، POST) به صفحه داده می‌شود؛ مسیر GET و بدنهٔ POST هم بررسی می‌شود. HTTP واقعی و MQTT واقعی استفاده نمی‌شود.
+
+## ۶. بررسی‌نشده
+
+- نمایش واقعی صفحه روی دستگاه کاربر.
+- جای نقطه‌ها روی تصویر کارخانه با داده زنده.
+- رفتار دور روی گیت‌وی واقعی (فرم‌ور هنوز یک اندازه‌گیری در هر لحظه دارد؛ اتصال هم‌زمان هنوز نیست).

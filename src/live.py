@@ -388,25 +388,31 @@ def save_monitoring_settings(doc: dict) -> tuple[bool, str]:
     return _post_json("/api/monitoring/settings", doc, actor=str(doc.get("actor") or ""))
 
 
-# ═══════════ طرح چند گیت‌وی (پل: /api/multi_gateway/...) ═══════════
-# قرارداد پل هنوز در docs/multi-gateway-ui.md ثبت است؛ تا وقتی پل این مسیرها
-# را نفرستد، multi_gateway_state None می‌دهد و صفحه پیام «پل هنوز اطلاعات ... را نمی‌دهد» نشان می‌دهد.
+# ═══════════ طرح چند گیت‌وی (پل: /api/multi-gateway/settings) ═══════════
+# قرارداد: docs/multi-gateway-ui.md. تا پل در دسترس نباشد، multi_gateway_state None می‌دهد.
+
+MULTI_GATEWAY_PATH = "/api/multi-gateway/settings"
+
 
 def multi_gateway_state():
-    """وضعیت طرح چند گیت‌وی از پل؛ None یعنی پل این بخش را ندارد یا در دسترس نیست."""
+    """تنظیمات و آخرین دور چند گیت‌وی از پل؛ None یعنی پل در دسترس نیست یا پاسخ نامعتبر است."""
     if MODE == "0":
         return None
     try:
-        with urllib.request.urlopen(BRIDGE + "/api/multi_gateway/state", timeout=2) as response:
+        with urllib.request.urlopen(BRIDGE + MULTI_GATEWAY_PATH, timeout=2) as response:
             doc = json.loads(response.read().decode("utf-8"))
-        return doc if doc.get("ok") else None
+        return doc if isinstance(doc, dict) and doc.get("ok") else None
     except Exception:
         return None
 
 
 def save_multi_gateway_settings(doc: dict, *, actor: str = "") -> tuple[bool, str]:
-    """ذخیرهٔ دوره RSSI، سقف اتصال هر گیت‌وی و آستانهٔ جابه‌جایی."""
-    return _post_json("/api/multi_gateway/settings", dict(doc or {}), actor=actor or None)
+    """ذخیرهٔ تنظیمات چند گیت‌وی؛ پل هر چهار مقدار و actor را در بدنه می‌خواهد."""
+    actor = str(actor or "").strip().lower()
+    if not actor:
+        return False, "ورود لازم است"
+    payload = {**dict(doc or {}), "actor": actor}
+    return _post_json(MULTI_GATEWAY_PATH, payload, actor=actor)
 
 
 def _delete_json(path: str, key: str, value, fallback: str, *, actor=None) -> tuple[bool, str]:
