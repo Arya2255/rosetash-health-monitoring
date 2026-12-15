@@ -425,12 +425,22 @@ def gateways_view(app):
         ),
         on_click=_new if can_edit else None,
     )
+    multi_btn = ft.Button(
+        "چند گیت‌وی",
+        icon=ft.Icons.HUB,
+        height=36,
+        style=ft.ButtonStyle(
+            bgcolor=WHITE, color=INK,
+            shape=ft.RoundedRectangleBorder(radius=R_BTN),
+        ),
+        on_click=lambda e: app.go("multi_gateway"),
+    )
     header = section_header(
         "گیت‌وی‌ها",
         "تعریف گیت‌وی، منطقه و چیدمان روی نقشه — شناسهٔ هر گیت‌وی همان است "
         "که در config.json برد می‌آید؛ پس از نصب، دادهٔ زنده خودکار به "
         "همین ردیف می‌چسبد.",
-        trailing=new_btn,
+        trailing=ft.Row([multi_btn, new_btn], spacing=8, tight=True),
     )
 
     # ── شمارنده‌ها ──

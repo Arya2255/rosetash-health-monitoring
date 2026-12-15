@@ -52,6 +52,7 @@ from views.login import login_view  # noqa: E402
 from views.logs import logs_view  # noqa: E402
 from views.network_fix import network_fix_view  # noqa: E402
 from views.provisioning import provisioning_view  # noqa: E402
+from views.multi_gateway import multi_gateway_view  # noqa: E402
 
 BUILDERS = {
     "login": login_view,
@@ -69,6 +70,7 @@ BUILDERS = {
     "settings": settings_view,
     "logs": logs_view,
     "network_fix": network_fix_view,
+    "multi_gateway": multi_gateway_view,
 }
 
 

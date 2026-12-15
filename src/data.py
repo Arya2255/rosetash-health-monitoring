@@ -88,6 +88,8 @@ from live import (  # noqa: E402,F401
     save_employee_monitoring,
     monitoring_settings,
     save_monitoring_settings,
+    multi_gateway_state,
+    save_multi_gateway_settings,
     save_gateway,
     send_vibrate,
     send_measure,

@@ -388,6 +388,27 @@ def save_monitoring_settings(doc: dict) -> tuple[bool, str]:
     return _post_json("/api/monitoring/settings", doc, actor=str(doc.get("actor") or ""))
 
 
+# ═══════════ طرح چند گیت‌وی (پل: /api/multi_gateway/...) ═══════════
+# قرارداد پل هنوز در docs/multi-gateway-ui.md ثبت است؛ تا وقتی پل این مسیرها
+# را نفرستد، multi_gateway_state None می‌دهد و صفحه پیام «پل هنوز اطلاعات ... را نمی‌دهد» نشان می‌دهد.
+
+def multi_gateway_state():
+    """وضعیت طرح چند گیت‌وی از پل؛ None یعنی پل این بخش را ندارد یا در دسترس نیست."""
+    if MODE == "0":
+        return None
+    try:
+        with urllib.request.urlopen(BRIDGE + "/api/multi_gateway/state", timeout=2) as response:
+            doc = json.loads(response.read().decode("utf-8"))
+        return doc if doc.get("ok") else None
+    except Exception:
+        return None
+
+
+def save_multi_gateway_settings(doc: dict, *, actor: str = "") -> tuple[bool, str]:
+    """ذخیرهٔ دوره RSSI، سقف اتصال هر گیت‌وی و آستانهٔ جابه‌جایی."""
+    return _post_json("/api/multi_gateway/settings", dict(doc or {}), actor=actor or None)
+
+
 def _delete_json(path: str, key: str, value, fallback: str, *, actor=None) -> tuple[bool, str]:
     """DELETE به پل — هرگز استثنا بیرون نمی‌دهد؛ خطای پل را فارسی برمی‌گرداند."""
     if MODE == "0":
