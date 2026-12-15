@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "band_assignment.h"
 #include "scan_policy.h"
 namespace roztash {
 // Main-loop only. Continuous monitoring rounds: there is no fixed period.
@@ -40,11 +41,20 @@ class HealthSchedule {
     active_ = true;
     return true;
   }
+  // Round assignment: while it is valid, bands not listed in it are skipped
+  // for this gateway (not counted as failures). Without one, the full list applies.
+  void setAssignment(const BandAssignment& a, uint32_t now) {
+    assignment_ = a;
+    assignment_.valid_until_ms = now + a.valid_s * 1000UL;
+  }
+  uint32_t assignedRound() const { return assignment_.round; }
+  bool assignmentActive(uint32_t now) const { return assignment_.active(now); }
   bool next(const PolicyState& state, uint32_t now, PolicyMac& out) {
     sync(state, now);
     if (!active_) return false;
     while (cursor_ < count_) {
       const PolicyMac& mac = snapshot_[cursor_++];
+      if (assignment_.active(now) && !assignment_.contains(mac.data())) continue;
       if (state.allowsHealth(mac.data(), now)) { out = mac; return true; }
     }
     active_ = false;
@@ -94,6 +104,7 @@ class HealthSchedule {
     return Ranked{(tier << 32) | ok_ms, index};
   }
 
+  BandAssignment assignment_{};
   std::array<PolicyMac, kMaxPolicyMacs> snapshot_{};
   std::array<Track, kMaxPolicyMacs> tracks_{};
   std::array<Ranked, kMaxPolicyMacs> ranked_{};

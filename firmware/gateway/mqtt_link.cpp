@@ -113,6 +113,12 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
       receiveSettings(payload, len);
       return;
     }
+    snprintf(expected, sizeof expected, "%s/assign", base_);
+    if (strcmp(topic, expected) == 0) {
+      if (net_.guard.retained()) publishEvent("assign_error", "", "retained_assignment_rejected");
+      else receiveAssignment(payload, len);
+      return;
+    }
     snprintf(expected, sizeof expected, "%s/cmd", base_);
     if (strcmp(topic, expected) != 0) return;
 
@@ -314,6 +320,9 @@ void MqttLink::poll() {
       char settings_topic[64];
       snprintf(settings_topic, sizeof settings_topic, "%s/settings", base_);
       if (!mqtt_.subscribe(settings_topic)) publishEvent("settings_error", "", "subscribe_failed");
+      char assign_topic[64];
+      snprintf(assign_topic, sizeof assign_topic, "%s/assign", base_);
+      if (!mqtt_.subscribe(assign_topic)) publishEvent("assign_error", "", "subscribe_failed");
       status_pending_ = true;  // discover gateway before waiting for the first policy
       flushQueue();
     }
@@ -762,6 +771,21 @@ void MqttLink::receiveSettings(const uint8_t* payload, size_t len) {
   snprintf(detail, sizeof detail, "period_s=%d requested=%d effective=%u build_cap=%u",
            period_s, conn, (unsigned)max_conn_req_, (unsigned)kBuildMaxConn);
   publishEvent("settings_applied", "", detail);
+}
+
+void MqttLink::receiveAssignment(const uint8_t* payload, size_t len) {
+  const char* error = nullptr;
+  if (!roztash::parseBandAssignment(reinterpret_cast<const char*>(payload), len,
+                                    incoming_assignment_, error)) {
+    publishEvent("assign_error", "", error);
+    return;
+  }
+  schedule_->setAssignment(incoming_assignment_, millis());
+  char detail[96];
+  snprintf(detail, sizeof detail, "round=%lu count=%u valid_s=%lu",
+           (unsigned long)incoming_assignment_.round, (unsigned)incoming_assignment_.count,
+           (unsigned long)incoming_assignment_.valid_s);
+  publishEvent("assign_applied", "", detail);
 }
 
 bool MqttLink::publishHealth(const BleCentral& ble) {

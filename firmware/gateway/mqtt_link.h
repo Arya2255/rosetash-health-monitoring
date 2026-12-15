@@ -9,6 +9,7 @@
 //   /event      errors worth surfacing: wearing_error, connect_fail, ...
 //   /scan-policy SUBSCRIBED, v1 leased non-retained software MAC policy
 //   /cmd        SUBSCRIBED — remote commands: {"action":"vibrate","mac":"..."}
+//   /assign     SUBSCRIBED — {"v":1,"round":N,"valid_s":S,"macs":[...]}: bands this gateway measures this round
 //   /settings   SUBSCRIBED — {"rssi_period_s":10,"max_conn":10}; max_conn is clamped to kBuildMaxConn
 #pragma once
 
@@ -115,6 +116,8 @@ class MqttLink {
   void revokePolicy();
   void receivePolicy(const uint8_t* payload, size_t len);
   void receiveSettings(const uint8_t* payload, size_t len);
+  void receiveAssignment(const uint8_t* payload, size_t len);
+  roztash::BandAssignment incoming_assignment_;  // scratch: parsed, then copied to the schedule
   uint32_t rssi_period_ms_ = 10000;
   uint8_t max_conn_req_ = kBuildMaxConn;
   void publishCommandEvent(const char* type, const roztash::VibrationCommand& cmd,
