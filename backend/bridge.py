@@ -65,6 +65,7 @@ if __package__:
     from . import operational_alerts as operational_alert_policy
     from . import gateway_diagnostics as diagnostic_policy
     from . import gateway_temp_measure as temp_measure_policy
+    from . import multi_gateway_rounds as mg_rounds
 else:  # Direct script execution and legacy ``import bridge`` callers.
     from band_lease import LeaseTable
     import battery_alerts as battery_policy
@@ -73,6 +74,7 @@ else:  # Direct script execution and legacy ``import bridge`` callers.
     import operational_alerts as operational_alert_policy
     import gateway_diagnostics as diagnostic_policy
     import gateway_temp_measure as temp_measure_policy
+    import multi_gateway_rounds as mg_rounds
 
 claim_battery = battery_policy.claim
 observe_battery = battery_policy.observe
@@ -276,6 +278,9 @@ def db() -> sqlite3.Connection:
         _db.execute(
             "INSERT OR IGNORE INTO monitoring_settings(key,value) VALUES(?,?)",
             ("health_interval_s", "600"))
+        for key, value in mg_rounds.SETTING_DEFAULTS.items():
+            _db.execute("INSERT OR IGNORE INTO monitoring_settings(key,value) VALUES(?,?)",
+                        (key, value))
         _db.commit()
         os.makedirs(PHOTOS_DIR, exist_ok=True)
     return _db
@@ -542,6 +547,7 @@ def ingest(topic: str, payload: str, recv_ts: float | None = None) -> None:
     if not isinstance(doc, dict):
         return
 
+    _mg_observe(gw, leaf, doc, ts)
     with _lock:
         c = db()
         if doc.get("replayed") is True and leaf in ("health", "vitals", "event"):
@@ -2114,6 +2120,128 @@ def publish_scan_policies() -> dict[str, str]:
     return results
 
 
+# ──────────── دور چند گیت‌وی: پل تنظیم و تخصیص می‌فرستد؛ منطق در multi_gateway_rounds ────────────
+_mg_lock = threading.Lock()  # هیچ‌وقت همزمان با _lock گرفته نمی‌شود، جز در مسیر tick (همیشه _mg_lock بیرونی)
+_mg = mg_rounds.RoundRunner()
+_mg_pushed: dict[str, tuple[dict, float]] = {}  # gw -> (تنظیم فرستاده‌شده، زمان فرستادن)
+_MG_SETTINGS_REFRESH_S = 60
+_MG_ASSIGN_VALID_MAX_S = 600
+
+
+def _mg_observe(gw: str, leaf: str, doc: dict, ts: float) -> None:
+    """presence و health گیت‌وی را به دور زنده می‌دهد. پیش از قفل DB صدا زده می‌شود."""
+    if leaf not in ("presence", "health") or doc.get("replayed") is True:
+        return
+    with _mg_lock:
+        if leaf == "presence":
+            _mg.note_heard(gw, ts)
+            if isinstance(doc.get("samples"), list):
+                _mg.feed_presence(gw, doc["samples"], ts)
+        elif "request_id" not in doc:  # اندازه‌گیری دستی به دور نمی‌آید
+            _mg.note_health(gw, _norm_mac(doc.get("mac")), mg_rounds.health_outcome(doc), ts)
+
+
+def _mg_settings_rows(c: sqlite3.Connection) -> dict:
+    marks = ",".join("?" * len(mg_rounds.SETTING_DEFAULTS))
+    rows = c.execute(f"SELECT key,value FROM monitoring_settings WHERE key IN ({marks})",
+                     tuple(mg_rounds.SETTING_DEFAULTS)).fetchall()
+    return {row["key"]: row["value"] for row in rows}
+
+
+def _mg_effective() -> tuple[mg_rounds.Effective, int]:
+    with _lock:
+        c = db()
+        stored = _mg_settings_rows(c)
+        interval = int(_monitoring_settings(c)["health_interval_s"])
+    return mg_rounds.effective_settings(stored, mg_rounds.FIRMWARE_BUILD_MAX_CONN), interval
+
+
+def multi_gateway_settings() -> dict:
+    eff, interval = _mg_effective()
+    with _mg_lock:
+        round_state = {"round": _mg.round_no, "open": _mg.active is not None,
+                       "last": _mg.last_summary}
+    return {"ok": True,
+            "settings": {"rssi_period_s": eff.rssi_period_s,
+                         "max_conn": eff.max_conn_requested,
+                         "move_alert_count": eff.move_alert_count,
+                         "move_hysteresis_db": eff.move_hysteresis_db},
+            "effective": {"max_conn": eff.max_conn, "build_cap": mg_rounds.FIRMWARE_BUILD_MAX_CONN},
+            "round_deadline_s": interval, **round_state}
+
+
+def set_multi_gateway_settings(doc: dict) -> tuple[bool, str]:
+    actor = str(doc.get("actor") or "").strip().lower()
+    if not can_manage_employee_scanning(get_role(actor) if actor else ""):
+        return False, "forbidden"
+    try:
+        values = mg_rounds.validate_settings(doc)
+    except ValueError as exc:
+        return False, str(exc)
+    with _lock:
+        c = db()
+        for key, value in values.items():
+            c.execute("INSERT INTO monitoring_settings(key,value,updated_by,updated_at) VALUES(?,?,?,?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
+                      "updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+                      (key, str(value), actor, time.time()))
+        c.commit()
+    return True, ""
+
+
+def multi_gateway_tick(now: float) -> None:
+    """تنظیم را به گیت‌وی‌ها می‌فرستد و دور را باز و بسته می‌کند. پیام‌ها بیرون از قفل می‌روند."""
+    eff, interval = _mg_effective()
+    gateways = gateway_ids()
+    settings_doc = mg_rounds.firmware_settings(eff)
+    with _mg_lock:
+        _mg.book.window_s = mg_rounds.sample_window_s(eff)
+        summary = _mg.finish_if_due(now)
+        need_round = _mg.active is None
+    settings_sends = []
+    with _mg_lock:
+        for gw in gateways:
+            last = _mg_pushed.get(gw)
+            if last is None or last[0] != settings_doc or now - last[1] >= _MG_SETTINGS_REFRESH_S:
+                settings_sends.append(gw)
+    for gw in settings_sends:
+        ok, detail = publish(f"roztash/{gw}/settings",
+                             json.dumps(settings_doc, separators=(",", ":")), retained=False)
+        if ok:
+            with _mg_lock:
+                _mg_pushed[gw] = (settings_doc, now)
+        else:
+            log(f"multi-gateway settings not delivered to {gw}: {detail}")
+    if summary is not None:
+        log(f"multi-gateway round {summary['round']} closed: outcomes={summary['outcome_counts']} "
+            f"silent={len(summary['silent_gateways'])} unassigned={len(summary['unassigned'])} "
+            f"alerts={len(summary['move_alerts'])}")
+    if not need_round:
+        return
+    policy = employee_scan_policy(now)
+    macs = sorted({mac for lst in policy["health_by_gateway"].values() for mac in lst})
+    with _mg_lock:
+        start = _mg.start_round(now, macs, gateways, eff,
+                                valid_s=min(interval, _MG_ASSIGN_VALID_MAX_S), deadline_s=interval)
+    for gw, payload in start["payloads"].items():
+        ok, detail = publish(f"roztash/{gw}/assign",
+                             json.dumps(payload, separators=(",", ":")), retained=False)
+        if not ok:
+            log(f"multi-gateway assign not delivered to {gw} (round {start['round']}): {detail}")
+    log(f"multi-gateway round {start['round']} opened: gateways={len(gateways)} "
+        f"bands={sum(len(v) for v in start['assignment'].values())} "
+        f"unassigned={len(start['unassigned'])} deadline_s={interval}")
+
+
+def multi_gateway_loop() -> None:
+    while True:
+        try:
+            multi_gateway_tick(time.time())
+        except Exception as exc:  # noqa: BLE001 — یک خطا حلقه را نمی‌خواباند
+            log(f"multi-gateway tick failed: {exc!r}")
+        time.sleep(1)
+
+
 _battery_dispatch_lock = threading.Lock()
 
 
@@ -2846,6 +2974,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "scan_policy": employee_scan_policy()})
         elif path == "/api/monitoring/settings":
             self._send(200, monitoring_settings())
+        elif path == "/api/multi-gateway/settings":
+            self._send(200, multi_gateway_settings())
         elif path == "/api/bands":
             self._send(200, {"ok": True, "bands": bands_list()})
         elif path == "/api/bands/scan":
@@ -2894,7 +3024,7 @@ class Handler(BaseHTTPRequestHandler):
                         "/api/gateways/diagnostics", "/api/gateways/measure",
                         "/api/gateways/alarm",
                         "/api/gateways/discover", "/api/employees", "/api/monitoring", "/api/monitoring/settings",
-                        "/api/bands", "/api/catalogs", "/api/gateways"):
+                        "/api/bands", "/api/catalogs", "/api/gateways", "/api/multi-gateway/settings"):
             self._send(404, {"ok": False, "error": "not found"})
             return
         try:
@@ -2911,7 +3041,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self._send(400, {"ok": False, "error": "bad json body"})
             return
-        if path in ("/api/monitoring", "/api/monitoring/settings", "/api/measurements",
+        if path in ("/api/monitoring", "/api/monitoring/settings", "/api/measurements", "/api/multi-gateway/settings",
                     "/api/gateways/diagnostics", "/api/gateways/measure",
                     "/api/gateways/alarm",
                     "/api/alerts/ack", "/api/gateways/discover"):
@@ -2967,6 +3097,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(code, {"ok": ok, "error": err or None})
         elif path == "/api/monitoring/settings":
             ok, err = set_monitoring_settings(doc)
+            code = 200 if ok else (403 if err == "forbidden" else 400)
+            self._send(code, {"ok": ok, "error": err or None})
+        elif path == "/api/multi-gateway/settings":
+            ok, err = set_multi_gateway_settings(doc)
             code = 200 if ok else (403 if err == "forbidden" else 400)
             self._send(code, {"ok": ok, "error": err or None})
         else:
@@ -3034,6 +3168,7 @@ def main() -> None:
     
     threading.Thread(target=subscriber_loop, daemon=True).start()
     threading.Thread(target=scan_policy_loop, daemon=True).start()
+    threading.Thread(target=multi_gateway_loop, daemon=True).start()
     srv = Server((HTTP_HOST, HTTP_PORT), Handler)
     log(f"http on http://{HTTP_HOST}:{HTTP_PORT}  db={DB_PATH}")
     try:

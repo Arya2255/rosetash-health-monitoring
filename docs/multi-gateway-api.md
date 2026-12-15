@@ -47,9 +47,18 @@ Round summary (`RoundCollector.summary`):
 
 Gas and temperature alerts are not part of the measurement round.
 
-## 4. Not yet connected (needs bridge and UI work)
+## 4. Bridge (`backend/bridge.py`, `backend/multi_gateway_rounds.py`)
 
-- The bridge does not send `settings` or `assign` yet, and does not feed `SampleBook` from `presence.samples`.
+- **Settings** go to each gateway on `roztash/<gw>/settings` as `{"rssi_period_s", "max_conn"}` (sent on change, and again every 60 s). Move threshold and alert count stay in the app.
+- **Samples:** `presence.samples` feed the RSSI sample book (window = max(30 s, 3 × RSSI period)).
+- **Rounds:** one round runs back to back. Deadline = `health_interval_s` (the health window). Each gateway gets `roztash/<gw>/assign` with `valid_s = min(health_interval_s, 600)`. Gateways with no bands get an empty list.
+- **Outcomes:** a band's `health` result counts only if the band was assigned to that gateway and the message is not a manual one (`request_id`). Gateways that sent nothing by the deadline are listed as `silent_gateways`; assigned bands without a result are `unknown`.
+- **Round closes only at the deadline.** The firmware does not yet send a per-round "done" event, so the round cannot close early.
+- **HTTP:** `GET /api/multi-gateway/settings` returns `settings`, `effective` (cap after the build limit), `round_deadline_s`, `round` and `last` (last round summary). `POST` the same path with the four settings and `actor` (needs the same role as monitoring settings). Errors return 400, or 403 for `forbidden`.
+
+## 5. Not yet connected
+
 - No page uses these functions yet.
+- Build cap is 3. The 10-connection cap needs rebuilt ESP32 libraries (see the note in section 1).
 - Firmware cannot measure several bands at once (one job at a time). `assign` only narrows which bands run, one after another.
 - The 10-connection build is not available: the precompiled ESP32 BT libraries limit it to 3 connections.
