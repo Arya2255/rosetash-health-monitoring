@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GW = ROOT / "firmware" / "gateway"
 DEFAULT_AJ = Path.home() / "Documents" / "Arduino" / "libraries" / "ArduinoJson" / "src"
-TESTS = ["host_test/test_band_assignment.cpp", "host_test/test_gas_monitor.cpp"]
+TESTS = ["host_test/test_band_assignment.cpp", "host_test/test_gas_monitor.cpp", "host_test/test_conn_slots.cpp"]
 
 
 def main() -> None:
