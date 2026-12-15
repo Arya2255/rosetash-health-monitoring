@@ -8,7 +8,7 @@ pages or to the bridge yet, and nothing has run on hardware.
 | Name | Use in the UI |
 |---|---|
 | `clamp_rssi_period(seconds)` | Value for the RSSI period setting. Default 10, minimum 1, raises `ValueError` below 1. |
-| `clamp_max_conn(requested, build_cap)` | Value for the per-gateway connection cap. Default 10; clamped to the build cap (currently 3). |
+| `clamp_max_conn(requested, build_cap)` | Value for the per-gateway connection cap. Default 10; clamped to the build cap (10 in fw 0.6.4-multi-gateway). |
 | `MOVE_ALERT_COUNT`, `HYSTERESIS_DB`, `HYSTERESIS_ROUNDS` | Defaults for the move-alert threshold (3), hysteresis (6 dB, 3 rounds). |
 | `MoveCounter(threshold)` | `record(macs)` returns bands that just reached the alert threshold (once each). |
 | `SampleBook(window_s)` | `add(gw, mac, rssi, t_s)`, `median(gw, mac, now)`, `gateways_seeing(mac, now)`. |
@@ -59,6 +59,6 @@ Gas and temperature alerts are not part of the measurement round.
 ## 5. Not yet connected
 
 - No page uses these functions yet.
-- Build cap is 3. The 10-connection cap needs rebuilt ESP32 libraries (see the note in section 1).
+- Build cap is 10 (fw 0.6.4-multi-gateway, ESP-IDF v5.5.5 libraries). Firmware still runs one measurement job at a time, so the cap does not yet mean parallel connections.
 - Firmware cannot measure several bands at once (one job at a time). `assign` only narrows which bands run, one after another.
-- The 10-connection build is not available: the precompiled ESP32 BT libraries limit it to 3 connections.
+- Multi-slot BLE: `firmware/gateway/conn_slots.h` (host tested) is not yet wired into `BleCentral`; that conversion is the risky step still open.
