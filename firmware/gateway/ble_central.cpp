@@ -126,6 +126,7 @@ void BleCentral::setScanPolicy(const roztash::ScanPolicy& policy, uint32_t recei
       : policy_.allowsHealth(job_mac_, millis()))) cancelled_ = true;
   portEXIT_CRITICAL(&mux_);
   if (manual_lane_) manual_lane_->setScanPolicy(policy, received_ms);
+  if (slot_lane_) slot_lane_->setScanPolicy(policy, received_ms);
 }
 
 void BleCentral::stopScanPolicy() {
@@ -135,6 +136,7 @@ void BleCentral::stopScanPolicy() {
   if (job_mac_[0] && !diagnostic_probe_mode_) cancelled_ = true;
   portEXIT_CRITICAL(&mux_);
   if (manual_lane_) manual_lane_->stopScanPolicy();
+  if (slot_lane_) slot_lane_->stopScanPolicy();
 }
 
 bool BleCentral::scanPolicyAllows(const char* mac) const {
@@ -451,6 +453,7 @@ void BleCentral::onResult(const NimBLEAdvertisedDevice* dev) {
   const Sighting forwarded = slot >= 0 ? sightings_[slot] : Sighting{};
   portEXIT_CRITICAL(&mux_);
   if (manual_lane_) manual_lane_->importSighting(forwarded);
+  if (slot_lane_) slot_lane_->importSighting(forwarded);
 }
 
 bool BleCentral::importSighting(const Sighting& src) {

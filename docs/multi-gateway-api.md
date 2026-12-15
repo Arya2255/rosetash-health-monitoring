@@ -61,4 +61,5 @@ Gas and temperature alerts are not part of the measurement round.
 - No page uses these functions yet.
 - Build cap is 10 (fw 0.6.4-multi-gateway, ESP-IDF v5.5.5 libraries). Firmware still runs one measurement job at a time, so the cap does not yet mean parallel connections.
 - Firmware cannot measure several bands at once (one job at a time). `assign` only narrows which bands run, one after another.
-- Multi-slot BLE: `firmware/gateway/conn_slots.h` (host tested) is not yet wired into `BleCentral`; that conversion is the risky step still open.
+- Two scheduled lanes (fw 0.6.5): `ble` (scan, commands, diagnostics) and `ble_slot` (health jobs only). Connects are serialized by the shared connect gate. Round dispatch rules are in `firmware/gateway/lane_dispatch.h` (host tested).
+- Not done: scanning during a connect attempt. NimBLE refuses `connect` while discovery runs (`BLE_HS_EBUSY`), so scanning pauses while a connect is attempted. `conn_slots.h` (host tested) is still not wired into the firmware.

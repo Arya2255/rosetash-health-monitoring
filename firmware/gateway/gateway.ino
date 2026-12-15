@@ -20,6 +20,7 @@
 #include <SPI.h>
 #include <esp_task_wdt.h>
 #include "gas_monitor.h"
+#include "lane_dispatch.h"
 #include <time.h>
 #include <math.h>
 #include <DHT.h>
@@ -30,7 +31,16 @@
 #include "discovery.h"
 #include "broker_discovery_retry.h"
 
-const char* kFwVersion = "0.6.4-multi-gateway";
+const char* kFwVersion = "0.6.5-multi-gateway";
+
+// Per scheduled lane: the band its job measures and its round attempt (0 = not a round attempt).
+struct LaneJob {
+  roztash::PolicyMac mac{};
+  uint8_t attempt = 0;
+  uint32_t round = 0;
+};
+static constexpr int kScheduledLanes = 2;  // lane 0 = ble, lane 1 = ble_slot
+static LaneJob lane_job[kScheduledLanes];
 
 // ── سیم‌بندی ──
 // W5500 از پین‌های ۹ تا ۱۳ استفاده می‌کند. سه ماژول زیر روی پین‌های آزاد:
@@ -83,9 +93,11 @@ static bool readGasDetected() {
 // read on every connect (cheap GATT reads).
 static const uint16_t kVitalsEveryN = 1;
 
+
 static GatewayConfig cfg;
 static BleCentral ble;
 static BleCentral ble_manual;  // manual HR/SpO2 lane: own connection beside the scan
+static BleCentral ble_slot;    // second scheduled health lane: own connection, no scan
 static MqttLink mqtt;
 
 static uint32_t last_presence_ms = 0;
@@ -152,9 +164,6 @@ static bool bandHeld(const BleCentral& lane, const char* mac) {
 // is final and moves the band to the front of the next round.
 static roztash::PolicyMac health_retry_mac{};
 static bool health_retry_pending = false;
-static roztash::PolicyMac health_job_mac{};
-static uint8_t health_job_attempt = 0;  // 0 = the running job is not a round attempt
-static uint32_t health_job_round = 0;
 
 static const char* failReasonText(BleCentral::Fail fail) {
   switch (fail) {
@@ -183,7 +192,7 @@ static void scheduledAttemptFailed(const roztash::PolicyMac& mac, uint32_t round
                 (unsigned long)round, reason);
 }
 
-static void pickNextBand() {
+static void pickNextBand(int lane) {
   const uint32_t now = millis();
   const uint32_t round = health_schedule.generation();
   roztash::PolicyMac mac{};
@@ -199,35 +208,59 @@ static void pickNextBand() {
     scheduledAttemptFailed(mac, round, attempt, "band_busy_manual");
     return;
   }
-  if (!ble.hasFreshSighting(mac.data(), now)) {
+  BleCentral& job = lane == 0 ? ble : ble_slot;
+  const BleCentral& other = lane == 0 ? ble_slot : ble;
+  if (bandHeld(other, mac.data())) {
+    scheduledAttemptFailed(mac, round, attempt, "band_busy_scheduled");
+    return;
+  }
+  if (!job.hasFreshSighting(mac.data(), now)) {
     // Absent band: not an attempt. It goes first next round.
     mqtt.publishEvent("measure_unavailable", mac.data(), "no fresh advertisement within 60s");
     health_schedule.markFailed(mac);
     return;
   }
   const bool vitals = (round % kVitalsEveryN) == 0;
-  if (!ble.startHealth(mac.data(), vitals)) {
+  if (!job.startHealth(mac.data(), vitals)) {
     scheduledAttemptFailed(mac, round, attempt, "job_could_not_start");
     return;
   }
-  health_job_mac = mac;
-  health_job_attempt = attempt;
-  health_job_round = round;
-  Serial.printf("[round %lu] attempt %u started\n", (unsigned long)round, (unsigned)attempt);
+  lane_job[lane] = LaneJob{mac, attempt, round};
+  char detail[24];
+  snprintf(detail, sizeof detail, "lane=%d attempt=%u", lane, (unsigned)attempt);
+  mqtt.publishEvent("lane_start", mac.data(), detail);
+  Serial.printf("[round %lu] lane %d attempt %u started\n", (unsigned long)round, lane, (unsigned)attempt);
 }
 
 // Result of a finished scheduled attempt: ok, or a failure with retry rules.
-static void reportScheduledAttempt(const BleCentral& job) {
+static void reportScheduledAttempt(const BleCentral& job, const LaneJob& j) {
   if (job.state() == BleCentral::JobState::Done) {
-    health_schedule.markOk(health_job_mac, millis());
-    mqtt.publishMeasureAttempt(health_job_mac.data(), health_job_round, health_job_attempt,
-                               "ok", "");
-    Serial.printf("[round %lu] attempt %u ok\n", (unsigned long)health_job_round,
-                  (unsigned)health_job_attempt);
+    health_schedule.markOk(j.mac, millis());
+    mqtt.publishMeasureAttempt(j.mac.data(), j.round, j.attempt, "ok", "");
+    Serial.printf("[round %lu] attempt %u ok\n", (unsigned long)j.round, (unsigned)j.attempt);
     return;
   }
-  scheduledAttemptFailed(health_job_mac, health_job_round, health_job_attempt,
-                         failReasonText(job.failure()));
+  scheduledAttemptFailed(j.mac, j.round, j.attempt, failReasonText(job.failure()));
+}
+
+// Result of a finished health job on any scheduled lane: publish it, then the caller closes the lane.
+static void finishHealthJob(BleCentral& lane, const LaneJob& job, int index) {
+  if (lane.jobRevoked() || !mqtt.policy().allows(lane.jobMac(), millis())) {
+    // Discard all results of revoked work; do not leak an off-duty sample.
+    if (job.attempt)
+      mqtt.publishMeasureAttempt(job.mac.data(), job.round, job.attempt, "lost", "policy_revoked");
+  } else {
+    mqtt.publishHealth(lane);
+    mqtt.publishVitals(lane);
+    if (job.attempt) reportScheduledAttempt(lane, job);
+    else if (lane.state() == BleCentral::JobState::Failed)
+      mqtt.publishEvent("measure_fail", lane.jobMac(), "");
+    if (lane.state() != BleCentral::JobState::Failed && !lane.wearingOk())
+      mqtt.publishEvent("wearing_error", lane.jobMac(), "");
+  }
+  char detail[24];
+  snprintf(detail, sizeof detail, "lane=%d", index);
+  mqtt.publishEvent("lane_end", lane.jobMac(), detail);
 }
 
 // خواندن سنسور DHT11.
@@ -273,7 +306,9 @@ static void normalBegin() {
   ble.begin(cfg.scan_interval_ms, cfg.scan_window_ms,
             (uint32_t)cfg.measure_timeout_s * 1000UL);
   ble.linkManual(&ble_manual);
+  ble.linkSlot(&ble_slot);
   ble_manual.beginManual((uint32_t)cfg.measure_timeout_s * 1000UL);
+  ble_slot.beginManual((uint32_t)cfg.measure_timeout_s * 1000UL);
 
   // سنسور دما و رطوبت DHT11 — پین داده با مقاومت بالاکش (pull-up) بیرونی
   // ۴٫۷ کیلواهم به ۳٫۳ ولت. کتابخانه خودش پین را ورودی می‌کند.
@@ -405,7 +440,9 @@ void loop() {
   }
 
   // B) sequential health windows. No catch-up overlap when a cycle overruns.
-  if (!ble.healthBusy() && !ble.jobFinished() && !mqtt.diagnosticActive() &&
+  const bool lanes_busy[kScheduledLanes] = {ble.healthBusy() || ble.jobFinished(),
+                                            ble_slot.healthBusy() || ble_slot.jobFinished()};
+  if (roztash::roundMayOpen(lanes_busy, kScheduledLanes) && !mqtt.diagnosticActive() &&
       health_schedule.openIfDue(mqtt.policy(), millis())) {
     // دما و رطوبت دقیقاً با هر پنجرهٔ سلامت برداشته می‌شود — همان بازهٔ
     // زمانیِ ضربان قلب و اکسیژن خون. دلیل: پنجرهٔ سلامت تنها ریتم پایدار
@@ -452,21 +489,10 @@ void loop() {
         else mqtt.finishVibration(false, ble.vibrateAcks());
       } else if (ble.wasDiagnosticProbe()) {
         mqtt.finishDiagnosticProbe(ble);
-      } else if (ble.jobRevoked() || !mqtt.policy().allows(ble.jobMac(), millis())) {
-        // Discard all results of revoked work; do not leak an off-duty sample.
-        if (health_job_attempt)
-          mqtt.publishMeasureAttempt(health_job_mac.data(), health_job_round,
-                                     health_job_attempt, "lost", "policy_revoked");
       } else {
-        mqtt.publishHealth(ble);
-        mqtt.publishVitals(ble);
-        if (health_job_attempt) reportScheduledAttempt(ble);
-        else if (ble.state() == BleCentral::JobState::Failed)
-          mqtt.publishEvent("measure_fail", ble.jobMac(), "");
-        if (ble.state() != BleCentral::JobState::Failed && !ble.wearingOk())
-          mqtt.publishEvent("wearing_error", ble.jobMac(), "");
+        finishHealthJob(ble, lane_job[0], 0);
       }
-      health_job_attempt = 0;
+      lane_job[0] = LaneJob{};
       ble.clearJob();
     } else {
       // Commands get a turn between jobs; never overlap a health connection.
@@ -490,8 +516,17 @@ void loop() {
           if (!ble.startVibrate(cmac, emergency, repeats, completed_pulses))
             mqtt.rejectVibration("off_duty_unseen_or_busy");
         } else mqtt.publishEvent("cmd_unknown", cmac, act);
-      } else if (health_schedule.active()) pickNextBand();
+      } else if (health_schedule.active()) pickNextBand(0);
     }
+  }
+
+  // B1) second scheduled lane: health jobs only; commands and diagnostics stay on lane 0.
+  if (ble_slot.jobFinished()) {
+    finishHealthJob(ble_slot, lane_job[1], 1);
+    lane_job[1] = LaneJob{};
+    ble_slot.clearJob();
+  } else if (!ble_slot.healthBusy() && health_schedule.active()) {
+    pickNextBand(1);
   }
 
   // B2) manual HR/SpO2 lane: its own connection, runs beside the scheduled scan.
@@ -503,7 +538,7 @@ void loop() {
     char request_id[65] = {0};
     bool vitals = false;
     if (mqtt.takeManualMeasure(cmac, sizeof cmac, &vitals, request_id, sizeof request_id)) {
-      if (bandHeld(ble, cmac)) {
+      if (bandHeld(ble, cmac) || bandHeld(ble_slot, cmac)) {
         Serial.printf("[manual] rejected %s: band busy with scheduled job\n", cmac);
         mqtt.finishManualMeasure("measure_reject", "band_busy_scheduled");
       } else if (!ble_manual.startHealth(cmac, vitals, request_id)) {
