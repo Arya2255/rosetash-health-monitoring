@@ -782,12 +782,15 @@ def run_app(web=False):
                     return
             remote_autostart()
         threading.Thread(target=start_tunnel_when_ready, daemon=True).start()
+        import web_diag
+        web_diag.start_watchdog(port=8550, assets_dir=assets)
         try:
             ft.run(main, host="127.0.0.1", port=8550, assets_dir=assets, no_cdn=True)
         except Exception:
             applog.exception("اجرای رابط وب ناموفق بود")
             raise
         finally:
+            applog.info("رابط وب متوقف شد")
             if services:
                 services.close()
     else:
