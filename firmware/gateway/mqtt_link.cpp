@@ -67,6 +67,22 @@ static const char* failName(BleCentral::Fail f) {
   return "?";
 }
 
+static constexpr size_t kPresenceSamples = 64;  // RSSI samples per presence batch
+
+// Reason codes for /health and the app alert list. Only the codes that the
+// firmware can tell apart today are set; the rest need new hooks in ble_central.
+static const char* reasonName(BleCentral::Fail f, bool wearing) {
+  switch (f) {
+    case BleCentral::Fail::None: return wearing ? "none" : "not_worn";
+    case BleCentral::Fail::Connect: return "connect_failed";
+    case BleCentral::Fail::Timeout: return "measure_timeout";
+    case BleCentral::Fail::Policy: return "policy_blocked";
+    case BleCentral::Fail::Subscribe:
+    case BleCentral::Fail::Write: return "unknown";
+  }
+  return "unknown";
+}
+
 void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthSchedule& schedule) {
   ble_ = &ble;
   schedule_ = &schedule;
@@ -90,6 +106,11 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
         revokePolicy();
         publishEvent("scan_policy_error", "", "retained_policy_rejected");
       } else receivePolicy(payload, len);
+      return;
+    }
+    snprintf(expected, sizeof expected, "%s/settings", base_);
+    if (strcmp(topic, expected) == 0) {
+      receiveSettings(payload, len);
       return;
     }
     snprintf(expected, sizeof expected, "%s/cmd", base_);
@@ -290,6 +311,9 @@ void MqttLink::poll() {
       char policy_topic[64];
       snprintf(policy_topic, sizeof policy_topic, "%s/scan-policy", base_);
       if (!mqtt_.subscribe(policy_topic)) publishEvent("scan_policy_error", "", "subscribe_failed");
+      char settings_topic[64];
+      snprintf(settings_topic, sizeof settings_topic, "%s/settings", base_);
+      if (!mqtt_.subscribe(settings_topic)) publishEvent("settings_error", "", "subscribe_failed");
       status_pending_ = true;  // discover gateway before waiting for the first policy
       flushQueue();
     }
@@ -698,11 +722,46 @@ void MqttLink::publishPresence(BleCentral& ble) {
     o["age_ms"] = age;
   }
   doc["n"] = count;
+  static BleCentral::RssiSample rssi_out[kPresenceSamples];
+  uint32_t dropped = 0;
+  const size_t taken = ble.drainRssi(rssi_out, kPresenceSamples, dropped);
+  JsonArray samples = doc["samples"].to<JsonArray>();
+  for (size_t i = 0; i < taken; ++i) {
+    JsonObject o = samples.add<JsonObject>();
+    o["mac"] = rssi_out[i].mac;
+    o["rssi"] = rssi_out[i].rssi;
+    o["age_ms"] = uint32_t(millis() - rssi_out[i].seen_ms);
+  }
+  doc["dropped"] = dropped;
   String out;
   serializeJson(doc, out);
   char topic[48];
   snprintf(topic, sizeof topic, "%s/presence", base_);
   send(topic, out.c_str(), false, false);  // presence is stale quickly: no queue
+}
+
+void MqttLink::receiveSettings(const uint8_t* payload, size_t len) {
+  JsonDocument doc;
+  if (deserializeJson(doc, payload, len)) {
+    publishEvent("settings_error", "", "parse_failed");
+    return;
+  }
+  const int period_s = doc["rssi_period_s"] | 10;
+  const int conn = doc["max_conn"] | (int)kBuildMaxConn;
+  if (period_s < 1 || period_s > 600) {
+    publishEvent("settings_error", "", "rssi_period_out_of_range");
+    return;
+  }
+  if (conn < 1) {
+    publishEvent("settings_error", "", "max_conn_out_of_range");
+    return;
+  }
+  rssi_period_ms_ = uint32_t(period_s) * 1000UL;
+  max_conn_req_ = conn > kBuildMaxConn ? kBuildMaxConn : (uint8_t)conn;
+  char detail[96];
+  snprintf(detail, sizeof detail, "period_s=%d requested=%d effective=%u build_cap=%u",
+           period_s, conn, (unsigned)max_conn_req_, (unsigned)kBuildMaxConn);
+  publishEvent("settings_applied", "", detail);
 }
 
 bool MqttLink::publishHealth(const BleCentral& ble) {
@@ -713,6 +772,7 @@ bool MqttLink::publishHealth(const BleCentral& ble) {
   if (ble.wasManualMeasure()) doc["request_id"] = ble.manualRequestId();
   doc["state"] = ble.state() == BleCentral::JobState::Done ? "done" : "failed";
   doc["fail"] = failName(ble.failure());
+  doc["reason"] = reasonName(ble.failure(), ble.wearingOk());
   doc["wearing"] = ble.wearingOk();
   doc["ended"] = ble.ended();
   const uint8_t n = ble.sampleCount();

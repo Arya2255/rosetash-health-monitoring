@@ -2,12 +2,14 @@
 //
 // Topics (prefix = roztash/<gw_id>):
 //   /status     retained heartbeat + LWT offline marker
-//   /presence   periodic batch of {mac, rssi} sightings (10 s)
+//   /presence   batch of sightings and the RSSI samples since the last batch
+//               (period set by the app, default 10 s)
 //   /health     finished measurement: {mac, bpm[], n, avg, wearing, ended, state}
 //   /vitals     battery percent, device info and raw SpO2/HRV frames (same job)
 //   /event      errors worth surfacing: wearing_error, connect_fail, ...
 //   /scan-policy SUBSCRIBED, v1 leased non-retained software MAC policy
 //   /cmd        SUBSCRIBED — remote commands: {"action":"vibrate","mac":"..."}
+//   /settings   SUBSCRIBED — {"rssi_period_s":10,"max_conn":10}; max_conn is clamped to kBuildMaxConn
 #pragma once
 
 #include <Arduino.h>
@@ -56,6 +58,7 @@ class MqttLink {
   void setSensorReading(bool valid, float temperature, float humidity);
   bool sensorReading(float* temperature, float* humidity) const;
   void publishPresence(BleCentral& ble);
+  uint32_t rssiPeriodMs() const { return rssi_period_ms_; }
   bool publishHealth(const BleCentral& ble);
   void publishVitals(const BleCentral& ble);
   void publishEvent(const char* type, const char* mac, const char* detail);
@@ -111,6 +114,9 @@ class MqttLink {
   void flushQueue();
   void revokePolicy();
   void receivePolicy(const uint8_t* payload, size_t len);
+  void receiveSettings(const uint8_t* payload, size_t len);
+  uint32_t rssi_period_ms_ = 10000;
+  uint8_t max_conn_req_ = kBuildMaxConn;
   void publishCommandEvent(const char* type, const roztash::VibrationCommand& cmd,
                            const char* detail);
   void cancelPendingCommand(const char* detail);

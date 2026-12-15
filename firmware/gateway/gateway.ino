@@ -29,7 +29,7 @@
 #include "discovery.h"
 #include "broker_discovery_retry.h"
 
-const char* kFwVersion = "0.5.7-manual-parallel";
+const char* kFwVersion = "0.6.0-multi-gateway";
 
 // ── سیم‌بندی ──
 // W5500 از پین‌های ۹ تا ۱۳ استفاده می‌کند. سه ماژول زیر روی پین‌های آزاد:
@@ -369,8 +369,8 @@ void loop() {
 
   // BLE control task enforces lease expiry even during network calls.
 
-  // A) presence batch every 10 s
-  if (now - last_presence_ms >= 10000) {
+  // A) presence batch; period set by the app (/settings), default 10 s
+  if (now - last_presence_ms >= mqtt.rssiPeriodMs()) {
     last_presence_ms = now;
     ble.pruneStale(now, 60000);
     mqtt.publishPresence(ble);

@@ -374,6 +374,21 @@ void BleCentral::enqueueNotify(uint32_t generation, const uint8_t* data, size_t 
 }
 
 // --- presence ---------------------------------------------------------------
+size_t BleCentral::drainRssi(RssiSample* out, size_t cap, uint32_t& dropped_out) {
+  portENTER_CRITICAL(&mux_);
+  dropped_out = rssi_dropped_;
+  rssi_dropped_ = 0;
+  const int start = (rssi_head_ - rssi_count_ + kRssiRing) % kRssiRing;
+  size_t n = 0;
+  while (n < cap && rssi_count_ > 0) {
+    out[n] = rssi_ring_[(start + int(n)) % kRssiRing];
+    ++n;
+    --rssi_count_;
+  }
+  portEXIT_CRITICAL(&mux_);
+  return n;
+}
+
 void BleCentral::onResult(const NimBLEAdvertisedDevice* dev) {
   const NimBLEAddress addr = dev->getAddress();
   const std::string mac = addr.toString();
@@ -409,6 +424,15 @@ void BleCentral::onResult(const NimBLEAdvertisedDevice* dev) {
     return;
   }
   adv_count_++;
+  {
+    RssiSample& r = rssi_ring_[rssi_head_];
+    strlcpy(r.mac, mac.c_str(), sizeof r.mac);
+    r.rssi = static_cast<int8_t>(dev->getRSSI());
+    r.seen_ms = now;
+    rssi_head_ = (rssi_head_ + 1) % kRssiRing;
+    if (rssi_count_ < kRssiRing) ++rssi_count_;
+    else ++rssi_dropped_;
+  }
   const int rssi = dev->getRSSI();
   int slot = -1, free_slot = -1;
   for (int i = 0; i < kMaxBands; ++i) {

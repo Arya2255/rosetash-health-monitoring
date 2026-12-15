@@ -4,6 +4,10 @@
 
 #include <Arduino.h>
 
+// Upper bound for simultaneous BLE connections in this build. Must match
+// CONFIG_BT_NIMBLE_MAX_CONNECTIONS. The app may request less, never more.
+constexpr uint8_t kBuildMaxConn = 3;
+
 struct GatewayConfig {
   char gw_id[24] = "";
   char zone[40] = "";

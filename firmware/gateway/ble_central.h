@@ -47,6 +47,12 @@ class BleCentral {
   void linkManual(BleCentral* manual) { manual_lane_ = manual; }
   bool importSighting(const Sighting& src);
 
+  // RSSI report ring: every permitted advertisement is kept until the next
+  // presence batch drains it. When full, the oldest sample is overwritten and
+  // counted in dropped_out.
+  struct RssiSample { char mac[18]; int8_t rssi; uint32_t seen_ms; };
+  size_t drainRssi(RssiSample* out, size_t cap, uint32_t& dropped_out);
+
   void setScanPolicy(const roztash::ScanPolicy& policy, uint32_t received_ms);
   void stopScanPolicy();
   bool scanPolicyAllows(const char* mac) const;
@@ -160,6 +166,11 @@ class BleCentral {
 
   // sightings — mutated from the BLE task, guarded by mux_
   Sighting sightings_[kMaxBands]{};
+  static constexpr int kRssiRing = 256;
+  RssiSample rssi_ring_[kRssiRing]{};
+  int rssi_head_ = 0;          // next write index, guarded by mux_
+  int rssi_count_ = 0;         // unread samples, guarded by mux_
+  uint32_t rssi_dropped_ = 0;  // overwritten since last drain, guarded by mux_
   std::atomic<uint32_t> adv_count_{0};
   mutable portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
   roztash::PolicyState policy_;
