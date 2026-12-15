@@ -208,3 +208,98 @@ def position_estimate(sightings: dict[str, tuple[float, tuple[float, float]]],
     y = sum(weights[gw] / total * sightings[gw][1][1] for gw in sightings)
     quality = "low" if len(sightings) == 1 else "ok"
     return {"pos": (x, y), "quality": quality, "at_s": None}
+
+
+# ───────────── دور تخصیص و جمع‌بندی نتایج (بدون MQTT و بدون UI) ─────────────
+
+ASSIGN_MAX_VALID_S = 600
+_MAC_HEX = set("0123456789abcdef")
+
+
+def canonical_mac(mac: str) -> bool:
+    """همان قاعدهٔ گیت‌وی: ۱۷ نویسه، حروف کوچک، جداکننده ':'."""
+    if not isinstance(mac, str) or len(mac) != 17:
+        return False
+    for i, ch in enumerate(mac):
+        if i % 3 == 2:
+            if ch != ":":
+                return False
+        elif ch not in _MAC_HEX:
+            return False
+    return True
+
+
+def assign_payload(round_no: int, macs: list[str], valid_s: int) -> dict:
+    """پیام roztash/<gw>/assign. خطا به‌جای پخش ناقص، ValueError می‌دهد."""
+    if not isinstance(round_no, int) or round_no < 0:
+        raise ValueError("round must be a non-negative integer")
+    if not isinstance(valid_s, int) or not 1 <= valid_s <= ASSIGN_MAX_VALID_S:
+        raise ValueError(f"valid_s must be 1..{ASSIGN_MAX_VALID_S}")
+    seen: set[str] = set()
+    for mac in macs:
+        if not canonical_mac(mac):
+            raise ValueError(f"bad mac: {mac!r}")
+        if mac in seen:
+            raise ValueError(f"duplicate mac: {mac}")
+        seen.add(mac)
+    return {"v": 1, "round": round_no, "valid_s": valid_s, "macs": list(macs)}
+
+
+def plan_round(medians: dict[str, dict[str, float]], gateways: list[str], cap: int,
+               assigner: Assigner | None = None) -> dict[str, list[str]]:
+    """هر مچ‌بند را به یک گیت‌وی می‌دهد و فهرست هر گیت‌وی را برمی‌گرداند.
+
+    مچ‌بندی که هیچ گیت‌وی ندیده در هیچ فهرستی نمی‌آید (به‌عنوان «دیده‌نشده» در تصمیم برنامه).
+    """
+    allowed = set(gateways)
+    filtered = {mac: {gw: r for gw, r in seen.items() if gw in allowed}
+                for mac, seen in medians.items()}
+    assigner = assigner or Assigner(cap=cap)
+    result = assigner.assign(sorted(filtered), filtered)
+    plan: dict[str, list[str]] = {gw: [] for gw in gateways}
+    for mac, gw in sorted(result.by_band.items()):
+        plan[gw].append(mac)
+    return plan
+
+
+@dataclass
+class RoundCollector:
+    """یک دور: منتظر همهٔ گیت‌وی‌ها یا مهلت. پاسخ دور دیگر نادیده گرفته می‌شود."""
+
+    round_no: int
+    gateways: list[str]
+    started_s: float
+    deadline_s: float
+    replies: dict = field(default_factory=dict)  # gw -> {mac: outcome}
+
+    def record(self, round_no: int, gw: str, outcomes: dict[str, str], now_s: float) -> bool:
+        """برمی‌گرداند True اگر پذیرفته شد. پاسخ دیرهنگام (بعد از مهلت) یا گیت‌وی ناشناس رد می‌شود."""
+        if round_no != self.round_no or gw not in self.gateways:
+            return False
+        if now_s > self.deadline_s or gw in self.replies:
+            return False
+        self.replies[gw] = dict(outcomes)
+        return True
+
+    def closed(self, now_s: float) -> bool:
+        return len(self.replies) == len(self.gateways) or now_s >= self.deadline_s
+
+    def summary(self, now_s: float) -> dict:
+        """جمع‌بندی دور: نتیجهٔ هر مچ‌بند از روی همهٔ گیت‌وی‌های پاسخ‌دهنده."""
+        counts: dict[str, int] = {}
+        bands: dict[str, str] = {}
+        for gw_outcomes in self.replies.values():
+            for mac, outcome in gw_outcomes.items():
+                counts[outcome] = counts.get(outcome, 0) + 1
+                # اگر چند گیت‌وی نتیجه داده‌اند، «ok» بر بقیه ارجح است
+                if bands.get(mac) != "ok":
+                    bands[mac] = outcome
+        missing = [gw for gw in self.gateways if gw not in self.replies]
+        return {
+            "round": self.round_no,
+            "closed": self.closed(now_s),
+            "timed_out": bool(missing) and now_s >= self.deadline_s,
+            "missing_gateways": missing,
+            "outcome_counts": counts,
+            "bands": bands,
+        }

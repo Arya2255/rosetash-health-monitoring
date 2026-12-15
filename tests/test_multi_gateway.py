@@ -124,6 +124,85 @@ def test_no_sighting_is_stale_or_none() -> None:
     assert none["quality"] == "none" and none["pos"] is None
 
 
+def test_assign_payload_shape_and_validation() -> None:
+    doc = mg.assign_payload(4, ["aa:bb:cc:dd:ee:01"], 300)
+    assert doc == {"v": 1, "round": 4, "valid_s": 300, "macs": ["aa:bb:cc:dd:ee:01"]}
+    for bad_mac in ["AA:BB:CC:DD:EE:01", "aa-bb-cc-dd-ee-01", "aa:bb:cc:dd:ee", "aa:bb:cc:dd:ee:0g"]:
+        try:
+            mg.assign_payload(1, [bad_mac], 60)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"bad mac accepted: {bad_mac}")
+    for bad_valid in [0, 601]:
+        try:
+            mg.assign_payload(1, [], bad_valid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"valid_s {bad_valid} accepted")
+    try:
+        mg.assign_payload(1, ["aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:01"], 60)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("duplicate mac accepted")
+
+
+def test_plan_round_gives_each_band_to_one_gateway() -> None:
+    medians = {
+        "aa:bb:cc:dd:ee:01": {"gw1": -50.0, "gw2": -70.0},
+        "aa:bb:cc:dd:ee:02": {"gw2": -60.0},
+        "aa:bb:cc:dd:ee:03": {"gw1": -55.0, "gw2": -57.0},
+        "aa:bb:cc:dd:ee:04": {"gw9": -40.0},  # gw9 is not in this site: ignored
+    }
+    plan = mg.plan_round(medians, ["gw1", "gw2"], cap=10)
+    flat = [m for macs in plan.values() for m in macs]
+    assert sorted(flat) == ["aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:02", "aa:bb:cc:dd:ee:03"]
+    assert len(flat) == len(set(flat))
+    assert "aa:bb:cc:dd:ee:01" in plan["gw1"]
+    assert "aa:bb:cc:dd:ee:02" in plan["gw2"]
+
+
+def test_plan_round_respects_gateway_cap() -> None:
+    medians = {f"aa:bb:cc:dd:ee:{i:02x}": {"gw1": -60.0} for i in range(1, 5)}
+    plan = mg.plan_round(medians, ["gw1"], cap=2)
+    assert len(plan["gw1"]) == 2  # the other two stay unassigned this round
+
+
+def test_round_collector_closes_when_all_reply() -> None:
+    rc = mg.RoundCollector(round_no=3, gateways=["gw1", "gw2"], started_s=0, deadline_s=60)
+    assert rc.record(3, "gw1", {"aa:bb:cc:dd:ee:01": "ok"}, 10)
+    assert not rc.closed(10)
+    assert rc.record(3, "gw2", {"aa:bb:cc:dd:ee:02": "connect_failed"}, 12)
+    assert rc.closed(12)
+    s = rc.summary(12)
+    assert s["missing_gateways"] == [] and s["timed_out"] is False
+    assert s["bands"] == {"aa:bb:cc:dd:ee:01": "ok", "aa:bb:cc:dd:ee:02": "connect_failed"}
+    assert s["outcome_counts"] == {"ok": 1, "connect_failed": 1}
+
+
+def test_round_collector_deadline_and_stale_replies() -> None:
+    rc = mg.RoundCollector(round_no=3, gateways=["gw1", "gw2"], started_s=0, deadline_s=60)
+    assert not rc.record(2, "gw1", {}, 5)          # other round
+    assert not rc.record(3, "gw9", {}, 5)          # unknown gateway
+    assert rc.record(3, "gw1", {"aa:bb:cc:dd:ee:01": "ok"}, 59)
+    assert not rc.record(3, "gw1", {}, 59)         # duplicate reply
+    assert not rc.closed(59)
+    assert rc.closed(60)                           # deadline reached, gw2 silent
+    assert not rc.record(3, "gw2", {"aa:bb:cc:dd:ee:02": "ok"}, 61)  # too late
+    s = rc.summary(60)
+    assert s["timed_out"] is True and s["missing_gateways"] == ["gw2"]
+    assert s["bands"] == {"aa:bb:cc:dd:ee:01": "ok"}
+
+
+def test_round_collector_prefers_ok_across_gateways() -> None:
+    rc = mg.RoundCollector(round_no=1, gateways=["gw1", "gw2"], started_s=0, deadline_s=60)
+    rc.record(1, "gw1", {"aa:bb:cc:dd:ee:01": "connect_failed"}, 5)
+    rc.record(1, "gw2", {"aa:bb:cc:dd:ee:01": "ok"}, 6)
+    assert rc.summary(6)["bands"]["aa:bb:cc:dd:ee:01"] == "ok"
+
+
 def main() -> None:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
