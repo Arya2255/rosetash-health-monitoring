@@ -200,3 +200,177 @@ class RoundRunner:
         self.last_summary = summary
         self.active = None
         return summary
+
+
+# ──────────────────────────────────────────────────────────────────────
+# RoundPlanner: predicts how many rounds needed and plans assignments
+# ──────────────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class PlannedAssignment:
+    round: int
+    status: str  # "planned" | "in_progress" | "done"
+    assignments: dict[str, list[str]]  # gw -> [mac, ...]
+    unassigned: dict[str, str]  # mac -> reason
+    unassigned_count: int
+
+
+@dataclass(frozen=True)
+class RoundPlan:
+    current_round: int
+    total_rounds_needed: int
+    rounds_remaining: int
+    capacity_per_round: int
+    total_wristbands: int
+    plan: list[PlannedAssignment]
+    prediction_basis: str
+    note: str
+
+
+class RoundPlanner:
+    """Computes how many rounds are needed to cover all visible wristbands
+    and predicts the assignment for each future round based on current RSSI."""
+
+    def __init__(self, gateways: list[str], max_conn_per_gw: int = 9):
+        self.gateways = sorted(set(gateways))
+        self.max_conn_per_gw = max_conn_per_gw
+
+    def calculate_plan(self, samples: list[dict], wristbands: list[str],
+                       current_round: int = 0, active_round: dict | None = None) -> RoundPlan:
+        """Calculate round plan based on current RSSI samples.
+
+        Args:
+            samples: list of {"gw", "mac", "rssi", "t_s"}
+            wristbands: list of MAC strings that should be monitored
+            current_round: current round number (0 = no round started)
+            active_round: if a round is in progress, its assignment dict
+
+        Returns:
+            RoundPlan with predicted rounds and assignments
+        """
+        if not self.gateways:
+            return RoundPlan(
+                current_round=current_round,
+                total_rounds_needed=0,
+                rounds_remaining=0,
+                capacity_per_round=0,
+                total_wristbands=0,
+                plan=[],
+                prediction_basis="no_gateways",
+                note="No gateways configured"
+            )
+
+        capacity_per_round = len(self.gateways) * self.max_conn_per_gw
+        if capacity_per_round == 0:
+            return RoundPlan(
+                current_round=current_round,
+                total_rounds_needed=0,
+                rounds_remaining=0,
+                capacity_per_round=0,
+                total_wristbands=len(wristbands),
+                plan=[],
+                prediction_basis="zero_capacity",
+                note="Zero connection capacity"
+            )
+
+        # Build medians from current samples
+        from multi_gateway import canonical_mac
+        medians: dict[str, dict[str, float]] = {}
+        for mac in sorted({m for m in wristbands if canonical_mac(m)}):
+            seen: dict[str, list[float]] = {gw: [] for gw in self.gateways}
+            for s in samples:
+                if s.get("mac") == mac and s.get("gw") in self.gateways:
+                    rssi = s.get("rssi")
+                    if isinstance(rssi, (int, float)):
+                        seen[s["gw"]].append(float(rssi))
+            med = {}
+            for gw, vals in seen.items():
+                if vals:
+                    vals.sort()
+                    med[gw] = vals[len(vals) // 2]
+            if med:
+                medians[mac] = med
+
+        # Assign for current/in-progress round
+        if active_round and active_round.get("assignment"):
+            # Use active round's assignment as round 1
+            current_assignment = active_round["assignment"]
+            current_unassigned = active_round.get("unassigned", {})
+        else:
+            # Predict current round assignment
+            from multi_gateway import Assigner
+            assigner = Assigner(cap=self.max_conn_per_gw, hysteresis_db=6.0)
+            result = assigner.assign(sorted(medians), medians)
+            current_assignment = {gw: list(macs) for gw, macs in result.by_band.items()}
+            current_unassigned = dict(result.unassigned)
+
+        all_assigned = set()
+        for macs in current_assignment.values():
+            all_assigned.update(macs)
+
+        # Remaining wristbands that need future rounds
+        remaining = [m for m in sorted(wristbands) if canonical_mac(m) and m not in all_assigned
+                     and m not in current_unassigned]
+
+        # Build plan
+        plan: list[PlannedAssignment] = []
+
+        # Round 1 (current or in-progress)
+        round1_status = "in_progress" if active_round else "planned"
+        plan.append(PlannedAssignment(
+            round=current_round or 1,
+            status=round1_status,
+            assignments=current_assignment,
+            unassigned=current_unassigned,
+            unassigned_count=len(current_unassigned)
+        ))
+
+        # Future rounds
+        round_no = (current_round or 1) + 1
+        while remaining and round_no <= 10:  # cap at 10 rounds for safety
+            # For future rounds, use same medians (prediction basis)
+            # But exclude already assigned in previous planned rounds
+            future_medians = {m: medians[m] for m in remaining if m in medians}
+            if future_medians:
+                assigner = Assigner(cap=self.max_conn_per_gw, hysteresis_db=6.0)
+                result = assigner.assign(sorted(future_medians), future_medians)
+                assignment = {gw: list(macs) for gw, macs in result.by_band.items()}
+                unassigned = dict(result.unassigned)
+                for macs in assignment.values():
+                    for m in macs:
+                        if m in remaining:
+                            remaining.remove(m)
+                for m in unassigned:
+                    if m in remaining:
+                        remaining.remove(m)
+            else:
+                # No medians for remaining -> they will be unassigned (no_slot)
+                assignment = {gw: [] for gw in self.gateways}
+                unassigned = {m: "no_slot" for m in remaining}
+                remaining = []
+
+            plan.append(PlannedAssignment(
+                round=round_no,
+                status="planned",
+                assignments=assignment,
+                unassigned=unassigned,
+                unassigned_count=len(unassigned)
+            ))
+            round_no += 1
+
+        total_rounds_needed = len(plan)
+        if remaining:
+            total_rounds_needed += len(remaining) // capacity_per_round + (1 if len(remaining) % capacity_per_round else 0)
+
+        rounds_remaining = max(0, total_rounds_needed - 1)
+
+        return RoundPlan(
+            current_round=current_round or 1,
+            total_rounds_needed=total_rounds_needed,
+            rounds_remaining=rounds_remaining,
+            capacity_per_round=capacity_per_round,
+            total_wristbands=len(wristbands),
+            plan=plan,
+            prediction_basis="current_rssi_samples",
+            note="پیش‌بینی بر اساس RSSI فعلی؛ ممکن است در اجرا تغییر کند"
+        )

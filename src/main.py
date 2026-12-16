@@ -44,6 +44,7 @@ from views.employees import employees_view  # noqa: E402
 from views.bands import bands_view  # noqa: E402
 from views.definitions import definitions_view  # noqa: E402
 from views.gateways import gateways_view  # noqa: E402
+from views.multi_gateway import multi_gateway_view  # noqa: E402
 
 from views.employee_detail import employee_detail_view  # noqa: E402
 from views.alerts import alerts_view  # noqa: E402
@@ -63,6 +64,7 @@ BUILDERS = {
     "employees": employees_view,
     "bands": bands_view,
     "definitions": definitions_view,
+    "multi_gateway": multi_gateway_view,
 
     "employee": employee_detail_view,
     "alerts": alerts_view,

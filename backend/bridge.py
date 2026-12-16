@@ -2172,6 +2172,49 @@ def multi_gateway_settings() -> dict:
             "round_deadline_s": interval, **round_state}
 
 
+def multi_gateway_plan() -> dict:
+    """برنامه‌ریزی دورها و پیش‌بینی تخصیص برای دورهای آینده."""
+    eff, interval = _mg_effective()
+    now = time.time()
+    gateways = gateway_ids()
+    wristbands = list(_mg.book.seen_macs())
+    with _mg_lock:
+        current_round = _mg.round_no
+        active_round = None
+        if _mg.active is not None:
+            active_round = {
+                "assignment": _mg.active.assignment,
+                "unassigned": _mg.active.unassigned
+            }
+        samples = _mg.book.window(now)
+
+    planner = mg_rounds.RoundPlanner(gateways, eff.max_conn)
+    plan = planner.calculate_plan(samples, wristbands, current_round, active_round)
+
+    # Convert to serializable dict
+    plan_list = []
+    for p in plan.plan:
+        plan_list.append({
+            "round": p.round,
+            "status": p.status,
+            "assignments": p.assignments,
+            "unassigned": p.unassigned,
+            "unassigned_count": p.unassigned_count
+        })
+
+    return {
+        "ok": True,
+        "current_round": plan.current_round,
+        "total_rounds_needed": plan.total_rounds_needed,
+        "rounds_remaining": plan.rounds_remaining,
+        "capacity_per_round": plan.capacity_per_round,
+        "total_wristbands": plan.total_wristbands,
+        "plan": plan_list,
+        "prediction_basis": plan.prediction_basis,
+        "note": plan.note
+    }
+
+
 def set_multi_gateway_settings(doc: dict) -> tuple[bool, str]:
     actor = str(doc.get("actor") or "").strip().lower()
     if not can_manage_employee_scanning(get_role(actor) if actor else ""):
@@ -2978,6 +3021,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, monitoring_settings())
         elif path == "/api/multi-gateway/settings":
             self._send(200, multi_gateway_settings())
+        elif path == "/api/multi-gateway/plan":
+            self._send(200, multi_gateway_plan())
         elif path == "/api/bands":
             self._send(200, {"ok": True, "bands": bands_list()})
         elif path == "/api/bands/scan":

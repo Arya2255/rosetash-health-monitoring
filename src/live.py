@@ -652,3 +652,77 @@ def netinfo(include_pass: bool = False):
         return doc if doc.get("ok") else None
     except Exception:
         return None
+
+
+# ─────────────── چند گیت‌وی — تنظیمات و وضعیت زنده ───────────────
+
+
+def multi_gateway_settings(force: bool = False) -> dict | None:
+    """تنظیمات و وضعیت زنده چند گیت‌وی از پل.
+
+    خروجی: {'ok': True, 'now_s', 'samples', 'settings', 'effective',
+            'round_deadline_s', 'round_state': {'round', 'open'}, 'last': {...}}
+    None اگر پل در دسترس نباشد.
+    """
+    if MODE == "0":
+        return None
+    path = "/api/multi-gateway/settings"
+    try:
+        with urllib.request.urlopen(BRIDGE + path, timeout=3.0) as resp:
+            doc = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    if isinstance(doc, dict) and doc.get("ok"):
+        return doc
+    return None
+
+
+def set_multi_gateway_settings(doc: dict, *, actor: str) -> tuple[bool, str]:
+    """ارسال تنظیمات چند گیت‌وی به پل (POST)."""
+    if MODE == "0":
+        return False, "حالت زنده خاموش است"
+    path = "/api/multi-gateway/settings"
+    body = json.dumps(doc, ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    try:
+        headers.update(sign_request("POST", path, body, actor))
+        req = urllib.request.Request(BRIDGE + path, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            result = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, OSError):
+            return False, "پل درخواست را رد کرد"
+    except Exception as exc:
+        applog.error("تنظیم چند گیت‌وی ناموفق — %s: %s", type(exc).__name__, exc)
+        return False, "پل پاسخ نداد"
+    if result.get("ok"):
+        return True, ""
+    err = str(result.get("error") or "")
+    return False, err or "ثبت نشد"
+
+
+def multi_gateway_round_plan(force: bool = False) -> dict | None:
+    """برنامه‌ریزی دورها و پیش‌بینی تخصیص برای دورهای آینده از پل.
+
+    خروجی: {
+        'ok': True,
+        'current_round', 'total_rounds_needed', 'rounds_remaining',
+        'capacity_per_round', 'total_wristbands',
+        'plan': [{ 'round', 'status', 'assignments', 'unassigned', 'unassigned_count' }, ...],
+        'prediction_basis', 'note'
+    }
+    None اگر پل در دسترس نباشد.
+    """
+    if MODE == "0":
+        return None
+    path = "/api/multi-gateway/plan"
+    try:
+        with urllib.request.urlopen(BRIDGE + path, timeout=3.0) as resp:
+            doc = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    if isinstance(doc, dict) and doc.get("ok"):
+        return doc
+    return None
