@@ -24,7 +24,7 @@ from theme import (
     BORDER, FONT, FONT_B, FONT_MED, INK, OK, OFFLINE, PAGE_BG, R_CARD, TEXT_MAIN,
     TEXT_MUTED, WARN, WHITE, fa_num, txt,
 )
-from data import live
+from data import multi_gateway_settings, multi_gateway_round_plan
 from components.common import SHADOW, card, section_header
 
 # ──────────────────────────────────────────────────────────────────────
@@ -65,20 +65,16 @@ class _MultiGatewayViewState:
 
 async def _fetch_multi_gateway_data(force: bool = False) -> dict | None:
     """دریافت داده‌های چند گیت‌وی از پل — None اگر پل در دسترس نباشد."""
-    if not hasattr(live, "multi_gateway_settings"):
-        return None
     try:
-        return await asyncio.to_thread(live.multi_gateway_settings, force)
+        return await asyncio.to_thread(multi_gateway_settings, force)
     except Exception:
         return None
 
 
 async def _fetch_multi_gateway_plan(force: bool = False) -> dict | None:
     """دریافت برنامه‌ریزی دورها از پل — None اگر پل در دسترس نباشد."""
-    if not hasattr(live, "multi_gateway_round_plan"):
-        return None
     try:
-        return await asyncio.to_thread(live.multi_gateway_round_plan, force)
+        return await asyncio.to_thread(multi_gateway_round_plan, force)
     except Exception:
         return None
 

@@ -79,6 +79,8 @@ from live import (  # noqa: E402,F401
     live_gateways,
     live_status,
     live_summary,
+    multi_gateway_settings,
+    multi_gateway_round_plan,
     netinfo,
     photo_src,
     save_band,

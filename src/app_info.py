@@ -7,9 +7,17 @@
 تست tests/test_app_info.py اگر این دو با هم نخوانند، اجرا را رد می‌کند.
 """
 
-APP_VERSION = "0.8.5"
+APP_VERSION = "0.8.6"
 
 CHANGELOG = [
+    {
+        "version": "0.8.6",
+        "date": "2026-12-16",
+        "changes": [
+            "تصحیح چند گیت‌وی: اصلاح import نام live از ماژول data که باعث شکست راه‌اندازی EXE می‌شد",
+            "توابع multi_gateway_settings و multi_gateway_round_plan از src/live.py از طریق src/data.py صادر می‌شوند،"
+        ],
+    },
     {
         "version": "0.8.5",
         "date": "2026-12-16",
