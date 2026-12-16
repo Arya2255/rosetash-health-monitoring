@@ -8,7 +8,7 @@ pages or to the bridge yet, and nothing has run on hardware.
 | Name | Use in the UI |
 |---|---|
 | `clamp_rssi_period(seconds)` | Value for the RSSI period setting. Default 10, minimum 1, raises `ValueError` below 1. |
-| `clamp_max_conn(requested, build_cap)` | Value for the per-gateway connection cap. Default 10; clamped to the build cap (10 in fw 0.6.4-multi-gateway). |
+| `clamp_max_conn(requested, build_cap)` | Value for the per-gateway connection cap. Default 9; clamped to the build cap (9 in fw 0.6.6-multi-gateway). |
 | `MOVE_ALERT_COUNT`, `HYSTERESIS_DB`, `HYSTERESIS_ROUNDS` | Defaults for the move-alert threshold (3), hysteresis (6 dB, 3 rounds). |
 | `MoveCounter(threshold)` | `record(macs)` returns bands that just reached the alert threshold (once each). |
 | `SampleBook(window_s)` | `add(gw, mac, rssi, t_s)`, `median(gw, mac, now)`, `gateways_seeing(mac, now)`. |
@@ -30,7 +30,7 @@ Round summary (`RoundCollector.summary`):
 
 | Topic | Direction | Body | Notes |
 |---|---|---|---|
-| `settings` | app → gateway | `{"rssi_period_s":10,"max_conn":10}` | Gateway replies with `settings_applied` (effective `max_conn` is in the detail) or `settings_error`. |
+| `settings` | app → gateway | `{"rssi_period_s":10,"max_conn":9}` | Gateway replies with `settings_applied` (effective `max_conn` is in the detail) or `settings_error`. |
 | `assign` | app → gateway | `{"v":1,"round":N,"valid_s":S,"macs":[...]}` | Not retained. Gateway replies `assign_applied` or `assign_error`. Expired or missing assignment means the full list. |
 | `presence` | gateway → app | `bands`, `samples` (`mac`, `rssi`, `age_ms`), `dropped` | Samples are sent once per RSSI period. |
 | `health` | gateway → app | `fail`, `reason` | `reason` is one of `connect_failed`, `measure_timeout`, `not_worn`, `policy_blocked`, `unknown`. |
@@ -59,7 +59,7 @@ Gas and temperature alerts are not part of the measurement round.
 ## 5. Not yet connected
 
 - No page uses these functions yet.
-- Build cap is 10 (fw 0.6.4-multi-gateway, ESP-IDF v5.5.5 libraries). Firmware still runs one measurement job at a time, so the cap does not yet mean parallel connections.
+- Build cap is 9 (fw 0.6.6-multi-gateway). Nine is the ceiling of this ESP32-S3 core: the NimBLE Kconfig range and the controller both stop at 9, so a build asking for 10 is invalid and silently falls back to 3. Libraries are rebuilt from ESP-IDF v5.5.5 with `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=9`, `CONFIG_BT_CTRL_BLE_MAX_ACT=10` and `CONFIG_BT_NIMBLE_HOST_ALLOW_CONNECT_WITH_SCAN=y`.
 - Firmware cannot measure several bands at once (one job at a time). `assign` only narrows which bands run, one after another.
 - Two scheduled lanes (fw 0.6.5): `ble` (scan, commands, diagnostics) and `ble_slot` (health jobs only). Connects are serialized by the shared connect gate. Round dispatch rules are in `firmware/gateway/lane_dispatch.h` (host tested).
-- Not done: scanning during a connect attempt. NimBLE refuses `connect` while discovery runs (`BLE_HS_EBUSY`), so scanning pauses while a connect is attempted. `conn_slots.h` (host tested) is still not wired into the firmware.
+- Scanning during a connect attempt is on (fw 0.6.6): with `CONFIG_BT_NIMBLE_HOST_ALLOW_CONNECT_WITH_SCAN` the host no longer returns `BLE_HS_EBUSY`, so the passive scan keeps running and RSSI/presence do not stall. If a board's controller still refuses, the firmware stops the scan once, retries once, and logs `connect_scan_fallback`. `conn_slots.h` (host tested) is still not wired into the firmware.

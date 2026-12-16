@@ -5,11 +5,11 @@
 #include <Arduino.h>
 
 // Upper bound for simultaneous BLE connections in this build. The ESP32 BT libraries
-// are rebuilt from ESP-IDF v5.5.5 with CONFIG_BT_NIMBLE_MAX_CONNECTIONS=10 and
-// CONFIG_BT_CTRL_BLE_MAX_ACT=10 (see docs/gateway-provisioning.md). The app may
-// request less, never more. Firmware still runs one measurement job at a time and
-// keeps a 3-client warm pool, so this cap is not yet used for parallel connections.
-constexpr uint8_t kBuildMaxConn = 10;
+// are rebuilt from ESP-IDF v5.5.5 with CONFIG_BT_NIMBLE_MAX_CONNECTIONS=9 and
+// CONFIG_BT_CTRL_BLE_MAX_ACT=10 (see docs/gateway-provisioning.md). Nine is the
+// hard ceiling of this core for ESP32-S3: both the NimBLE Kconfig range and the
+// controller are limited to 9 connections. The app may request less, never more.
+constexpr uint8_t kBuildMaxConn = 9;
 
 struct GatewayConfig {
   char gw_id[24] = "";

@@ -25,7 +25,7 @@ def test_rssi_period_default_and_floor() -> None:
 
 def test_max_conn_clamped_to_build_cap() -> None:
     assert mg.clamp_max_conn(20, 10) == 10
-    assert mg.clamp_max_conn(None, 10) == 10
+    assert mg.clamp_max_conn(None, 10) == 9  # DEFAULT_MAX_CONN = 9 (hard ceiling)
     assert mg.clamp_max_conn(4, 10) == 4
     assert mg.clamp_max_conn(0, 10) == 1
 

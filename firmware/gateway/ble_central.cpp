@@ -1,5 +1,6 @@
 #include "ble_central.h"
 #include "hr_sample.h"
+#include "scan_gate.h"
 
 // Verified GATT UUIDs. Scan identity comes ONLY from the software policy MAC,
 // since passive advertisements need not contain a name or service UUID.
@@ -10,6 +11,16 @@ static const NimBLEUUID kNotifyUuid("4cdabaa2-2cea-c0c1-b38d-a0481ae60a97");
 static const uint32_t kConnectTimeoutMs = 10000;
 static const uint32_t kStageSettleMs = 1500;  // wait for late result frames
 static const uint32_t kVibrationGapMs = 250;
+
+// True when the linked BLE host was built with
+// CONFIG_BT_NIMBLE_HOST_ALLOW_CONNECT_WITH_SCAN (the ESP32 libraries in
+// distribution are). Then a connect attempt no longer cancels the passive scan
+// and RSSI/presence keep flowing during the connection setup.
+#if defined(CONFIG_BT_NIMBLE_HOST_ALLOW_CONNECT_WITH_SCAN) && CONFIG_BT_NIMBLE_HOST_ALLOW_CONNECT_WITH_SCAN
+static constexpr bool kBuildAllowsConnectWithScan = true;
+#else
+static constexpr bool kBuildAllowsConnectWithScan = false;
+#endif
 
 // Battery is NOT read from GATT 0x180F/2A19: on every band tested it returned a
 // fixed 90. The percent comes from the band's own protocol, see driveBatteryRequest().
@@ -80,6 +91,7 @@ void BleCentral::begin(uint16_t scan_interval_ms, uint16_t scan_window_ms,
     Serial.println("[ble] policy monitor unavailable");
   } else control_ready_ = true;
   Serial.println("[ble] ready; passive scan disabled until leased policy arrives");
+  Serial.printf("[ble] scan-during-connect: %s\n", kBuildAllowsConnectWithScan ? "on" : "off");
 }
 
 // Manual lane: same GATT path, its own worker, client pool, notify queue and
@@ -227,10 +239,11 @@ void BleCentral::poll() {
     if (scan_->isScanning()) scan_->stop();
     return;
   }
-  // NimBLE may stop scanning during initiation. Resume even while collecting
-  // GATT data from one band so other permitted advertisers remain observable.
-  if (!connecting_.load() && !connectGateBusy() && !scan_->isScanning() &&
-      now - last_scan_retry_ms_ >= 1000) {
+  // Keep the passive scan running through connection setup when the build
+  // allows it; otherwise resume as soon as the connect gate is free again.
+  const bool may_resume_scan =
+      roztash::canStartScan(kBuildAllowsConnectWithScan, connecting_.load(), connectGateBusy());
+  if (may_resume_scan && !scan_->isScanning() && now - last_scan_retry_ms_ >= 1000) {
     last_scan_retry_ms_ = now;
     scan_->start(0, false, false);
   }
@@ -527,11 +540,15 @@ bool BleCentral::startDiagnosticScan() {
   diagnostic_scan_active_ = true;
   diagnostic_scan_finished_ = false;
   portEXIT_CRITICAL(&mux_);
-  if (!scan_->isScanning() && !connecting_.load() && !scan_->start(0, false, false)) {
-    portENTER_CRITICAL(&mux_);
-    diagnostic_scan_active_ = false;
-    portEXIT_CRITICAL(&mux_);
-    return false;
+  if (!scan_->isScanning()) {
+    const bool allowed =
+        roztash::canStartScan(kBuildAllowsConnectWithScan, connecting_.load(), connectGateBusy());
+    if (!allowed || !scan_->start(0, false, false)) {
+      portENTER_CRITICAL(&mux_);
+      diagnostic_scan_active_ = false;
+      portEXIT_CRITICAL(&mux_);
+      return false;
+    }
   }
   return true;
 }
@@ -632,7 +649,16 @@ bool BleCentral::connectGated(NimBLEClient* c, const NimBLEAddress& addr, bool d
   SemaphoreHandle_t gate = connectGate();
   xSemaphoreTake(gate, portMAX_DELAY);
   connecting_ = true;
-  const bool connected = c->isConnected() || c->connect(addr, discover);
+  bool connected = c->isConnected() || c->connect(addr, discover);
+  if (!connected && kBuildAllowsConnectWithScan && scan_) {
+    // Safety net for the board: if the controller rejects initiation while the
+    // scan is running, drop the scan once and retry. poll() brings it back.
+    if (scan_->isScanning()) {
+      scan_->stop();
+      Serial.println("[ble] connect_scan_fallback");
+      connected = c->isConnected() || c->connect(addr, discover);
+    }
+  }
   connecting_ = false;
   xSemaphoreGive(gate);
   return connected;

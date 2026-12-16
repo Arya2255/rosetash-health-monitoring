@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import multi_gateway as mg
 
 # باید با kBuildMaxConn در firmware/gateway/config.h یکی باشد.
-FIRMWARE_BUILD_MAX_CONN = 10
+FIRMWARE_BUILD_MAX_CONN = 9
 MAX_REQUEST_CONN = 10
 SETTING_DEFAULTS = {
     "rssi_period_s": str(mg.DEFAULT_RSSI_PERIOD_S),

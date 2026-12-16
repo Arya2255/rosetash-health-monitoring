@@ -31,7 +31,7 @@
 #include "discovery.h"
 #include "broker_discovery_retry.h"
 
-const char* kFwVersion = "0.6.5-multi-gateway";
+const char* kFwVersion = "0.6.6-multi-gateway";
 
 // Per scheduled lane: the band its job measures and its round attempt (0 = not a round attempt).
 struct LaneJob {
