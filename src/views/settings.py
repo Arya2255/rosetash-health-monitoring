@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """تنظیمات — پشتیبان‌گیری، آستانه‌های هشدار، کاربران و دربارهٔ سامانه."""
 
+import os
 import flet as ft
 import applog
 
@@ -18,6 +19,7 @@ from data import (
     remove_admin, set_role, set_allowed_emails,
     get_admin_name, set_admin_name,
 )
+from remote import _home as cf_home
 from admin_roles import DEFAULT_OWNER, set_admin_bale, set_admin_login
 from app_info import APP_VERSION, latest_changes
 
@@ -437,6 +439,56 @@ def settings_view(app):
             except Exception:
                 app.snack("کپی خودکار ممکن نشد — آدرس را دستی انتخاب کن")
 
+        # ── توکن API کلادفلر ──
+        cf_token_field = ft.TextField(
+            label="توکن API کلادفلر",
+            hint_text="توکن API با دسترسی Zone:Read, Tunnel:Edit",
+            text_size=13,
+            password=True,
+            can_reveal_password=True,
+            expand=True,
+            autocorrect=False,
+            enable_suggestions=False,
+        )
+
+        def _load_cf_token(e=None):
+            """بارگذاری توکن ذخیره‌شده (فقط نشان می‌دهد که توکنی وجود دارد)."""
+            token_path = os.path.join(cf_home(), "rosetash-cf-api-token")
+            if os.path.exists(token_path):
+                cf_token_field.value = "••••••••••••••••"
+                app.snack("توکن از قبل ذخیره شده است")
+            else:
+                app.snack("توکنی ذخیره نشده است")
+            app.page.update()
+
+        def _save_cf_token(e=None):
+            """ذخیرهٔ توکن API کلادفلر در فایل کنار برنامه."""
+            token = (cf_token_field.value or "").strip()
+            if not token:
+                app.snack("توکن خالی است")
+                return
+            token_path = os.path.join(cf_home(), "rosetash-cf-api-token")
+            try:
+                with open(token_path, "w", encoding="utf-8") as f:
+                    f.write(token)
+                os.chmod(token_path, 0o600)
+                cf_token_field.value = ""
+                app.snack("توکن API کلادفلر ذخیره شد")
+                app.render()
+            except Exception as ex:
+                app.snack(f"ذخیرهٔ توکن ناموفق: {ex}")
+
+        def _clear_cf_token(e=None):
+            """حذف توکن ذخیره‌شده."""
+            token_path = os.path.join(cf_home(), "rosetash-cf-api-token")
+            try:
+                if os.path.exists(token_path):
+                    os.remove(token_path)
+                app.snack("توکن API کلادفلر حذف شد")
+                app.render()
+            except Exception as ex:
+                app.snack(f"حذف توکن ناموفق: {ex}")
+
         net_new_email = ft.TextField(hint_text="ایمیل ادمین", text_size=13,
                                      expand=True)
 
@@ -469,6 +521,26 @@ def settings_view(app):
                               on_click=lambda e: app.render()),
             ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
             txt(rs.get("detail") or "", size=11, font=FONT, color=TEXT_MUTED),
+            ft.Divider(height=1, color=BORDER),
+            txt("توکن API کلادفلر", size=13, font=FONT_B, color=INK),
+            txt("توکن با دسترسی Zone:Read و Tunnel:Edit را از داشبورد کلادفلر بگیرید و اینجا ذخیره کنید.",
+                size=11, font=FONT, color=TEXT_MUTED),
+            ft.Row([
+                cf_token_field,
+            ], spacing=8),
+            ft.Row([
+                ft.Button("ذخیرهٔ توکن", icon=ft.Icons.SAVE, height=38,
+                          style=ft.ButtonStyle(
+                              bgcolor=INK, color=WHITE,
+                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+                          on_click=_save_cf_token),
+                ft.OutlinedButton("حذف توکن", icon=ft.Icons.DELETE_OUTLINE, height=38,
+                                  style=ft.ButtonStyle(
+                                      color=INK,
+                                      shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+                                  on_click=_clear_cf_token),
+            ], spacing=10, wrap=True, run_spacing=8),
+            ft.Divider(height=1, color=BORDER),
             ft.Row([
                 ft.Button("راه‌اندازی و اتصال", icon=ft.Icons.LINK, height=38,
                           style=ft.ButtonStyle(
