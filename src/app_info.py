@@ -15,7 +15,8 @@ CHANGELOG = [
         "date": "2026-12-16",
         "changes": [
             "تصحیح چند گیت‌وی: اصلاح import نام live از ماژول data که باعث شکست راه‌اندازی EXE می‌شد",
-            "توابع multi_gateway_settings و multi_gateway_round_plan از src/live.py از طریق src/data.py صادر می‌شوند،"
+            "توابع multi_gateway_settings و multi_gateway_round_plan از src/live.py از طریق src/data.py صادر می‌شوند،",
+            "تصفیه باگ صفحه چند گیت‌وی: اصلاح فراخوانی «join» در خلاصه آخرین دور که باعث خطای 'list object has no attribute join' در راه‌اندازی و refresh می‌شد",
         ],
     },
     {

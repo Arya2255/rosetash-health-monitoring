@@ -431,7 +431,7 @@ def _last_round_summary(last: dict) -> ft.Control:
                 ft.Container(
                     content=ft.Row([
                         ft.Container(width=8, height=8, border_radius=4, bgcolor=outcome_color),
-                        txt(mac.split(":")[-2:].join(":"), size=11, font=FONT_MED, color=INK),
+                        txt(":".join(mac.split(":")[-2:]), size=11, font=FONT_MED, color=INK),
                         txt(f"→ {gw}", size=10, font=FONT, color=TEXT_MUTED),
                         txt(outcome, size=10, font=FONT, color=outcome_color),
                     ], spacing=6, tight=True),
@@ -457,7 +457,7 @@ def _last_round_summary(last: dict) -> ft.Control:
         move_items.append(ft.Container(
             content=ft.Row([
                 ft.Icon(ft.Icons.SWAP_HORIZ, size=14, color=WARN),
-                txt(f"مچ‌بند {mac.split(':')[-2:].join(':')} — جابه‌جایی بیش از حد", size=11, font=FONT, color=WARN),
+                txt(f"مچ‌بند {\":\".join(mac.split(':')[-2:])} — جابه‌جایی بیش از حد", size=11, font=FONT, color=WARN),
             ], spacing=6),
             bgcolor="#FFF3E0", border_radius=R_CARD, padding=8,
         ))
