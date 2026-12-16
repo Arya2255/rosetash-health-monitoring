@@ -45,8 +45,11 @@ class BleCentral {
   void beginManual(uint32_t measure_timeout_ms);
   // Scan lane forwards policy changes to the manual lane.
   void linkManual(BleCentral* manual) { manual_lane_ = manual; }
-  // Second scheduled lane (no scan): receives the same policy and sightings.
-  void linkSlot(BleCentral* slot) { slot_lane_ = slot; }
+  // Extra scheduled lanes (no scan): receive the same policy and sightings.
+  // Every lane keeps its own connection, so N lanes measure N bands at once.
+  void linkSlot(BleCentral* slot) {
+    if (slot && slot_links_ < kMaxSlotLinks) slot_lanes_[slot_links_++] = slot;
+  }
   bool importSighting(const Sighting& src);
 
   // RSSI report ring: every permitted advertisement is kept until the next
@@ -165,7 +168,9 @@ class BleCentral {
   NimBLEClient* clientFor(const NimBLEAddress& addr);
   bool connectGated(NimBLEClient* c, const NimBLEAddress& addr, bool discover);
   BleCentral* manual_lane_ = nullptr;
-  BleCentral* slot_lane_ = nullptr;
+  static constexpr int kMaxSlotLinks = 8;
+  BleCentral* slot_lanes_[kMaxSlotLinks] = {};
+  int slot_links_ = 0;
 
   // sightings — mutated from the BLE task, guarded by mux_
   Sighting sightings_[kMaxBands]{};
