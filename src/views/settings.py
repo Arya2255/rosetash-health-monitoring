@@ -9,6 +9,7 @@ from theme import (
     BORDER, FONT, FONT_B, FONT_MED, INK, R_BTN, TEXT_MUTED, WHITE, txt,
 )
 from components.common import card, kv_row
+from components.monitoring import alert_thresholds_card
 from views.logs import export_logs  # noqa: E402
 from layout import flow
 from data import (
@@ -353,39 +354,7 @@ def settings_view(app):
         ], spacing=8), pad=18)
         sections.append(backup_card)
 
-    # ── آستانه‌های هشدار — همه ──
-    def th(label, value):
-        return ft.TextField(label=label, value=value, width=132, text_size=13)
-
-    thresholds_card = card(ft.Column([
-        txt("آستانه‌های هشدار", size=15, font=FONT_B, color=INK),
-        ft.Row([
-            th("ضربان بالا", "120"),
-            th("ضربان پایین", "50"),
-            th("کمینهٔ اکسیژن (٪)", "92"),
-        ], spacing=10, wrap=True, run_spacing=10),
-        ft.Row([
-            txt("حساسیت تشخیص سقوط", size=13, font=FONT, color=TEXT_MUTED),
-            ft.Container(expand=True),
-            ft.Dropdown(
-                width=120, text_size=13, value="mid",
-                options=[ft.dropdown.Option(key="low", text="کم"),
-                         ft.dropdown.Option(key="mid", text="متوسط"),
-                         ft.dropdown.Option(key="high", text="زیاد")],
-            ),
-        ]),
-        ft.Row([
-            ft.Button(
-                "ذخیرهٔ آستانه‌ها", height=40,
-                style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
-                                     shape=ft.RoundedRectangleBorder(radius=R_BTN)),
-                on_click=lambda e: app.snack("آستانه‌های هشدار ذخیره شد — نمونه"),
-            ),
-        ]),
-        txt("اعمال روی همهٔ مچ‌بندها — تخصیص به واحد در فاز ۲", size=11,
-            font=FONT, color=TEXT_MUTED),
-    ], spacing=10), pad=18)
-    sections.append(thresholds_card)
+    sections.append(alert_thresholds_card(app))
 
     # ═══════════ دسترسی از اینترنت — فقط ادمین اصلی ═══════════
     if can_manage_remote(my_role):

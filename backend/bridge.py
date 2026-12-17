@@ -821,10 +821,22 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
     return True, ""
 
 
+ALERT_LIMIT_KEYS = ("hr_warn_high", "hr_warn_low", "spo2_warn")
+
+
+def _alert_limits(c: sqlite3.Connection | None = None) -> dict:
+    limits = {"hr_warn_high": int(HR_WARN_HIGH), "hr_warn_low": int(HR_WARN_LOW), "spo2_warn": SPO2_WARN}
+    if c is not None:
+        for row in c.execute("SELECT key, value FROM monitoring_settings WHERE key IN (?,?,?)",
+                             ALERT_LIMIT_KEYS):
+            limits[row["key"]] = int(row["value"])
+    return limits
+
+
 def _monitoring_settings(c: sqlite3.Connection) -> dict:
     row = c.execute("SELECT * FROM monitoring_settings WHERE key='health_interval_s'").fetchone()
     return {"health_interval_s": int(row["value"]), "updated_by": row["updated_by"],
-            "updated_at": row["updated_at"]}
+            "updated_at": row["updated_at"], "alert_limits": _alert_limits(c)}
 
 
 def monitoring_settings() -> dict:
@@ -838,6 +850,8 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
     actor = str(doc.get("actor") or "").strip().lower()
     if not can_manage_employee_scanning(get_role(actor) if actor else ""):
         return False, "forbidden"
+    if "alert_limits" in doc:
+        return _set_alert_limits(doc["alert_limits"], actor)
     interval = doc.get("health_interval_s")
     if type(interval) is not int or not 60 <= interval <= 86400:
         return False, "invalid health interval"
@@ -847,6 +861,26 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
                   "WHERE key='health_interval_s'", (str(interval), actor, time.time()))
         c.commit()
     _scan_policy_wake.set()
+    return True, ""
+
+
+def _set_alert_limits(limits, actor: str) -> tuple[bool, str]:
+    if not isinstance(limits, dict) or set(limits) != set(ALERT_LIMIT_KEYS):
+        return False, "invalid alert limits"
+    if any(type(limits[key]) is not int for key in ALERT_LIMIT_KEYS):
+        return False, "invalid alert limits"
+    low, high, spo2 = limits["hr_warn_low"], limits["hr_warn_high"], limits["spo2_warn"]
+    if not (HR_DANGER_LOW <= low < high <= HR_DANGER_HIGH and SPO2_DANGER <= spo2 <= 100):
+        return False, "invalid alert limits"
+    now = time.time()
+    with _lock:
+        c = db()
+        c.executemany(
+            "INSERT INTO monitoring_settings(key,value,updated_by,updated_at) VALUES(?,?,?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
+            "updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+            [(key, str(limits[key]), actor, now) for key in ALERT_LIMIT_KEYS])
+        c.commit()
     return True, ""
 
 
@@ -1744,7 +1778,7 @@ def _decode_spo2(spo2_raw) -> int | None:
     return None
 
 
-def _employee_status(present: bool, health: dict | None, vitals: dict | None):
+def _employee_status(present: bool, health: dict | None, vitals: dict | None, limits: dict | None = None):
     """وضعیت کارکن از دادهٔ واقعی — (status، فهرست کدهای مشکل).
 
     off = مچ‌بند در دید هیچ گیت‌ویی نیست؛ warn/danger از ضربان، اکسیژن،
@@ -1752,6 +1786,7 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None):
     """
     if not present:
         return "off", []
+    limits = limits or _alert_limits()
     issues: list[str] = []
     avg = None
     if health and health.get("state") == "done" and health.get("n"):
@@ -1763,11 +1798,11 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None):
                 avg = None
     spo2 = (vitals or {}).get("spo2")
     battery = (vitals or {}).get("battery")
-    if avg is not None and avg >= HR_WARN_HIGH:
+    if avg is not None and avg >= limits["hr_warn_high"]:
         issues.append("hr_high")
-    if avg is not None and avg <= HR_WARN_LOW:
+    if avg is not None and avg <= limits["hr_warn_low"]:
         issues.append("hr_low")
-    if spo2 is not None and spo2 <= SPO2_WARN:
+    if spo2 is not None and spo2 <= limits["spo2_warn"]:
         issues.append("spo2_low")
     if battery is not None and battery <= BATTERY_WARN:
         issues.append("battery_low")
@@ -1822,6 +1857,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     مبنای فهرست: همهٔ کارکنان ثبت‌شده + مچ‌بندهای ثبت‌نشدهٔ در دید.
     """
     reg = {r["mac"]: r for r in c.execute("SELECT * FROM employees")}
+    limits = _alert_limits(c)
     breg = {r["mac"]: r for r in c.execute("SELECT mac, label FROM band_registry")}
     seen = _fresh_bands(c, now)
     zones = {r["gw"]: r["zone"] for r in c.execute("SELECT gw, zone FROM gateway_registry WHERE kind='installed'")}
@@ -1862,7 +1898,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
                 "ts": _iso(h["ts"]), "age_s": round(now - h["ts"], 1),
             }
         vitals = _employee_vitals(c, vitals_latest.get(mac), now) if active else None
-        status, issues = _employee_status(present, health, vitals)
+        status, issues = _employee_status(present, health, vitals, limits)
         attempt = attempts.get(mac)
         if (active and attempt is not None and attempt["kind"] == "measure_unavailable"
                 and (h is None or attempt["ts"] >= h["ts"])):

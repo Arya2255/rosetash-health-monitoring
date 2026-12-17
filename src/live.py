@@ -278,6 +278,7 @@ _ERROR_FA = {
     "invalid schedule": "ساعت‌های برنامهٔ هفتگی معتبر نیست",
     "invalid scan state": "وضعیت توقف پایش معتبر نیست",
     "invalid health interval": "فاصلهٔ پایش باید بین ۱ تا ۱۴۴۰ دقیقه باشد",
+    "invalid alert limits": "آستانه‌های هشدار معتبر نیستند",
     "not found": "این مورد در دفتر نیست",
     "duplicate": "این مورد از قبل ثبت شده است",
     "invalid kind": "نوع تعریف نامعتبر است",

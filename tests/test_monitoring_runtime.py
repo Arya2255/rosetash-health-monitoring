@@ -190,6 +190,27 @@ class MonitoringHTTPTests(IsolatedBridge):
         self.assertEqual(self.request(path)[1]["health_interval_s"], 900)
         self.assertEqual(self.request(path)[1]["updated_by"], ACTOR)
 
+    def test_alert_limits_default_validation_persistence_and_status(self):
+        path = "/api/monitoring/settings"
+        self.assertEqual(self.request(path)[1]["alert_limits"],
+                         {"hr_warn_high": 105, "hr_warn_low": 50, "spo2_warn": 94})
+        limits = {"hr_warn_high": 100, "hr_warn_low": 55, "spo2_warn": 95}
+        self.assertEqual(self.request(path, {"actor": ACTOR, "alert_limits": limits})[0], 401)
+        with patch.object(bridge, "get_role", return_value="owner"):
+            self.assertEqual(self.request(path, {"actor": ACTOR, "alert_limits": limits}, ACTOR)[0], 200)
+            for bad in ({**limits, "hr_warn_high": 55}, {**limits, "spo2_warn": 91},
+                        {**limits, "hr_warn_low": "55"}, {**limits, "hr_warn_high": 121},
+                        {"hr_warn_high": 100}):
+                with self.subTest(bad=bad):
+                    self.assertEqual(self.request(path, {"actor": ACTOR, "alert_limits": bad}, ACTOR)[0], 400)
+        self.close_db()
+        self.assertEqual(self.request(path)[1]["alert_limits"], limits)
+        stored = bridge._alert_limits(bridge.db())
+        self.assertEqual(bridge._employee_status(True, {"state": "done", "n": 2, "avg": 101, "wearing": True},
+                                                 None, stored)[1], ["hr_high"])
+        self.assertEqual(bridge._employee_status(True, {"state": "done", "n": 2, "avg": 101, "wearing": True},
+                                                 None)[1], [])
+
 
 class PolicyPublishingTests(IsolatedBridge):
     def test_active_lists_without_address_types_and_unique_health_routing(self):
