@@ -2,6 +2,7 @@
 """داشبورد لحظه‌ای — فقط کارکنان و هشدارهای واقعی پل."""
 
 import asyncio
+import json
 
 import flet as ft
 
@@ -12,7 +13,37 @@ from theme import (
 from data import live_status
 from layout import filter_row, flow, is_phone, list_card, page_scroll
 from components.common import card, pill, stat_card
-from components.employee_card import STATUS_ORDER, employee_card
+from components.employee_card import STATUS_ORDER, employee_card, seen_text_for
+
+# فاصلهٔ تازه‌سازی داشبورد (ثانیه)
+DASHBOARD_REFRESH_S = 5
+
+def _strip_ages(value):
+    """سن‌های «چند ثانیه پیش» هر تازه‌سازی عوض می‌شوند؛ کارت به آن‌ها بستگی ندارد جز متن «آخرین دیده‌شدن»."""
+    if isinstance(value, dict):
+        return {k: _strip_ages(v) for k, v in value.items() if not str(k).endswith("age_s")}
+    if isinstance(value, list):
+        return [_strip_ages(v) for v in value]
+    return value
+
+
+def _card_sig(emp):
+    return json.dumps(_strip_ages(emp), sort_keys=True, default=str, ensure_ascii=False)
+
+
+def _find_tag(control, tag):
+    if getattr(control, "data", None) == tag:
+        return control
+    children = list(getattr(control, "controls", None) or [])
+    content = getattr(control, "content", None)
+    if isinstance(content, ft.Control):
+        children.append(content)
+    for child in children:
+        found = _find_tag(child, tag)
+        if found is not None:
+            return found
+    return None
+
 
 FILTERS = [
     ("all", "همه"), ("danger", "اضطراری"), ("warn", "هشدار"),
@@ -44,6 +75,9 @@ def dashboard_view(app):
         state["back_to"] = "dashboard"
         app.go("employee", mac)
 
+    card_cache = {}
+    kpi_sig = {"v": None}
+
     def refresh():
         doc = current["doc"]
         available = isinstance(doc, dict) and bool(doc.get("ok"))
@@ -74,8 +108,10 @@ def dashboard_view(app):
              ft.Icons.MONITOR_HEART, INK, "#E9EBEE"),
         ]
         kpi_holder.visible = available
-        kpi_holder.content = flow(app, [ft.Container(expand=True, content=stat_card(*s))
-                                        for s in specs], spacing=14)
+        if repr(specs) != kpi_sig["v"]:
+            kpi_sig["v"] = repr(specs)
+            kpi_holder.content = flow(app, [ft.Container(expand=True, content=stat_card(*s))
+                                            for s in specs], spacing=14)
         selected = state.get("filter", "all")
         if selected != "all":
             rows = [e for e in rows if e.get("status", "off") == selected]
@@ -83,7 +119,32 @@ def dashboard_view(app):
         if query:
             rows = [e for e in rows if query in str(e.get("name") or "").casefold()]
         rows = sorted(rows, key=lambda e: STATUS_ORDER.get(e.get("status"), 3))
-        grid.controls = [employee_card(e, open_emp) for e in rows]
+        # کارت هر کارکن یک بار ساخته می‌شود و بعد «درجا» به‌روز می‌شود؛
+        # عکس پروفایل هیچ‌وقت دوباره ساخته نمی‌شود تا لحظه‌ای سفید نشود.
+        cards, seen = [], set()
+        for e in rows:
+            key = str(e.get("mac") or e.get("name") or id(e))
+            sig = _card_sig(e)
+            hit = card_cache.get(key)
+            if hit and hit[0] == sig:
+                ctl, seen_txt = hit[1], hit[2]
+                text = seen_text_for(e)
+                if seen_txt.value != text:
+                    seen_txt.value = text
+            else:
+                if hit:
+                    ctl, seen_txt = hit[1], hit[2]
+                    hit[3](e)  # به‌روزرسانی درجا — بدون ساختن دوبارهٔ کارت
+                else:
+                    ctl = employee_card(e, open_emp)
+                    seen_txt = _find_tag(ctl, "emp:seen")
+                card_cache[key] = (sig, ctl, seen_txt, ctl._apply)
+            cards.append(ctl)
+            seen.add(key)
+        for key in [k for k in card_cache if k not in seen]:
+            del card_cache[key]
+        if [id(c) for c in cards] != [id(c) for c in grid.controls]:
+            grid.controls = cards
         count_text.value = f"{fa_num(len(rows))} کارکن در این نما" if available else "—"
         empty.visible = available and not rows
         empty.value = ("کارکن ثبت‌شده‌ای وجود ندارد" if not (doc or {}).get("employees")
@@ -123,7 +184,7 @@ def dashboard_view(app):
 
     async def loop():
         while state.get("view") == "dashboard" and state.get("dashboard_gen") == generation:
-            await asyncio.sleep(2)
+            await asyncio.sleep(DASHBOARD_REFRESH_S)
             doc = await asyncio.to_thread(live_status)
             if state.get("view") != "dashboard" or state.get("dashboard_gen") != generation:
                 return

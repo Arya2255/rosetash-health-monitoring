@@ -22,6 +22,7 @@ from datetime import datetime
 
 import flet as ft
 
+import applog
 from theme import (
     BORDER, BRAND_RED, FONT, FONT_B, FONT_MED, INK, OK, TEXT_MAIN, TEXT_MUTED,
     WARN, WHITE, fa_clock, fa_num, txt,
@@ -38,6 +39,8 @@ _RATIO = MAP_IMAGE_W / MAP_IMAGE_H
 _COLOR = {"installed": OK}
 _DISCOVERED = "#9AA0A6"   # گیت‌وی کشف‌شده از شبکه که هنوز تعریف نشده
 _ENTRY_COLOR = "#5B6B7B"
+_RELAY_COLOR = "#FFB300"  # حلقهٔ نارنجی پین: گیت‌وی رلهٔ آژیر دارد
+_GAS_COLOR = "#D92D20"    # پین گیت‌وی که الان نشت گاز دارد: قرمز
 _BAND_COLOR = "#1A5FB4"
 _PIN = 24          # قطر پین نشانگر
 _CHIP_W = 82       # عرض برچسب زیر پین
@@ -113,6 +116,36 @@ def _rssi_color(rssi):
     return OK if rssi >= -75 else WARN
 
 
+_LAST_ONLINE = {}  # gw -> آخرین وضعیت آنلاین دیده‌شده روی نقشه (برای لاگ تغییر)
+
+
+def _log_online_change(item):
+    """وقتی گیت‌وی تعریف‌شده آنلاین/آفلاین می‌شود، یک خط در لاگ برنامه."""
+    gw = item.get("gw")
+    if not gw or item.get("registered") is not True:
+        return
+    on = bool(item.get("online"))
+    prev = _LAST_ONLINE.get(gw)
+    _LAST_ONLINE[gw] = on
+    if prev is not None and prev != on:
+        try:
+            applog.info("نقشه: گیت‌وی %s %s", gw,
+                        "آنلاین شد — پین سبز" if on else "آفلاین شد — پین طوسی")
+        except Exception:
+            pass
+
+
+def _gw_color(item):
+    """رنگ پین و ردیف گیت‌وی: نشت گاز قرمز، کشف‌شده یا آفلاین طوسی، آنلاین سبز."""
+    if item.get("gas_detected") is True:
+        return _GAS_COLOR
+    if item.get("registered") is False:
+        return _DISCOVERED
+    if item.get("kind") == "installed" and not item.get("online"):
+        return _DISCOVERED
+    return _COLOR.get(item.get("kind"), WARN)
+
+
 def _approx_m(rssi):
     """فاصلهٔ تخمینی به متر از قدرت سیگنال — تقریبی، فقط برای تست برد."""
     try:
@@ -157,25 +190,41 @@ def _short_label(item):
     return label if len(label) <= 16 else label[:15].rstrip() + "…"
 
 
-def _gw_marker(n, item, W, H, spot=None):
+def _pos(item, fullscreen=False):
+    """موقعیت نسبی گیت‌وی در حالت نمایش فعلی — (x, y) یا None اگر چیده نشده.
+
+    نقشهٔ کوچک از x/y، نقشهٔ تمام‌صفحه از fx/fy. اگر تمام‌صفحه هنوز چیده نشده،
+    همان x/y نشان داده می‌شود؛ با چیدن در تمام‌صفحه فقط fx/fy عوض می‌شود.
+    """
+    if fullscreen and item.get("fx") is not None and item.get("fy") is not None:
+        return float(item["fx"]), float(item["fy"])
+    if item.get("x") is not None and item.get("y") is not None:
+        return float(item["x"]), float(item["y"])
+    return None
+
+
+def _gw_marker(n, item, W, H, spot=None, fullscreen=False):
     """نشانگر شماره‌دار گیت‌وی — پین رنگی با برچسب زیر آن.
 
     موقعیت از x/y ردیف است؛ ردیف چیده‌نشده (x/y ندار) در نقطهٔ spot
     نمایش داده می‌شود — فقط در حالت چیدن.
     """
-    placed = item.get("x") is not None and item.get("y") is not None
-    px, py = (item["x"], item["y"]) if placed else (spot or (0.5, 0.5))
+    pos = _pos(item, fullscreen)
+    placed = pos is not None
+    px, py = pos if placed else (spot or (0.5, 0.5))
     cx, cy = px * W, py * H
     s = _pin_scale(W)
     pin_px = int(round(_PIN * s))
-    color = (_DISCOVERED if item.get("registered") is False
-             else _COLOR.get(item.get("kind"), WARN))
+    color = _gw_color(item)
     # گیت‌وی با سنسور گاز: پین مربعی گوشه‌گرد (گیت‌وی بدون گاز دایره است)
     has_gas = bool(item.get("has_gas"))
+    # گیت‌وی با رله: حلقهٔ نارنجی ضخیم‌تر دور پین (می‌تواند همراه مربعی باشد)
+    has_relay = bool(item.get("relay_enabled"))
     pin = ft.Container(
         width=pin_px, height=pin_px,
         border_radius=(4 if has_gas else pin_px // 2), bgcolor=color,
-        border=ft.Border.all(2, WHITE),
+        border=(ft.Border.all(3, _RELAY_COLOR) if has_relay
+                else ft.Border.all(2, WHITE)),
         shadow=ft.BoxShadow(blur_radius=5, color="#40000000"),
         alignment=ft.alignment.Alignment(0, 0),
         content=txt(fa_num(n), size=round(11 * min(s, 1.6), 1), font=FONT_B, color=WHITE),
@@ -194,7 +243,8 @@ def _gw_marker(n, item, W, H, spot=None):
         [pin, _label_chip(label_text, max(_CHIP_W, 120), size=9)],
         spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
     )
-    left = min(max(cx - 120 / 2, 3), W - 120 - 3)
+    # پین دقیقاً روی نقطهٔ ذخیره‌شده می‌ماند؛ اگر برچسب لبهٔ نقشه باشد، کمی بیرون می‌زند
+    left = cx - 120 / 2
     holder = ft.Container(content=col, left=left, top=cy - pin_px / 2)
     tip = str(item.get("label") or item.get("gw") or "گیت‌وی")
     if item.get("registered") is False:
@@ -233,7 +283,7 @@ def _entry_marker(W, H):
     return ft.Container(content=col, left=left, top=cy - 5)
 
 
-def _worker_dots(W, H, doc=None, rows=None):
+def _worker_dots(W, H, doc=None, rows=None, fullscreen=False):
     """مچ‌بندهای در دید — زیر گیت‌وی جایگیری‌شده‌ای که دیده‌شان.
 
     به‌ازای هر مچ‌بند یک نقطه و برچسب «≈ فاصلهٔ تخمینی» می‌آید. فاصله از
@@ -246,7 +296,7 @@ def _worker_dots(W, H, doc=None, rows=None):
         reg = rows if rows is not None else MAP_GATEWAYS
         pos = {g.get("gw"): g for g in reg
                if g.get("gw") and g.get("kind") == "installed"
-               and g.get("x") is not None and g.get("y") is not None}
+               and _pos(g, fullscreen) is not None}
         if not pos:
             return dots
         d = doc if doc is not None else (live_status() or {})
@@ -259,8 +309,9 @@ def _worker_dots(W, H, doc=None, rows=None):
             stale = age is not None and age > _STALE_AGE
             s = _pin_scale(W)
             dot_px = int(round(10 * s))
-            cx = g["x"] * W + (i % 4 - 1.5) * 18 * s
-            cy = g["y"] * H + _PIN * s / 2 + 46 * s + (i // 4) * 18 * s
+            gx, gy = _pos(g, fullscreen)
+            cx = gx * W + (i % 4 - 1.5) * 18 * s
+            cy = gy * H + _PIN * s / 2 + 46 * s + (i // 4) * 18 * s
             dot = ft.Container(
                 width=dot_px, height=dot_px, border_radius=dot_px // 2,
                 bgcolor="#9AA0A6" if stale else _rssi_color(rssi),
@@ -297,9 +348,8 @@ def _gw_row(n, item):
     """
     kind = item.get("kind")
     registered = item.get("registered")
-    color = _COLOR.get(kind, WARN)
+    color = _gw_color(item)
     if registered is False:
-        color = _DISCOVERED
         sub = f"کشف‌شده از شبکه — {item.get('gw') or '—'} — هنوز تعریف نشده"
     elif kind == "installed":
         sub = f"نصب‌شده — {item.get('gw') or '—'}"
@@ -334,11 +384,13 @@ def _gw_row(n, item):
 
 
 def _legend_card():
-    def item(color, label, size=10):
+    def item(color, label, size=10, square=False, relay=False):
         return ft.Row([
             ft.Container(
-                width=size, height=size, border_radius=size // 2, bgcolor=color,
-                border=ft.Border.all(1.5, WHITE),
+                width=size, height=size,
+                border_radius=3 if square else size // 2, bgcolor=color,
+                border=(ft.Border.all(2.5, _RELAY_COLOR) if relay
+                        else ft.Border.all(1.5, WHITE)),
                 shadow=ft.BoxShadow(blur_radius=3, color="#33000000"),
             ),
             txt(label, size=12, font=FONT, color=TEXT_MAIN),
@@ -347,7 +399,9 @@ def _legend_card():
     return card(ft.Column([
         txt("راهنمای نقشه", size=14, font=FONT_B, color=INK),
         item(OK, "گیت‌وی نصب‌شده — دادهٔ زنده"),
-        item(OK, "گیت‌وی با سنسور گاز — پین مربعی"),
+        item(OK, "گیت‌وی با سنسور گاز — پین مربعی", square=True),
+        item(OK, "گیت‌وی با رلهٔ آژیر — حلقهٔ نارنجی", relay=True),
+        item(OK, "گاز و رله — مربع با حلقهٔ نارنجی", square=True, relay=True),
         item(_DISCOVERED, "گیت‌وی کشف‌شده — هنوز تعریف نشده"),
         item(_BAND_COLOR, "مچ‌بند در دید — برچسب ≈ فاصلهٔ تخمینی"),
         item(_ENTRY_COLOR, "ورودی کارخانه"),
@@ -373,10 +427,12 @@ def _live_rows(d, watch, gw_rows=None):
         rows.append(txt("پل زنده در دسترس نیست — فقط نقاط نقشه نمایش داده می‌شود.",
                         size=11, font=FONT, color=TEXT_MUTED))
         return rows
-    gws = d.get("gateways") or []
+    # فقط گیت‌وی‌های تعریف‌شده در دفتر؛ گیت‌وی کشف‌شدهٔ بی‌تعریف (پیشنهادی) نمایش داده نمی‌شود
+    known = {str(r.get("gw")) for r in (gw_rows or []) if r.get("registered") is not False}
+    gws = [g for g in (d.get("gateways") or []) if str(g.get("gw")) in known]
     bands = d.get("bands") or []
     if not gws:
-        rows.append(txt("هنوز گیت‌ویی در پل ثبت نشده…", size=11, font=FONT,
+        rows.append(txt("هنوز گیت‌وی تعریف‌شده‌ای در پل نیست…", size=11, font=FONT,
                         color=TEXT_MUTED))
     for g in gws:
         on = bool(g.get("online"))
@@ -386,13 +442,6 @@ def _live_rows(d, watch, gw_rows=None):
             sub += f" — نسخهٔ {g.get('fw')}"
         rows.append(_device_row(OK if on else "#9AA0A6",
                                 _gw_name(gw_id, gw_rows), sub))
-    unknown_count = sum(1 for r in (gw_rows or [])
-                        if r.get("registered") is False)
-    if unknown_count:
-        rows.append(txt(
-            f"{fa_num(unknown_count)} گیت‌وی کشف‌شده هنوز تعریف نشده — "
-            "از بخش «گیت‌وی‌ها» تعریفش کن.", size=10.5, font=FONT,
-            color=TEXT_MUTED))
     if not bands:
         rows.append(txt("مچ‌بندی در دید نیست — از گیت‌وی دور شده یا مچ‌بند همراه نیست.",
                         size=11, font=FONT, color=TEXT_MUTED))
@@ -421,8 +470,12 @@ def _live_rows(d, watch, gw_rows=None):
 
 
 def _delta_xy(e):
-    """جابه‌جایی ماوس/انگشت در رویداد کشیدن — (dx, dy) پیکسلی؛ صفر اگر نبود."""
-    d = getattr(e, "local_delta", None) or getattr(e, "global_delta", None)
+    """جابه‌جایی کل ماوس/انگشت از شروع کشیدن — (dx, dy) پیکسلی؛ صفر اگر نبود.
+
+    Flet مجموع جابه‌جایی از شروع کشیدن را می‌دهد (نه تفاوت با رویداد قبل).
+    global_delta ترجیح دارد، چون local با حرکت خود پین عوض می‌شود.
+    """
+    d = getattr(e, "global_delta", None) or getattr(e, "local_delta", None)
     if d is None:
         return 0.0, 0.0
     try:
@@ -471,20 +524,20 @@ def map_view(app):
     def _pan_start(item, n):
         def handler(e):
             sx, sy = _default_spot(n)
-            dragging.update(
-                on=True,
-                x=float(item["x"]) if item.get("x") is not None else sx,
-                y=float(item["y"]) if item.get("y") is not None else sy)
+            cur = _pos(item, fullscreen)
+            x0, y0 = cur if cur is not None else (sx, sy)
+            dragging.update(on=True, x=x0, y=y0, x0=x0, y0=y0)
         return handler
 
     def _pan_update(holder):
         def handler(e):
-            dx, dy = _delta_xy(e)
-            dragging["x"], dragging["y"] = _moved(dragging["x"], dragging["y"],
+            dx, dy = _delta_xy(e)  # جابه‌جایی کل از شروع کشیدن، نه از رویداد قبلی
+            dragging["x"], dragging["y"] = _moved(dragging["x0"], dragging["y0"],
                                                   W, H, dx, dy)
-            holder.left = min(max(dragging["x"] * W - _CHIP_W / 2, 3),
-                              W - _CHIP_W - 3)
-            holder.top = dragging["y"] * H - _PIN / 2
+            # همان جای نشانگر در _gw_marker: برچسب ۱۲۰ و پین وسط‌چین
+            cx = dragging["x"] * W
+            holder.left = cx - 120 / 2
+            holder.top = dragging["y"] * H - int(round(_PIN * _pin_scale(W))) / 2
             try:
                 holder.update()
             except Exception:
@@ -496,9 +549,10 @@ def map_view(app):
             dragging["on"] = False
             gw = item.get("gw")
             x, y = round(dragging["x"], 4), round(dragging["y"], 4)
-            ok, msg = save_gateway({"gw": gw, "x": x, "y": y})
+            kx, ky = ("fx", "fy") if fullscreen else ("x", "y")
+            ok, msg = save_gateway({"gw": gw, kx: x, ky: y})
             if ok:
-                item["x"], item["y"] = x, y  # به‌روزرسانی خوش‌بینانهٔ ردیف محلی
+                item[kx], item[ky] = x, y  # به‌روزرسانی خوش‌بینانهٔ ردیف محلی
                 app.snack(f"موقعیت «{item.get('label') or gw}» ذخیره شد")
             else:
                 app.snack(f"ذخیرهٔ موقعیت نشد — {msg}")
@@ -525,10 +579,11 @@ def map_view(app):
         editable = bool(edit and gw_rows)
         markers = []
         for i, item in enumerate(listing, start=1):
-            placed = item.get("x") is not None and item.get("y") is not None
+            placed = _pos(item, fullscreen) is not None
             if not placed and not editable:
                 continue  # چیده‌نشده فقط در حالت چیدن دیده می‌شود
-            marker = _gw_marker(i, item, W, H, spot=_default_spot(i))
+            _log_online_change(item)
+            marker = _gw_marker(i, item, W, H, spot=_default_spot(i), fullscreen=fullscreen)
             if editable and item.get("gw"):
                 marker = _wrap_drag(marker, item, i)
             markers.append(marker)
@@ -536,7 +591,8 @@ def map_view(app):
             markers.append(_entry_marker(W, H))
         if not edit:
             # در حالت چیدن فقط پین‌ها — نقطه‌های مچ‌بند شلوغی می‌کنند
-            markers.extend(_worker_dots(W, H, doc=doc, rows=gw_rows or None))
+            markers.extend(_worker_dots(W, H, doc=doc, rows=gw_rows or None,
+                                        fullscreen=fullscreen))
         stack.controls = [
             ft.Image(src=MAP_IMAGE, width=W, height=H, fit=ft.BoxFit.FILL),
             *markers,
@@ -636,7 +692,7 @@ def map_view(app):
         on_click=_toggle_edit if can_edit else None,
     )
     full_btn = ft.Button(
-        "بسته کردن نقشه" if fullscreen else "نمایش نقشه تمام‌صفحه",
+        "بستن" if fullscreen else "تمام‌صفحه",
         icon=ft.Icons.FULLSCREEN,
         tooltip="نمایش نقشه در حالت تمام‌صفحه",
         style=ft.ButtonStyle(
@@ -664,10 +720,10 @@ def map_view(app):
         card(ft.Column([
             ft.Row([
                 txt("گیت‌وی‌ها و چیدمان", size=14, font=FONT_B, color=INK),
-                ft.Container(expand=True),
                 full_btn,
                 edit_btn,
-            ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ], vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True, spacing=8,
+               run_spacing=6),
             hint,
             list_col,
             ft.Row([

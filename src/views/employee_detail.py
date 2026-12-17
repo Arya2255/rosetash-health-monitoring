@@ -20,7 +20,7 @@ from theme import (
 from data import EMPLOYEES, WEEK_HOURS, ZONE_COLORS, live_employees, live_status, send_vibrate, send_measure
 from layout import flow, is_phone, table_scroll
 from components.common import (
-    ISSUE_LABELS, att_chip, avatar_circle, back_button, card, kv_row,
+    ISSUE_LABELS, att_chip, avatar_circle, back_button, card, clock_text, kv_row,
     mini_caption, person_avatar, rel_age, rssi_quality, status_chip,
 )
 from components.employee_form import open_delete_confirm, open_employee_form
@@ -603,6 +603,10 @@ def _live_detail(app, mac):
             seen_value.color = OK
             seen_sub.value = (f'در دید {e.get("gw") or "—"}'
                               + (f' — منطقهٔ {e.get("zone")}' if e.get("zone") else ""))
+        elif (e.get("last_presence") or {}).get("seen_at"):
+            seen_value.value = clock_text(e["last_presence"]["seen_at"])
+            seen_value.color = OFFLINE
+            seen_sub.value = "آخرین باری که گیت‌وی دید (ساعت دقیق)"
         elif e.get("last_seen_age_s") is not None:
             seen_value.value = rel_age(e.get("last_seen_age_s"))
             seen_value.color = OFFLINE
@@ -623,9 +627,16 @@ def _live_detail(app, mac):
         else:
             presence_value.value = "خارج از دید گیت‌وی‌ها"
             presence_value.color = TEXT_MUTED
-            presence_sub.value = ("آخرین ارتباط: " + rel_age(e.get("last_seen_age_s"))
-                                  if e.get("last_seen_age_s") is not None
-                                  else "این مچ‌بند هنوز در دید هیچ گیت‌ویی نبوده است")
+            last = e.get("last_presence") or {}
+            if last.get("seen_at"):
+                where = ((f' — منطقهٔ {last["zone"]}' if last.get("zone") else "")
+                         + (f' — گیت‌وی {last["gw"]}' if last.get("gw") else ""))
+                presence_sub.value = ("آخرین حضور: " + clock_text(last.get("seen_at"))
+                                      + where)
+            else:
+                presence_sub.value = ("آخرین ارتباط: " + rel_age(e.get("last_seen_age_s"))
+                                      if e.get("last_seen_age_s") is not None
+                                      else "این مچ‌بند هنوز در دید هیچ گیت‌ویی نبوده است")
 
         _draw_chart(h)
 

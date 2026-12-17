@@ -160,6 +160,21 @@ ISSUE_LABELS = {
 }
 
 
+def clock_text(iso_value):
+    """زمان دقیق یک رویداد به متن فارسی — «۱۲:۴۵» امروز، «۱۴۰۵-۰۹-۱۹ ۱۲:۴۵» بقیه."""
+    if not iso_value:
+        return "—"
+    from datetime import datetime
+    try:
+        moment = datetime.fromisoformat(str(iso_value)).astimezone()
+    except ValueError:
+        return "—"
+    now = datetime.now().astimezone()
+    text = (moment.strftime("%H:%M") if moment.date() == now.date()
+            else moment.strftime("%Y-%m-%d %H:%M"))
+    return fa_num(text)
+
+
 def rel_age(seconds):
     """سن رؤیت به متن کوتاه — «۷ ثانیه پیش»."""
     if seconds is None:
@@ -183,6 +198,36 @@ def rssi_quality(rssi):
     return "ضعیف", OFFLINE
 
 
+def _photo_bytes(url):
+    """عکس data:...;base64 را به بایت تبدیل می‌کند.
+
+    ft.CircleAvatar عکس را با بایت خام بهتر نمایش می‌دهد تا با رشتهٔ data-URI.
+    اگر رمزگشایی نشود None برمی‌گرداند و کارت حرف اول را نشان می‌دهد.
+    """
+    if not isinstance(url, str) or not url.startswith("data:"):
+        return None
+    try:
+        import base64
+        head, _, payload = url.partition(";base64,")
+        if not payload or not head.startswith("data:image/"):
+            return None
+        return base64.b64decode(payload, validate=True)
+    except (ValueError, TypeError):
+        return None
+
+
+_AVATAR_BYTES: dict = {}
+
+
+def _cached_photo_bytes(url):
+    """بایت عکس را یک بار رمزگشایی می‌کند تا هر بازسازی کارت دوباره کار نکند."""
+    if url not in _AVATAR_BYTES:
+        if len(_AVATAR_BYTES) >= 300:
+            _AVATAR_BYTES.clear()
+        _AVATAR_BYTES[url] = _photo_bytes(url)
+    return _AVATAR_BYTES[url]
+
+
 def person_avatar(emp, r=19, fallback_bg="#E9EBEE", fg=TEXT_MAIN):
     """آواتار کارکن — عکس پرسنلی اگر باشد، وگرنه حرف اول نام.
 
@@ -192,7 +237,9 @@ def person_avatar(emp, r=19, fallback_bg="#E9EBEE", fg=TEXT_MAIN):
     if isinstance(emp, dict):
         url = photo_src(emp)
         if url:
-            return ft.CircleAvatar(radius=r, foreground_image_src=url)
+            raw = _cached_photo_bytes(url)
+            if raw is not None:
+                return ft.CircleAvatar(radius=r, foreground_image_src=raw)
         name = emp.get("name")
     else:
         name = emp
