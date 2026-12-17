@@ -457,7 +457,7 @@ def _last_round_summary(last: dict) -> ft.Control:
         move_items.append(ft.Container(
             content=ft.Row([
                 ft.Icon(ft.Icons.SWAP_HORIZ, size=14, color=WARN),
-                txt(f"مچ‌بند {\":\".join(mac.split(':')[-2:])} — جابه‌جایی بیش از حد", size=11, font=FONT, color=WARN),
+                txt("مچ‌بند " + ":".join(mac.split(":")[-2:]) + " — جابه‌جایی بیش از حد", size=11, font=FONT, color=WARN),
             ], spacing=6),
             bgcolor="#FFF3E0", border_radius=R_CARD, padding=8,
         ))
