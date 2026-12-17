@@ -56,5 +56,15 @@ def main() -> None:
     print("OK - band lease checks passed")
 
 
+def test_owner_of_reports_current_owner_and_expiry() -> None:
+    t = LeaseTable()
+    assert t.owner_of("m1") is None
+    t.assign(0, {"m1": [("gwA", -60, 0)]})
+    assert t.owner_of("m1", 5) == "gwA"
+    assert t.owner_of("m1", 100) is None  # expired past TTL
+
+
 if __name__ == "__main__":
     main()
+    test_owner_of_reports_current_owner_and_expiry()
+    print("owner_of checks passed")

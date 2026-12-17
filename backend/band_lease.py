@@ -81,3 +81,12 @@ class LeaseTable:
                     loads[gw] = loads.get(gw, 0) + 1
                     break
         return result
+
+    def owner_of(self, mac, now=None):
+        """گیت‌وی مالک فعلی اندازه‌گیری مچ‌بند؛ None اگر مالکی نیست یا قفل منقضی شده."""
+        owner = self._owner.get(mac)
+        if owner is None:
+            return None
+        if now is not None and now - owner["seen"] > self.ttl_s:
+            return None
+        return owner["gw"]

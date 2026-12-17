@@ -329,6 +329,9 @@ def bands_view(app):
             sub_bits.append(f'{b.get("zone") or b.get("gw") or "—"} — آنتن {rssi_txt}')
         elif b.get("last_seen_age_s") is not None:
             sub_bits.append(f'آخرین دید: {rel_age(b.get("last_seen_age_s"))}')
+        owner_txt = b.get("health_owner_zone") or b.get("health_owner")
+        if owner_txt:
+            sub_bits.append(f"مالک اندازه‌گیری: {owner_txt}")
         if b.get("note"):
             sub_bits.append(b["note"])
         sub = " — ".join(sub_bits) if sub_bits else "هنوز در دید هیچ گیت‌ویی نبوده"

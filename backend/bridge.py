@@ -1998,6 +1998,7 @@ def _bands_known_view(c: sqlite3.Connection, now: float) -> list[dict]:
         in_view = bool(b is not None and b["seen_at"] >= now - PRESENCE_TTL
                        and _mac_scan_eligible(c, mac, now))
         entry = reg.get(mac)
+        owner = _band_leases.owner_of(mac, now)
         rows.append({
             "mac": mac,
             "label": (entry["label"] or None) if entry is not None else None,
@@ -2007,6 +2008,8 @@ def _bands_known_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "rssi": b["rssi"] if (b is not None and in_view) else None,
             "gw": b["gw"] if (b is not None and in_view) else None,
             "zone": zones.get(b["gw"]) if (b is not None and in_view) else None,
+            "health_owner": owner,
+            "health_owner_zone": zones.get(owner) if owner else None,
             "last_seen": _iso(b["seen_at"]) if b is not None else None,
             "last_seen_age_s": (round(now - b["seen_at"], 1)
                                 if b is not None else None),
