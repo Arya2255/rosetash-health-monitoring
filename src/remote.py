@@ -839,6 +839,35 @@ def setup(progress=None) -> tuple[bool, str]:
     return ok, msg
 
 
+def _register_dns_via_api(zone_id: str, host: str,
+                          tunnel_id: str) -> tuple[bool, str]:
+    """رکورد CNAME از host به تونل را با توکن API می‌سازد (بدون cert.pem محلی)."""
+    target = tunnel_id + ".cfargotunnel.com"
+    got, res, err = _cf("/zones/%s/dns_records?name=%s" % (zone_id, host))
+    if not got:
+        return False, "فهرست رکوردهای DNS گرفته نشد — %s" % err
+    rows = res if isinstance(res, list) else []
+    for row in rows:
+        if row.get("type") == "CNAME" and row.get("content") == target:
+            return True, "رکورد DNS از قبل درست است"
+    for row in rows:
+        if row.get("type") != "CNAME":
+            return False, ("روی %s رکورد %s دیگری هست — آن را در کلادفلر پاک کن "
+                           "و دوباره امتحان کن" % (host, row.get("type")))
+    if rows:
+        got, _, err = _cf("/zones/%s/dns_records/%s" % (zone_id, rows[0].get("id")),
+                          "PUT", {"type": "CNAME", "name": host, "content": target,
+                                  "ttl": 1, "proxied": True})
+    else:
+        got, _, err = _cf("/zones/%s/dns_records" % zone_id, "POST",
+                          {"type": "CNAME", "name": host, "content": target,
+                           "ttl": 1, "proxied": True})
+    if not got:
+        return False, "ثبت رکورد DNS ناموفق بود — %s" % err
+    applog.info("رکورد DNS ثبت شد — %s → %s", host, target)
+    return True, "رکورد DNS ثبت شد"
+
+
 def _setup_steps(note) -> tuple[bool, str]:
     note("بررسی توکن و تنظیمات همراه برنامه")
     cfg = ensure_config()
@@ -889,12 +918,11 @@ def _setup_steps(note) -> tuple[bool, str]:
     if not emails:
         return True, ("راه‌اندازی انجام شد — برای باز شدن آدرس، اول ایمیل "
                       "ادمین را در همین صفحه اضافه کن")
-    note("اتصال مسیر پنل به تونل")
-    code, out = _run(["--no-autoupdate", "tunnel", "route", "dns", tid,
-                      cfg["host"]], timeout=60)
-    if code != 0 and "already" not in out.lower():
-        applog.error("ثبت رکورد DNS ناموفق — %s", out.strip()[-200:])
-        return True, "راه‌اندازی انجام شد ولی ثبت آدرس ناموفق بود — بعداً دوباره امتحان کن"
+    note("ثبت رکورد DNS")
+    dns_ok, dns_msg = _register_dns_via_api(cfg["zone_id"], cfg["host"], tid)
+    if not dns_ok:
+        applog.error("ثبت رکورد DNS ناموفق — %s", dns_msg)
+        return True, "راه‌اندازی انجام شد ولی ثبت آدرس ناموفق بود — %s" % dns_msg
     note("بررسی پایانی")
     if not svc_ok:
         applog.info("سرویس دائمی فعال نشد — %s", svc_msg)
