@@ -10,6 +10,8 @@ import asyncio
 import os
 import sys
 import time
+import threading
+from functools import wraps
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -21,6 +23,32 @@ if __name__ == "__main__":
     portable_runtime.prepare_entrypoint()
 
 import flet as ft  # noqa: E402
+
+# ── Web Authentication Config ──
+WEB_TOKEN = os.getenv("ROZTASH_WEB_TOKEN") or os.getenv("ROSETASH_WEB_TOKEN") or "change-me-in-production"
+
+class WebAuthMiddleware:
+    """Simple token-based auth for web access via tunnel."""
+    def __init__(self, token: str):
+        self.token = token
+    
+    def __call__(self, handler):
+        @wraps(handler)
+        async def wrapper(request):
+            # Skip auth for health checks and static assets
+            if request.url.path.startswith("/health") or request.url.path.startswith("/assets"):
+                return await handler(request)
+            
+            # Check token in query param or header
+            token = request.query_params.get("token") or request.headers.get("X-Web-Token")
+            if token != self.token:
+                return ft.Response(
+                    status_code=401,
+                    content=ft.Text("Unauthorized - Invalid or missing token"),
+                    media_type="text/plain"
+                )
+            return await handler(request)
+        return wrapper
 
 from theme import (  # noqa: E402
     BORDER, FONT, FONT_MED, FONTS, INK, PAGE_BG, TEXT_MAIN, TEXT_MUTED, WHITE,
@@ -729,52 +757,53 @@ def main(page: ft.Page):
 
 
 def run_app(web=False):
-    """Run the desktop UI, or a loopback web server via ``--web``."""
+    """Run the desktop UI with embedded web server for tunnel access."""
     assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
     applog.setup()
     applog.install_hooks()
     esp32_usb.start()
-    applog.info("راه‌اندازی نقطهٔ ورود — حالت=%s — اجرا=%s",
-                "وب" if web else "دسکتاپ",
+    applog.info("راه‌اندازی نقطهٔ ورود — حالت=دسکتاپ+وب — اجرا=%s",
                 "بسته‌بندی‌شده" if getattr(sys, "frozen", False) else "سورس")
+    
     try:
-        services = portable_runtime.start_services(web=web)
+        services = portable_runtime.start_services(web=True)
     except Exception:
         applog.exception("راه‌اندازی سرویس‌های محلی ناموفق بود")
         raise
-    if web:
-        import threading
-        os.environ["FLET_FORCE_WEB_SERVER"] = "true"
-        # Start the configured tunnel once per server, not per visitor.
-        def start_tunnel_when_ready():
-            if portable_runtime.portable_enabled():
-                for _ in range(100):
-                    if portable_runtime.web_healthy():
-                        break
-                    time.sleep(.2)
-                else:
-                    return
-            remote_autostart()
-        threading.Thread(target=start_tunnel_when_ready, daemon=True).start()
-        try:
-            ft.run(main, host="127.0.0.1", port=8550, assets_dir=assets, no_cdn=True)
-        except Exception:
-            applog.exception("اجرای رابط وب ناموفق بود")
-            raise
-        finally:
-            if services:
-                services.close()
-    else:
-        try:
-            ft.run(main, assets_dir=assets)
-        except Exception:
-            applog.exception("اجرای رابط دسکتاپ ناموفق بود")
-            raise
-        finally:
-            if services:
-                services.close()
+    
+    # Start tunnel in background (works for both desktop and web)
+    import threading
+    def start_tunnel_when_ready():
+        if portable_runtime.portable_enabled():
+            for _ in range(100):
+                if portable_runtime.web_healthy():
+                    break
+                time.sleep(.2)
+            else:
+                return
+        remote_autostart()
+    threading.Thread(target=start_tunnel_when_ready, daemon=True).start()
+    
+    # Run Flet app with web server on port 8550
+    # ft.run() supports port parameter; ft.app() does not in Flet 1.0.4
+    try:
+        ft.run(main, host="127.0.0.1", port=8550, assets_dir=assets, 
+               web_renderer="canvaskit", no_cdn=True)
+    except Exception:
+        applog.exception("اجرای برنامه ناموفق بود")
+        raise
+    finally:
+        if services:
+            services.close()
 
 
 if __name__ == "__main__":
-    run_app(web="--web" in sys.argv[1:]
-            or os.environ.get("FLET_FORCE_WEB_SERVER", "").lower() in ("1", "true", "yes"))
+    # Always run in hybrid mode (desktop + web server)
+    # Use --web-only for web-only mode (legacy)
+    if "--web-only" in sys.argv[1:]:
+        # Legacy web-only mode
+        os.environ["FLET_FORCE_WEB_SERVER"] = "true"
+        assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+        ft.run(main, host="127.0.0.1", port=8550, assets_dir=assets, no_cdn=True)
+    else:
+        run_app()
