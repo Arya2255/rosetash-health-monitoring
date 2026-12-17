@@ -726,39 +726,51 @@ def main(page: ft.Page):
 
 
 def run_app(web=False):
-    """Run the desktop UI, or a loopback web server via ``--web``."""
+    """Run the desktop UI, or a web-only server via ``--web``."""
     assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
     applog.setup()
     applog.install_hooks()
-    applog.info("راه‌اندازی نقطهٔ ورود — حالت=وب — اجرا=%s",
+    applog.info("راه‌اندازی نقطهٔ ورود — حالت=%s — اجرا=%s",
+                "وب" if web else "دسکتاپ",
                 "بسته‌بندی‌شده" if getattr(sys, "frozen", False) else "سورس")
     try:
-        services = portable_runtime.start_services(web=True)
+        services = portable_runtime.start_services(web=web)
     except Exception:
         applog.exception("راه‌اندازی سرویس‌های محلی ناموفق بود")
         raise
-    import threading
-    os.environ["FLET_FORCE_WEB_SERVER"] = "true"
+    if web:
+        import threading
+        os.environ["FLET_FORCE_WEB_SERVER"] = "true"
 
-    def start_tunnel_when_ready():
-        if portable_runtime.portable_enabled():
-            for _ in range(100):
-                if portable_runtime.web_healthy():
-                    break
-                time.sleep(.2)
-            else:
-                return
-        remote_autostart()
-    threading.Thread(target=start_tunnel_when_ready, daemon=True).start()
-    try:
-        ft.run(main, host="127.0.0.1", port=8550, assets_dir=assets, no_cdn=True)
-    except Exception:
-        applog.exception("اجرای رابط وب ناموفق بود")
-        raise
-    finally:
-        if services:
-            services.close()
+        def start_tunnel_when_ready():
+            if portable_runtime.portable_enabled():
+                for _ in range(100):
+                    if portable_runtime.web_healthy():
+                        break
+                    time.sleep(.2)
+                else:
+                    return
+            remote_autostart()
+        threading.Thread(target=start_tunnel_when_ready, daemon=True).start()
+        try:
+            ft.run(main, host="127.0.0.1", port=8550, assets_dir=assets, no_cdn=True)
+        except Exception:
+            applog.exception("اجرای رابط وب ناموفق بود")
+            raise
+        finally:
+            if services:
+                services.close()
+    else:
+        try:
+            ft.run(main, assets_dir=assets)
+        except Exception:
+            applog.exception("اجرای رابط دسکتاپ ناموفق بود")
+            raise
+        finally:
+            if services:
+                services.close()
 
 
 if __name__ == "__main__":
-    run_app(web=True)
+    run_app(web="--web" in sys.argv[1:]
+            or os.environ.get("FLET_FORCE_WEB_SERVER", "").lower() in ("1", "true", "yes"))
