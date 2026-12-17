@@ -12,7 +12,8 @@ wheels/
 
 # Single-file distribution output
 dist-single/
-private-deployment/
+private-deployment/*
+!private-deployment/rosetash-remote.json
 
 # Flet dev cache
 .flet/

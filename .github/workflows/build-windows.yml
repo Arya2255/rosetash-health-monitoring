@@ -44,6 +44,22 @@ jobs:
           pip install flet-cli
           flet build windows -o ./dist --yes
 
+      - name: Embed owner mail and tunnel settings from the private repo
+        if: ${{ hashFiles('private-deployment/rosetash-remote.json') != '' }}
+        env:
+          ROZTASH_CF_HOME: ${{ github.workspace }}\private-deployment
+          ROZTASH_BRIDGE_DB: ${{ runner.temp }}\roztash-empty\live.db
+        run: |
+          New-Item -ItemType Directory -Force -Path (Split-Path $env:ROZTASH_BRIDGE_DB) | Out-Null
+          python -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).close()" $env:ROZTASH_BRIDGE_DB
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-ChildItem -Recurse -Filter *.exe -Path ./dist | Sort-Object Length -Descending | Select-Object -First 1
+          if (-not $exe) { throw "no exe found under ./dist" }
+          python -B scripts/personalize_windows_exe.py $exe.FullName "$($exe.FullName).private.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item -Force "$($exe.FullName).private.exe" $exe.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Include gateway provisioner bundle
         shell: pwsh
         run: |
