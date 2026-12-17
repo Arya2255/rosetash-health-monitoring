@@ -153,7 +153,7 @@ CREATE INDEX IF NOT EXISTS idx_vitals_ts ON vitals(ts);
 CREATE TABLE IF NOT EXISTS employees(
   mac TEXT PRIMARY KEY, name TEXT NOT NULL, dept TEXT, role TEXT, shift TEXT,
   staff_group TEXT NOT NULL DEFAULT 'employee',
-  note TEXT, conditions TEXT, medications TEXT, photo TEXT,
+  note TEXT, conditions TEXT, medications TEXT, photo TEXT, photo_blob BLOB,
   company TEXT, line TEXT, age INTEGER, weekly_schedule TEXT NOT NULL DEFAULT '{}',
   scan_paused INTEGER NOT NULL DEFAULT 0, scan_pause_by TEXT, scan_pause_at REAL,
   scan_resume_at REAL,
@@ -233,7 +233,7 @@ def db() -> sqlite3.Connection:
         cols = {r[1] for r in _db.execute("PRAGMA table_info(employees)")}
         for col, coltype in (("conditions", "TEXT"), ("medications", "TEXT"),
                              ("staff_group", "TEXT NOT NULL DEFAULT 'employee'"),
-                             ("photo", "TEXT"), ("company", "TEXT"),
+                             ("photo", "TEXT"), ("photo_blob", "BLOB"), ("company", "TEXT"),
                              ("line", "TEXT"), ("age", "INTEGER"),
                              ("weekly_schedule", "TEXT NOT NULL DEFAULT '{}'"),
                              ("scan_paused", "INTEGER NOT NULL DEFAULT 0"),
@@ -286,8 +286,24 @@ def db() -> sqlite3.Connection:
             _db.execute("INSERT OR IGNORE INTO monitoring_settings(key,value) VALUES(?,?)",
                         (key, value))
         _db.commit()
+        _backfill_photo_blobs(_db)
         os.makedirs(PHOTOS_DIR, exist_ok=True)
     return _db
+
+
+def _backfill_photo_blobs(c: sqlite3.Connection) -> None:
+    """عکس‌های قدیمی که فقط فایل دارند را یک‌بار داخل پایگاه داده می‌نویسد."""
+    rows = c.execute("SELECT mac, photo FROM employees WHERE photo IS NOT NULL "
+                     "AND photo != '' AND photo_blob IS NULL").fetchall()
+    for row in rows:
+        try:
+            with open(os.path.join(PHOTOS_DIR, os.path.basename(row["photo"])), "rb") as fh:
+                data = fh.read()
+        except OSError:
+            continue
+        c.execute("UPDATE employees SET photo_blob=? WHERE mac=?", (data, row["mac"]))
+    if rows:
+        c.commit()
 
 
 def _iso(ts: float | None) -> str | None:
@@ -746,15 +762,18 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
 
     # عکس پرسنلی: data URI → ذخیرهٔ فایل؛ "" → پاک‌کردن؛ غایب → دست‌نخورده
     photo_new = None  # None یعنی «دست نزن»
+    photo_blob_new = None
     if "photo" in doc:
         raw_photo = str(doc.get("photo") or "")
         if not raw_photo:
             photo_new = ""
+            photo_blob_new = b""
         else:
-            ok_photo, res = _store_photo(mac, raw_photo)
+            ok_photo, res, blob = _store_photo(mac, raw_photo)
             if not ok_photo:
                 return False, res
             photo_new = res
+            photo_blob_new = blob
 
     # سن: عدد ۱ تا ۱۲۰؛ "" → پاک‌کردن؛ غایب → دست‌نخورده
     age_new = None  # None یعنی «دست نزن»
@@ -803,17 +822,18 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
         schedule_at = row["schedule_updated_at"] if row is not None else None
         c.execute(
             "INSERT INTO employees(mac,name,dept,role,shift,note,conditions,"
-            "medications,photo,company,line,age,weekly_schedule,scan_paused,"
+            "medications,photo,photo_blob,company,line,age,weekly_schedule,scan_paused,"
             "scan_pause_by,scan_pause_at,scan_resume_at,schedule_updated_by,schedule_updated_at,"
-            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(mac) DO UPDATE SET name=excluded.name, "
             "dept=excluded.dept, role=excluded.role, shift=excluded.shift, "
             "note=excluded.note, conditions=excluded.conditions, "
             "medications=excluded.medications, photo=excluded.photo, "
+            "photo_blob=COALESCE(excluded.photo_blob, employees.photo_blob), "
             "company=excluded.company, line=excluded.line, age=excluded.age, "
             "updated_at=excluded.updated_at",
             (mac, name, pick("dept"), pick("role"), pick("shift"), pick("note"),
-             pick("conditions"), pick("medications"), photo_val,
+             pick("conditions"), pick("medications"), photo_val, photo_blob_new,
              pick("company"), pick("line"), age_val, schedule_val, paused,
              pause_by, pause_at, resume_at, schedule_by, schedule_at, now, now))
         if "staff_group" in doc:
@@ -1132,21 +1152,21 @@ def _delete_photos(mac: str) -> None:
         pass
 
 
-def _store_photo(mac: str, data_uri: str) -> tuple[bool, str]:
+def _store_photo(mac: str, data_uri: str) -> tuple[bool, str, bytes | None]:
     """ذخیرهٔ عکس از data URI — (ok، خطا یا نام فایل ذخیره‌شده)."""
     try:
         head, _, b64 = data_uri.partition(",")
         mime = head.split(";", 1)[0][len("data:"):].strip().lower()
         ext = _PHOTO_MIME.get(mime)
         if not ext or not b64:
-            return False, "bad photo"
+            return False, "bad photo", None
         raw = base64.b64decode(b64.strip(), validate=True)
     except Exception:
-        return False, "bad photo"
+        return False, "bad photo", None
     if len(raw) > PHOTO_MAX_BYTES:
-        return False, "photo too large"
+        return False, "photo too large", None
     if not _PHOTO_MAGIC[ext](raw):
-        return False, "bad photo"
+        return False, "bad photo", None
     os.makedirs(PHOTOS_DIR, exist_ok=True)
     fname = f"{_photo_stem(mac)}.{ext}"
     _delete_photos(mac)  # فرمت قبلی (مثلاً png) جا نماند
@@ -1154,19 +1174,24 @@ def _store_photo(mac: str, data_uri: str) -> tuple[bool, str]:
         with open(os.path.join(PHOTOS_DIR, fname), "wb") as fh:
             fh.write(raw)
     except OSError:
-        return False, "photo save failed"
-    return True, fname
+        return False, "photo save failed", None
+    return True, fname, raw
 
 
 def get_photo(mac) -> tuple[bytes, str] | None:
     """عکس پرسنلی کارکن — (بایت، نوع محتوا) یا None اگر عکسی نیست."""
     mac = _norm_mac(mac)
     with _lock:
-        row = db().execute("SELECT photo FROM employees WHERE mac=?",
+        row = db().execute("SELECT photo, photo_blob FROM employees WHERE mac=?",
                            (mac,)).fetchone()
     fname = str((row["photo"] if row is not None else "") or "")
     if not fname:
         return None
+    ext = fname.rsplit(".", 1)[-1].lower()
+    mime = {"jpg": "image/jpeg", "png": "image/png",
+            "webp": "image/webp"}.get(ext, "application/octet-stream")
+    if row["photo_blob"]:
+        return bytes(row["photo_blob"]), mime
     # نام فایل فقط از رکورد پایگاه داده می‌آید — نه از ورودی کاربر
     path = os.path.join(PHOTOS_DIR, os.path.basename(fname))
     try:
