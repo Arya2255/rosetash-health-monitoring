@@ -157,6 +157,20 @@ jobs:
         if: ${{ github.event_name == 'push' || inputs.run_checks }}
         run: python -B scripts/test_private_exe_install.py dist-single/RosetashHealthMonitoring.exe
 
+      - name: Embed owner mail and tunnel settings from the private repo
+        if: ${{ hashFiles('private-deployment/rosetash-remote.json') != '' }}
+        env:
+          ROZTASH_CF_HOME: ${{ github.workspace }}\private-deployment
+          ROZTASH_BRIDGE_DB: ${{ runner.temp }}\roztash-empty\live.db
+        run: |
+          New-Item -ItemType Directory -Force -Path (Split-Path $env:ROZTASH_BRIDGE_DB) | Out-Null
+          python -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).close()" $env:ROZTASH_BRIDGE_DB
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B scripts/personalize_windows_exe.py dist-single/RosetashHealthMonitoring.exe dist-single/RosetashHealthMonitoring.private.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item -Force dist-single/RosetashHealthMonitoring.private.exe dist-single/RosetashHealthMonitoring.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload the single executable
         uses: actions/upload-artifact@v4
         with:

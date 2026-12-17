@@ -60,13 +60,9 @@ def main():
         subprocess.run([str(binary),'--inspect-install'],env=env,check=True,timeout=60)
         check=json.loads((root/'profile/install-check.json').read_text())
         assert all(check[k] for k in ('smtp_configured','database_present','broker_bundled','tunnel_bundled')),check
+        # Mail and Cloudflare settings live inside the EXE: nothing secret is written to disk.
         cfg=root/'profile/cloudflared/rosetash-remote.json'
-        parsed=json.loads(cfg.read_text())
-        assert parsed['smtp']['password']=='SYNTHETIC_ONLY'
-        parsed['smtp']['password']='LOCALLY_CHANGED'
-        cfg.write_text(json.dumps(parsed))
-        subprocess.run([str(binary),'--inspect-install'],env=env,check=True,timeout=60)
-        assert json.loads(cfg.read_text())['smtp']['password']=='LOCALLY_CHANGED'
+        assert not cfg.exists(), 'mail settings must not be written to the state folder'
         with closing(sqlite3.connect(root/'profile/state/live.db')) as db:
             assert db.execute('SELECT value FROM test_marker').fetchone()==('synthetic',)
         assert not (root/'profile/session.json').exists()

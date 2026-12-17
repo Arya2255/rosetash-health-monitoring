@@ -113,7 +113,8 @@ def initialize():
     root = configure_state()
     if getattr(sys, 'frozen', False):
         from private_profile import install_profile
-        install_profile(sys.executable, root)
+        # Only the database is copied to disk; mail and Cloudflare settings stay in the EXE.
+        install_profile(sys.executable, root, names={'state/live.db'})
     stage_runtime(root)
     _ROOT = root
     return root
@@ -142,8 +143,8 @@ def prepare_entrypoint():
         os.environ['FLET_FORCE_WEB_SERVER'] = 'true'
     if '--inspect-install' in sys.argv:
         # Nonsecret readiness only; usable in CI with a synthetic seed.
-        cfgpath = Path(os.environ['ROZTASH_CF_HOME'])/'rosetash-remote.json'
-        cfg = json.loads(cfgpath.read_text()) if cfgpath.exists() else {}
+        from private_profile import embedded_text
+        cfg = json.loads(embedded_text('remote.json') or '{}')
         smtp = cfg.get('smtp', {})
         result = {'smtp_configured': bool(smtp.get('user') and smtp.get('password')),
                   'database_present': Path(os.environ['ROZTASH_BRIDGE_DB']).is_file(),
