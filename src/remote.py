@@ -180,7 +180,7 @@ def _cfg_path() -> str:
 
 def _read_doc(path: str) -> dict:
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             doc = json.load(fh)
         return doc if isinstance(doc, dict) else {}
     except Exception:
