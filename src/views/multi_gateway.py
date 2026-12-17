@@ -550,7 +550,8 @@ def multi_gateway_view(app):
         settings = data.get("settings", {})
         effective = data.get("effective", {})
         samples = data.get("samples", [])
-        window_s = data.get("round_deadline_s", 600) * 0.15  # تخمین پنجره نمونه از مهلت دور
+        deadline_s = data.get("round_deadline_s", 600)
+        window_s = deadline_s * 0.15  # تخمین پنجره نمونه از مهلت دور
 
         # ── Timeline ──
         timeline_col.controls = [_scan_flow_timeline(app, data)]
