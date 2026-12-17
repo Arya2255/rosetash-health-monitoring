@@ -275,7 +275,7 @@ def open_employee_form(app, mac: str = "", emp: dict | None = None, on_saved=Non
     def _refresh_photo():
         if photo_state["bytes"]:
             preview_holder.content = ft.Image(
-                src=base64.b64encode(photo_state["bytes"]).decode(),
+                src=f"data:{photo_state['mime']};base64,{base64.b64encode(photo_state["bytes"]).decode()}",
                 width=64, height=64, fit=ft.BoxFit.COVER)
         elif cur_url and not photo_state["cleared"]:
             preview_holder.content = ft.Image(
