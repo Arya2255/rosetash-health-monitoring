@@ -25,7 +25,7 @@ from urllib.request import urlopen
 import flet as ft
 
 from theme import BORDER, DANGER, FONT, FONT_B, FONT_MED, INK, OK, TEXT_MAIN, TEXT_MUTED, WARN, WHITE, fa_clock, txt
-from tools.gateway_discovery import discover_gateways
+from gateway_discovery import discover_gateways
 
 BROKER_HOST = "127.0.0.1"
 BROKER_PORT = 1884
