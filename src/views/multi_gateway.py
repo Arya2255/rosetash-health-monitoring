@@ -26,6 +26,7 @@ from theme import (
 )
 from data import multi_gateway_settings, multi_gateway_round_plan
 from components.common import SHADOW, card, section_header
+from layout import page_scroll
 
 # ──────────────────────────────────────────────────────────────────────
 # رنگ‌ها و ثابت‌های نمایش
@@ -723,7 +724,7 @@ def multi_gateway_view(app):
             ft.Container(height=8),
             plan_card,
         ], spacing=4), pad=12),
-    ], spacing=14, scroll=ft.ScrollMode.AUTO)
+    ], spacing=14)
 
     # Mount/Unmount handlers
     class _MountWrapper(ft.Column):
@@ -733,6 +734,5 @@ def multi_gateway_view(app):
         def will_unmount(self):
             asyncio.create_task(_on_unmount(None))
 
-    root.expand = True
-    wrapper = _MountWrapper([root], spacing=0, expand=True)
+    wrapper = _MountWrapper([page_scroll(app, [root], spacing=14)], spacing=0, expand=True)
     return wrapper
