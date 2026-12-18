@@ -71,6 +71,10 @@ class SampleBook:
             else:
                 del self._samples[key]
 
+    def seen_macs(self) -> list[str]:
+        """مچ‌بندهایی که حداقل یک نمونه در پنجرهٔ زمانی دارند (مرتب، بدون تکرار)."""
+        return sorted({mac for (_gw, mac), items in self._samples.items() if items})
+
     def window(self, now_s: float) -> list[dict]:
         """نمونه‌های داخل پنجره برای نمایش: {gw, mac, rssi, t_s}."""
         cutoff = now_s - self.window_s

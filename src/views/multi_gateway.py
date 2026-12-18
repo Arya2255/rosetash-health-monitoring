@@ -513,7 +513,7 @@ def multi_gateway_view(app):
     state.view_token = view_token
 
     # المان‌های UI
-    timeline_col = ft.Column([], spacing=16, scroll=ft.ScrollMode.AUTO)
+    timeline_col = ft.Column([], spacing=16)
     samples_card = ft.Column([], spacing=8)
     last_round_card = ft.Column([], spacing=8)
     plan_card = ft.Column([], spacing=8)

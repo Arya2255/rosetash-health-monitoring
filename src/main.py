@@ -410,6 +410,7 @@ def main(page: ft.Page):
         return  # برنامه اینجا متوقف می‌شود
 
     page.title = "پایش سلامت کارکنان — رزتاش"
+    page.icon = "icon.png"
     page.rtl = True
     page.padding = 0
     page.spacing = 0
