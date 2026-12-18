@@ -26,7 +26,6 @@ from theme import (
 )
 from data import multi_gateway_settings, multi_gateway_round_plan
 from components.common import SHADOW, card, section_header
-from layout import page_scroll
 
 # ──────────────────────────────────────────────────────────────────────
 # رنگ‌ها و ثابت‌های نمایش
@@ -734,5 +733,8 @@ def multi_gateway_view(app):
         def will_unmount(self):
             asyncio.create_task(_on_unmount(None))
 
-    wrapper = _MountWrapper([page_scroll(app, [root], spacing=14)], spacing=0, expand=True)
+    # This page is one long column on every platform, so it scrolls itself on desktop too.
+    # (layout.page_scroll only scrolls on phones, which left desktop unscrollable.)
+    scroller = ft.Column([root], spacing=14, expand=True, scroll=ft.ScrollMode.AUTO)
+    wrapper = _MountWrapper([scroller], spacing=0, expand=True)
     return wrapper
