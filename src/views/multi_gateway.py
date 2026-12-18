@@ -733,5 +733,6 @@ def multi_gateway_view(app):
         def will_unmount(self):
             asyncio.create_task(_on_unmount(None))
 
-    wrapper = _MountWrapper([root], spacing=0)
+    root.expand = True
+    wrapper = _MountWrapper([root], spacing=0, expand=True)
     return wrapper
