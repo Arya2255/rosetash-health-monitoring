@@ -52,10 +52,16 @@ ROZTASH_MACHINE_LABEL=...      برچسب دستگاه، مثلاً «لپ‌ت�
 ROZTASH_TELEMETRY_QUEUE=...    مسیر صف (برای تست)
 ```
 
-کلید پیش‌فرض PostHog پروژهٔ «Default project» در `src/telemetry.py`
-(`DEFAULT_POSTHOG_KEY`) است؛ چون مخزن عمومی است این کلید در کد دیده می‌شود و
-«کلید کلاینت» محسوب می‌شود (فقط اجازهٔ نوشتن رویداد در همین پروژه).
-اگر خواستید عوضش کنید کافی است `telemetry.json` روی دستگاه را ویرایش کنید.
+کلید پیش‌فرض PostHog پروژهٔ «Default project» و DSN پیش‌فرض پروژهٔ Sentry با
+نام `rosetash-health-monitoring` (سازمان `alireza-wg`) در `src/telemetry.py`
+(`DEFAULT_POSTHOG_KEY` / `DEFAULT_SENTRY_DSN`) قرار دارند؛ چون مخزن عمومی است
+این کلیدها در کد دیده می‌شوند و «کلید کلاینت» محسوب می‌شوند (فقط اجازهٔ نوشتن
+رویداد/خطا در همین دو پروژه). اگر خواستید عوضشان کنید کافی است
+`telemetry.json` روی دستگاه را ویرایش کنید.
+
+تأیید عملی ۲۰۲۶-۱۲-۲۰: رویداد `telemetry_selftest` در PostHog و خطای
+`RuntimeError: rosetash telemetry selftest exception` به صورت
+`ROSETASH-HEALTH-MONITORING-1` در Sentry دیده شد.
 
 ## حریم خصوصی
 

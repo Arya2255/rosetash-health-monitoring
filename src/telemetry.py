@@ -45,7 +45,8 @@ from state_paths import config_file
 # ── پیش‌فرض‌های بیلد (کلید عمومی کلاینت PostHog؛ راز نیست ولی قابل جایگزینی) ──
 DEFAULT_POSTHOG_KEY = "phc_mPNLbxYbmB4oKYSm8TbVFUvApAbSKDC5oJx9nZgB2M8a"
 DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com"
-DEFAULT_SENTRY_DSN = ""
+DEFAULT_SENTRY_DSN = ("https://6ec57c8fb147149ed92a46838131e237"
+                      "@o4512629865644032.ingest.us.sentry.io/4512632433934336")
 
 FLUSH_INTERVAL_S = 20.0
 MIN_BACKOFF_S = 15.0
