@@ -284,6 +284,11 @@ class App:
             self.state["emp"] = emp
         if view != self.state.get("view"):
             applog.info("صفحه → %s", view)
+            try:
+                import telemetry
+                telemetry.track("screen_viewed", {"screen": view})
+            except Exception:
+                pass
         self.state["view"] = view
         applog.set_context(view)
         self.render()
@@ -731,6 +736,11 @@ def run_app(web=False):
     assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
     applog.setup()
     applog.install_hooks()
+    try:
+        import telemetry
+        telemetry.install("app", version=applog.app_version())
+    except Exception:
+        pass
     applog.info("راه‌اندازی نقطهٔ ورود — حالت=%s — اجرا=%s",
                 "وب" if web else "دسکتاپ",
                 "بسته‌بندی‌شده" if getattr(sys, "frozen", False) else "سورس")

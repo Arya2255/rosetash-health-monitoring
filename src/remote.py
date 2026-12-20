@@ -268,8 +268,17 @@ def _cf(path: str, method: str = "GET", body: dict | None = None,
     در لاگ یا پیام نمی‌آید.
     """
     tok = token or _token()
+    def _tel(ok, status, code="", detail=""):
+        try:
+            import telemetry
+            telemetry.track("cloudflare_api", {
+                "method": method, "path": path, "ok": ok, "status": status,
+                "cf_code": str(code or ""), "detail": str(detail or "")[:200]})
+        except Exception:
+            pass
     if not tok:
         applog.warn("کلادفلر — توکن API پیدا نشد؛ «%s» انجام نشد", path)
+        _tel(False, 0, detail="no_token")
         return False, {}, "توکن API کلادفلر تنظیم نشده است"
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(API + path, data=data, method=method)
@@ -289,6 +298,7 @@ def _cf(path: str, method: str = "GET", body: dict | None = None,
         reason = _cf_reason(status, method, path)
         applog.error("کلادفلر %s %s — HTTP %s — %s — کد خطا: %s — پیام کلادفلر: %s",
                      method, path, status, reason, code or "-", cf_msg or "-")
+        _tel(False, status, code, cf_msg or reason)
         return False, {}, reason + (" (%s)" % cf_msg if cf_msg else "")
     except OSError as exc:
         reason_obj = getattr(exc, "reason", exc)
@@ -298,22 +308,27 @@ def _cf(path: str, method: str = "GET", body: dict | None = None,
             why = "اینترنت یا دی‌ان‌اس کار نمی‌کند"
         applog.error("کلادفلر %s %s — اتصال برقرار نشد — %s (%s)",
                      method, path, why, type(reason_obj).__name__)
+        _tel(False, 0, detail=why)
         return False, {}, "اتصال به کلادفلر برقرار نشد — " + why
     try:
         doc = json.loads(raw)
     except ValueError:
         applog.error("کلادفلر %s %s — HTTP %s ولی پاسخ JSON نیست", method, path, status)
+        _tel(False, status, detail="non_json")
         return False, {}, "پاسخ کلادفلر خوانده نشد"
     if not isinstance(doc, dict):
         applog.error("کلادفلر %s %s — ساختار پاسخ غیرمنتظره بود", method, path)
+        _tel(False, status, detail="unexpected_shape")
         return False, {}, "پاسخ کلادفلر ساختار غیرمنتظره داشت"
     if not doc.get("success", True):
         code, cf_msg = _cf_error_fields(raw)
         applog.error("کلادفلر %s %s — HTTP %s — کلادفلر خطا برگرداند — کد خطا: %s — پیام: %s",
                      method, path, status, code or "-", cf_msg or "-")
+        _tel(False, status, code, cf_msg or "cf_error")
         return False, doc, cf_msg or "کلادفلر خطا برگرداند"
     if method in _WRITE_METHODS:
         applog.info("کلادفلر %s %s — انجام شد (HTTP %s)", method, path, status)
+    _tel(True, status)
     return True, doc.get("result") or {}, ""
 
 

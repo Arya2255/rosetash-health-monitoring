@@ -96,6 +96,27 @@ def logs_view(app):
         "بررسی محلی سرویس‌ها در حال انجام است…",
         size=12, font=FONT_MED, color=TEXT_MAIN)
 
+    def _tel_text():
+        try:
+            import telemetry
+            s = telemetry.status()
+            if not s["installed"]:
+                return "تلمتری فعال نیست"
+            if not s["enabled"]:
+                return "تلمتری خاموش است"
+            parts = [f"تلمتری روشن — {fa_num(s['queued'])} رویداد در صف ارسال"]
+            if s["last_ok"]:
+                parts.append("آخرین ارسال موفق")
+            if s["last_error"]:
+                parts.append("خطای ارسال: " + str(s["last_error"])[:80])
+            if not s["sentry"]:
+                parts.append("Sentry تنظیم نشده")
+            return " · ".join(parts)
+        except Exception:
+            return ""
+
+    tel_status_txt = txt(_tel_text(), size=11, font=FONT, color=TEXT_MUTED)
+
     def _refresh_diagnostics():
         report = applog.diagnostics_snapshot(view=state.get("view", ""))
         services = report["local_services"]
@@ -122,6 +143,10 @@ def logs_view(app):
             f"کشف گیت‌وی: {gateway_state} ({gateway_text})؛ "
             f"رخدادهای تعامل ثبت‌شده: {fa_num(report['application']['ui_interaction_events_this_process'])}"
         )
+        try:
+            tel_status_txt.value = _tel_text()
+        except Exception:
+            pass
 
     async def _run_network_check(e):
         self_check_btn.disabled = True
@@ -213,6 +238,34 @@ def logs_view(app):
                              shape=ft.RoundedRectangleBorder(radius=R_BTN)),
     )
 
+    async def _send_telemetry(e):
+        send_btn.disabled = True
+        tel_status_txt.value = "در حال ارسال گزارش تشخیصی…"
+        app.page.update()
+        try:
+            import telemetry
+            result = await asyncio.to_thread(telemetry.flush)
+            if result.get("ok"):
+                app.snack("گزارش تشخیصی ارسال شد — "
+                          f"{fa_num(result.get('sent', 0))} رویداد")
+            else:
+                app.snack("ارسال نشد — " + (result.get("error") or "اینترنت را بررسی کن"))
+            _refresh_diagnostics()
+        except Exception:
+            applog.exception("ارسال گزارش تشخیصی ناموفق بود")
+            app.snack("ارسال گزارش ممکن نشد — جزئیات در لاگ ثبت شد")
+        finally:
+            send_btn.disabled = False
+            tel_status_txt.value = _tel_text()
+            app.page.update()
+
+    send_btn = ft.Button(
+        "ارسال گزارش تشخیصی", icon=ft.Icons.CLOUD_UPLOAD, height=40,
+        on_click=_send_telemetry,
+        style=ft.ButtonStyle(bgcolor=WHITE, color=INK,
+                             shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+    )
+
     header = ft.Row([
         back_button(lambda e: app.go("settings")),
         ft.Container(content=section_header(
@@ -236,9 +289,9 @@ def logs_view(app):
     # پس نوار دکمه‌ها جدا و ردیف اصلی با کمک flow ساخته می‌شود.
     info_row = flow(app, [
         ft.Container(content=ft.Column(
-            [diagnostics_txt, stats_txt, dir_txt, privacy_txt], spacing=3),
+            [diagnostics_txt, tel_status_txt, stats_txt, dir_txt, privacy_txt], spacing=3),
                      expand=True),
-        ft.Row([refresh_btn, self_check_btn, export_btn],
+        ft.Row([refresh_btn, self_check_btn, send_btn, export_btn],
                spacing=8, tight=True, wrap=True),
     ], spacing=13, row_kw={"vertical_alignment": ft.CrossAxisAlignment.CENTER})
 

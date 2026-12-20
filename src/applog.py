@@ -249,6 +249,22 @@ def _ensure() -> None:
     setup()
 
 
+def _telemetry():
+    """تلمتری را تنبل بارگذاری می‌کند؛ نبودش نباید لاگ را بشکند."""
+    try:
+        import telemetry
+        return telemetry
+    except Exception:
+        return None
+
+
+def _format_msg(msg, args) -> str:
+    try:
+        return (msg % args) if args else str(msg)
+    except Exception:
+        return str(msg)
+
+
 def _log(level: int, msg, args=()):
     try:
         _ensure()
@@ -258,6 +274,14 @@ def _log(level: int, msg, args=()):
     except Exception:
         # لاگ نباید مسیر اصلی برنامه را بشکند
         pass
+    if level >= logging.ERROR:
+        tel = _telemetry()
+        if tel is not None:
+            try:
+                tel.capture_message(_format_msg(msg, args), level="error",
+                                    extra={"view": _SESSION.get("view", "")})
+            except Exception:
+                pass
 
 
 def info(msg, *args):
@@ -289,6 +313,13 @@ def exception(msg, *args):
             logger.error(msg, *args, exc_info=True, stacklevel=2)
     except Exception:
         pass
+    tel = _telemetry()
+    if tel is not None:
+        try:
+            tel.capture_exception(context=_format_msg(msg, args),
+                                  extra={"view": _SESSION.get("view", "")})
+        except Exception:
+            pass
 
 
 def ui_interaction(view, event_name: str, control_name: str,
@@ -318,6 +349,13 @@ def ui_interaction(view, event_name: str, control_name: str,
             _UI_EVENT_COUNT += 1
         info("ui-interaction view=%s event=%s control=%s action=%s value=omitted",
              clean_view, clean_event, clean_control, clean_action or "unspecified")
+        tel = _telemetry()
+        if tel is not None:
+            tel.track("ui_interaction", {
+                "screen": clean_view, "event": clean_event,
+                "control": clean_control,
+                "action": clean_action or None,
+            })
     except Exception:
         pass
 
