@@ -64,6 +64,8 @@ jobs:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
       PYTHONDONTWRITEBYTECODE: '1'
+      # توکن تونل کلادفلر از Secrets مخزن؛ در پروفایل خصوصی EXE جاسازی می‌شود
+      ROZTASH_TUNNEL_SECRET: ${{ secrets.ROZTASH_TUNNEL_TOKEN }}
 
     steps:
       - name: Checkout
@@ -156,6 +158,13 @@ jobs:
       - name: Verify private profile auto-import with synthetic settings
         if: ${{ github.event_name == 'push' || inputs.run_checks }}
         run: python -B scripts/test_private_exe_install.py dist-single/RosetashHealthMonitoring.exe
+
+      - name: Materialize tunnel token for the private profile
+        if: ${{ env.ROZTASH_TUNNEL_SECRET != '' }}
+        shell: pwsh
+        run: |
+          Set-Content -Path private-deployment/rosetash-tunnel-token -Value $env.ROZTASH_TUNNEL_SECRET -NoNewline -Encoding ascii
+          Write-Host "Tunnel token staged: $((Get-Item private-deployment/rosetash-tunnel-token).Length) bytes"
 
       - name: Embed owner mail and tunnel settings from the private repo
         if: ${{ hashFiles('private-deployment/rosetash-remote.json') != '' }}

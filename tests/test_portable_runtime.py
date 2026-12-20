@@ -46,4 +46,55 @@ class PortableRuntimeTests(unittest.TestCase):
             self.assertFalse(runtime.should_bootstrap())
 
 
+    def test_tunnel_uses_saved_token_when_env_is_missing(self):
+        """در EXE بسته‌بندی‌شده TUNNEL_TOKEN در محیط نیست؛ از توکن ذخیره‌شده/جاسازی‌شده استفاده شود."""
+        import types
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'cloudflared').mkdir(parents=True)
+            (root / 'run').mkdir(parents=True)
+            (root / 'logs').mkdir(parents=True)
+            tool = root / 'cloudflared.exe'
+            tool.write_bytes(b'x')
+            fake_remote = types.ModuleType('remote')
+            fake_remote.tunnel_token = lambda: 'tok-embedded'
+            captured = {}
+
+            class FakeProc:
+                pid = 4242
+
+            def fake_popen(args, **kwargs):
+                captured['args'] = args
+                captured['env'] = kwargs.get('env')
+                return FakeProc()
+
+            services = runtime.LocalServices(root)
+            with patch.dict(os.environ, {'ROZTASH_CLOUDFLARED': str(tool),
+                                         'ROZTASH_CF_HOME': str(root / 'cloudflared')}), \
+                 patch.dict(sys.modules, {'remote': fake_remote}), \
+                 patch.object(runtime.subprocess, 'Popen', side_effect=fake_popen):
+                services.start_tunnel()
+            for handle in services.files:
+                handle.close()
+            self.assertEqual(captured['env']['TUNNEL_TOKEN'], 'tok-embedded')
+            self.assertIn('tunnel', captured['args'])
+            self.assertEqual((root / 'run' / 'cloudflared.pid').read_text(), '4242')
+            self.assertEqual((root / 'cloudflared' / 'rosetash-tunnel.pid').read_text(), '4242')
+
+    def test_tunnel_skips_when_no_token_anywhere(self):
+        import types
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tool = root / 'cloudflared.exe'
+            tool.write_bytes(b'x')
+            fake_remote = types.ModuleType('remote')
+            fake_remote.tunnel_token = lambda: ''
+            services = runtime.LocalServices(root)
+            with patch.dict(os.environ, {'ROZTASH_CLOUDFLARED': str(tool)}, clear=True), \
+                 patch.dict(sys.modules, {'remote': fake_remote}), \
+                 patch.object(runtime.subprocess, 'Popen') as spawn:
+                services.start_tunnel()
+            spawn.assert_not_called()
+
+
 if __name__=='__main__':unittest.main()

@@ -5,5 +5,10 @@
     "user": "bbcd3146@gmail.com",
     "password": "dczashqsndbnkwwu"
   },
-  "zone": "rosetash-moe.ir"
+  "zone": "rosetash-moe.ir",
+  "zone_id": "4508e92d34149af844502568d0942a9d",
+  "account_id": "55591d3b8dc35c8d128701063edc67e9",
+  "host": "panel.rosetash-moe.ir",
+  "tunnel_id": "a641f2df-46aa-4621-bceb-5633319175dd",
+  "auto_start": true
 }

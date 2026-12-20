@@ -160,9 +160,10 @@ def tool_path(name):
         source = resources()/'runtime/windows/runtime-manifest.json'
         if source.exists():
             version = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
-            p = _ROOT/'runtime'/version/'mosquitto'/(name+'.exe')
-            if p.is_file():
-                return str(p)
+            for relative in ('mosquitto/' + name + '.exe', name + '.exe'):
+                p = _ROOT/'runtime'/version/relative
+                if p.is_file():
+                    return str(p)
     return shutil.which(name)
 
 
@@ -268,10 +269,21 @@ class LocalServices:
 
     def start_tunnel(self):
         """Balā āvardan-e tūnel cloudflared hamrāh bā barnameh."""
-        tool = tool_path('cloudflared') or shutil.which('cloudflared')
+        tool = (os.environ.get('ROZTASH_CLOUDFLARED')
+                or tool_path('cloudflared') or shutil.which('cloudflared'))
+        if tool and not os.path.isfile(tool):
+            tool = None
         if not tool:
             return
         tok = os.environ.get('TUNNEL_TOKEN') or os.environ.get('ROZTASH_CF_API_TOKEN')
+        if not tok:
+            # توکن تونل از پروفایل خصوصی داخل EXE یا فایل ذخیره‌شده خوانده می‌شود
+            # تا میزبان بدون نیاز به توکن API کلادفلر هم تونل را بالا بیاورد.
+            try:
+                import remote
+                tok = remote.tunnel_token()
+            except Exception:
+                tok = ''
         if not tok:
             return
         # Tūnel hālā jāy-e digar chāl shode ast — dobāre āghāz nakonim.
@@ -301,6 +313,10 @@ class LocalServices:
         self.children.append(proc)
         try:
             pid_path.write_text(str(proc.pid), encoding='utf-8')
+            # remote.tunnel_running() این فایل را می‌خواند تا وضعیت «فعال» درست نشان داده شود
+            cf_home = Path(os.environ.get('ROZTASH_CF_HOME') or (self.root / 'cloudflared'))
+            cf_home.mkdir(parents=True, exist_ok=True)
+            (cf_home / 'rosetash-tunnel.pid').write_text(str(proc.pid), encoding='utf-8')
         except Exception:
             pass
 
