@@ -30,8 +30,9 @@
 #include "mqtt_link.h"
 #include "discovery.h"
 #include "broker_discovery_retry.h"
+#include "wifi_update.h"
 
-const char* kFwVersion = "0.6.7-multi-gateway";
+const char* kFwVersion = "0.7.0-wifi-update";
 
 // Per-slot tracking for round/attempt info (must be before first use in functions).
 struct SlotJob {
@@ -102,6 +103,25 @@ static BleCentral ble_manual;         // manual HR/SpO2 lane: own connection, no
 static BleCentral* scheduled_lanes[8] = {nullptr};  // up to 8 scheduled lanes (kBuildMaxConn - 1)
 static int num_scheduled_lanes = 0;
 static MqttLink mqtt;
+static roztash::WifiUpdateManager wifi_update;
+static bool ota_confirmed = false;
+
+// وضعیت پنل وب حالت آپدیت (JSON کوتاه؛ فقط همین چند فیلد).
+static String wifiStatusJson() {
+  String json = "{";
+  json += "\"version\":\"" + String(kFwVersion) + "\",";
+  json += "\"gw\":\"" + String(cfg.gw_id) + "\",";
+  json += "\"uptime_s\":" + String(millis() / 1000UL) + ",";
+  json += "\"heap_free\":" + String((unsigned)ESP.getFreeHeap()) + ",";
+  json += "\"eth_ip\":\"" + ETH.localIP().toString() + "\",";
+  json += "\"mqtt_online\":" + String(mqtt.online() ? "true" : "false");
+  json += "}";
+  return json;
+}
+
+static void wifiUpdateEvent(const char* type, const char* detail) {
+  mqtt.publishEvent(type, "", detail);
+}
 
 static uint32_t last_presence_ms = 0;
 static uint32_t last_status_ms = 0;
@@ -357,6 +377,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.printf("\n[gw] boot — fw %s\n", kFwVersion);
+  roztash::otaOnBoot();
 
   if (!configLoad(cfg)) {
     Serial.println("[gw] valid configuration required; use the app to provision this gateway");
@@ -365,6 +386,7 @@ void setup() {
   setupWatchdog();
 
   mqtt.begin(cfg, ble_scan, health_schedule);  // W5500 DHCP, then leased BLE policy
+  wifi_update.begin(cfg.gw_id, kFwVersion, wifiUpdateEvent, wifiStatusJson);
   normalBegin();
   Serial.println("[gw] ready");
 }
@@ -387,6 +409,19 @@ static void finishManualJob() {
 
 void loop() {
   mqtt.poll();
+  wifi_update.loop();
+  roztash::WifiUpdateCommand wifi_cmd;
+  if (mqtt.takeWifiUpdate(wifi_cmd)) {
+    if (!wifi_cmd.on) {
+      wifi_update.stop("cmd_off");
+    } else {
+      char ap_ssid[33];
+      if (wifi_cmd.ssid[0]) strlcpy(ap_ssid, wifi_cmd.ssid, sizeof ap_ssid);
+      else snprintf(ap_ssid, sizeof ap_ssid, "Rosetash-%.22s", cfg.gw_id);
+      if (!wifi_update.start(ap_ssid, wifi_cmd.password, wifi_cmd.duration_s))
+        mqtt.publishEvent("wifi_ap_error", "", "start_failed");
+    }
+  }
   drainSlotEvents();
   const uint32_t now = millis();
   const auto* active_diagnostic = mqtt.activeDiagnostic();
@@ -471,7 +506,7 @@ void loop() {
       break;
     }
   }
-  if (!any_scheduled_busy && !mqtt.diagnosticActive() &&
+  if (!any_scheduled_busy && !mqtt.diagnosticActive() && !wifi_update.active() &&
       health_schedule.openIfDue(mqtt.policy(), millis())) {
     current_round = health_schedule.generation();
     Serial.printf("[gw] health round %lu open\n", (unsigned long)current_round);
@@ -570,6 +605,10 @@ void loop() {
     mqtt.setGasDetected(readGasDetected());
     mqtt.publishStatus(kFwVersion, ETH.localIP().toString().c_str(),
                        ble_scan.sightingCount(), ble_scan.advCount());
+    if (!ota_confirmed && mqtt.online()) {
+      roztash::otaConfirm();
+      ota_confirmed = true;
+    }
   }
 
   esp_task_wdt_reset();

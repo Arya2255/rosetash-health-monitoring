@@ -66,6 +66,7 @@ if __package__:
     from . import gateway_diagnostics as diagnostic_policy
     from . import gateway_temp_measure as temp_measure_policy
     from . import multi_gateway_rounds as mg_rounds
+    from . import wifi_update as wifi_update_policy
 else:  # Direct script execution and legacy ``import bridge`` callers.
     from band_lease import LeaseTable
     import battery_alerts as battery_policy
@@ -75,6 +76,7 @@ else:  # Direct script execution and legacy ``import bridge`` callers.
     import gateway_diagnostics as diagnostic_policy
     import gateway_temp_measure as temp_measure_policy
     import multi_gateway_rounds as mg_rounds
+    import wifi_update as wifi_update_policy
 
 claim_battery = battery_policy.claim
 observe_battery = battery_policy.observe
@@ -2852,6 +2854,58 @@ def gateway_alarm(doc: dict) -> tuple[bool, str, dict]:
     return True, "", {"gw": gw, "state": state}
 
 
+def gateway_wifi_update(doc: dict) -> tuple[bool, str, dict]:
+    """حالت آپدیت وای‌فای: هات‌اسپات موقت + پنل وب OTA روی گیتوی.
+
+    state=on → ssid/رمز یک‌بارمصرف ساخته و در فرمان wifi_ap منتشر می‌شود؛
+    گیتوی تا duration_s ثانیه AP و پنل (192.168.4.1) را باز می‌کند.
+    state=off → همان AP را می‌بندد. رمز روی گیتوی ذخیره نمی‌شود.
+    """
+    actor = str((doc or {}).get("actor") or "").strip().lower()
+    if not actor or not can_manage_gateways(get_role(actor)):
+        return False, "forbidden", {}
+    gw = str((doc or {}).get("gw") or "").strip().lower()
+    if not wifi_update_policy.valid_gw(gw):
+        return False, "invalid gw", {}
+    state = str((doc or {}).get("state") or "on").strip().lower()
+    if state not in ("on", "off"):
+        return False, "invalid state", {}
+    with _lock:
+        row = db().execute("SELECT gw, label FROM gateway_registry WHERE gw=?", (gw,)).fetchone()
+    if row is None:
+        return False, "not found", {}
+    info = {"gw": gw, "state": state}
+    if state == "on":
+        try:
+            duration_s = wifi_update_policy.clamp_duration((doc or {}).get("duration_s"))
+        except ValueError:
+            return False, "invalid duration", {}
+        request_id = "wu-" + uuid.uuid4().hex[:16]
+        info.update({
+            "ssid": wifi_update_policy.ap_ssid(gw),
+            "password": wifi_update_policy.generate_password(),
+            "duration_s": duration_s,
+            "request_id": request_id,
+            "ip": wifi_update_policy.AP_IP,
+        })
+        command = wifi_update_policy.build_command(
+            "on", ssid=str(info["ssid"]), password=str(info["password"]),
+            duration_s=duration_s, request_id=request_id)
+    else:
+        command = wifi_update_policy.build_command("off")
+    try:
+        sent, detail = publish(
+            f"roztash/{gw}/cmd",
+            json.dumps(command, separators=(",", ":")), retained=False)
+    except Exception:
+        sent, detail = False, "publish failed"
+    if not sent:
+        log(f"wifi_ap {state} NOT sent gw={gw} by={actor}: {detail}")
+        return False, "publish failed", info
+    log(f"wifi_ap {state} requested gw={gw} by={actor}")
+    return True, "", info
+
+
 def _start_manual_bale(label: str, state: str, actor: str) -> None:
     """پیام اختیاری بله برای فرمان دستی آژیر (فقط وقتی کاربر تیک زده باشد)."""
     word = "روشن" if state == "on" else "خاموش"
@@ -3173,7 +3227,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path not in ("/api/command", "/api/measurements", "/api/alerts/ack",
                         "/api/gateways/diagnostics", "/api/gateways/measure",
-                        "/api/gateways/alarm",
+                        "/api/gateways/alarm", "/api/gateways/wifi_ap",
                         "/api/gateways/discover", "/api/employees", "/api/monitoring", "/api/monitoring/settings",
                         "/api/bands", "/api/catalogs", "/api/gateways", "/api/multi-gateway/settings"):
             self._send(404, {"ok": False, "error": "not found"})
@@ -3194,7 +3248,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path in ("/api/monitoring", "/api/monitoring/settings", "/api/measurements", "/api/multi-gateway/settings",
                     "/api/gateways/diagnostics", "/api/gateways/measure",
-                    "/api/gateways/alarm",
+                    "/api/gateways/alarm", "/api/gateways/wifi_ap",
                     "/api/alerts/ack", "/api/gateways/discover"):
             actor = verify_request("POST", self.path, body, self.headers)
             if not actor or doc.get("actor") != actor:
@@ -3208,6 +3262,12 @@ class Handler(BaseHTTPRequestHandler):
             ok, err, info = gateway_alarm(doc)
             code = 200 if ok else (403 if err == "forbidden" else
                    (404 if err == "not found" else 400))
+            self._send(code, {"ok": ok, "error": err or None, "info": info})
+        elif path == "/api/gateways/wifi_ap":
+            ok, err, info = gateway_wifi_update(doc)
+            code = 200 if ok else (403 if err == "forbidden" else
+                   (404 if err == "not found" else
+                    (503 if err == "publish failed" else 400)))
             self._send(code, {"ok": ok, "error": err or None, "info": info})
         elif path == "/api/gateways/measure":
             ok, err, info = gateway_temp_measure(doc)

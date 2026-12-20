@@ -72,6 +72,7 @@ from live import (  # noqa: E402,F401
     delete_gateway,
     discover_gateways,
     gateway_diagnostic,
+    gateway_wifi_update,
     live_available,
     live_bands,
     live_catalogs,

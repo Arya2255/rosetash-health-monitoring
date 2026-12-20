@@ -629,6 +629,60 @@ def gateway_diagnostic(*, actor: str, action: str, gw: str = "", mac: str = "",
     return False, _ERROR_FA.get(error if isinstance(error, str) else "", "آزمون گیت‌وی پذیرفته نشد")
 
 
+def gateway_wifi_update(gw: str, *, actor: str, state: str = "on",
+                        duration_s: int = 600) -> tuple[bool, dict | str]:
+    """روشن/خاموش کردن حالت آپدیت وای‌فای گیتوی (هات‌اسپات موقت + پنل وب OTA).
+
+    با state=on پل ssid/رمز یک‌بارمصرف می‌سازد و در info برمی‌گرداند؛ کاربر با
+    آن به وای‌فای گیتوی وصل و 192.168.4.1 را باز می‌کند.
+    """
+    if MODE == "0":
+        return False, "حالت زنده خاموش است"
+    path = "/api/gateways/wifi_ap"
+    actor = str(actor or "").strip().lower()
+    payload = {
+        "actor": actor,
+        "gw": str(gw or "").strip().lower(),
+        "state": str(state or "on").strip().lower(),
+    }
+    if payload["state"] == "on":
+        try:
+            payload["duration_s"] = int(duration_s)
+        except (TypeError, ValueError):
+            payload["duration_s"] = 600
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    try:
+        headers = {"Content-Type": "application/json", **sign_request("POST", path, body, actor)}
+        request = urllib.request.Request(BRIDGE + path, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(request, timeout=8.0) as response:
+            doc = json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            with exc:
+                doc = json.load(exc)
+        except (ValueError, OSError):
+            return False, "پل درخواست حالت آپدیت را رد کرد"
+    except (OSError, ValueError):
+        return False, "پل به درخواست حالت آپدیت پاسخ نداد"
+    if not isinstance(doc, dict):
+        return False, "پاسخ پل برای حالت آپدیت معتبر نیست"
+    if doc.get("ok") is True and isinstance(doc.get("info"), dict):
+        _cache["t"] = 0.0
+        return True, doc["info"]
+    error = doc.get("error")
+    if error == "forbidden":
+        return False, "حالت آپدیت وای‌فای فقط برای ادمین مجاز است"
+    if error == "unauthorized":
+        return False, _ERROR_FA["unauthorized"]
+    if error == "not found":
+        return False, "این گیت‌وی در دفتر پل تعریف نشده است"
+    if error == "publish failed":
+        return False, "فرمان به گیت‌وی نرسید؛ بروکر MQTT و اتصال پل را بررسی کنید"
+    if error == "invalid duration":
+        return False, "مدت آپدیت باید بین ۱ تا ۶۰ دقیقه باشد"
+    return False, _ERROR_FA.get(error if isinstance(error, str) else "", "حالت آپدیت پذیرفته نشد")
+
+
 def set_gateway_alarm(gw: str, state: str, *, actor: str, notify: bool = False) -> tuple[bool, str]:
     """روشن/خاموش کردن رلهٔ آژیر گیت‌وی (دستی، بدون نیاز به هشدار).
 

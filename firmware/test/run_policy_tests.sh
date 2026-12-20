@@ -44,3 +44,7 @@ compiler="${CXX:-c++}"
   -Ifirmware/gateway firmware/test/gateway_discovery_protocol_host_test.cpp \
   -o "$TMPDIR/gateway-discovery-protocol-host-test"
 "$TMPDIR/gateway-discovery-protocol-host-test"
+"$compiler" -std=c++17 -O2 -Wall -Wextra -Werror \
+  -Ifirmware/gateway -I"$json_include" firmware/test/wifi_update_host_test.cpp \
+  -o "$TMPDIR/wifi-update-host-test"
+"$TMPDIR/wifi-update-host-test"

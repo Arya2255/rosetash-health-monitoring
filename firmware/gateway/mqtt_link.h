@@ -27,6 +27,7 @@
 #include "alarm_command.h"
 #include "diagnostic_command.h"
 #include "temp_measure.h"
+#include "wifi_update_command.h"
 
 class PolicyNetworkClient : public NetworkClient {
  public:
@@ -63,6 +64,9 @@ class MqttLink {
   bool publishHealth(const BleCentral& ble);
   void publishVitals(const BleCentral& ble);
   void publishEvent(const char* type, const char* mac, const char* detail);
+  void publishEventDetail(const char* type, const char* detail) {
+    publishEvent(type, "", detail);
+  }
   // One attempt of a scheduled round: result is ok, fail or lost.
   void publishMeasureAttempt(const char* mac, uint32_t round, uint8_t attempt,
                              const char* result, const char* reason);
@@ -107,6 +111,7 @@ class MqttLink {
   bool takeAlarm(bool& on);
   void setAlarmState(bool on);
   void setGasDetected(bool detected);
+  bool takeWifiUpdate(roztash::WifiUpdateCommand& out);
 
  private:
   bool send(const char* topic, const char* payload, bool retained,
@@ -148,6 +153,8 @@ class MqttLink {
   bool alarm_pending_ = false;
   bool alarm_want_on_ = false;
   bool alarm_on_ = false;
+  roztash::WifiUpdateCommand wifi_update_cmd_{};
+  bool wifi_update_pending_ = false;
   bool gas_detected_ = false;
   bool sensor_valid_ = false;
   float sensor_temperature_ = 0.0f;
