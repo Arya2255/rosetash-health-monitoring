@@ -163,8 +163,8 @@ jobs:
         if: ${{ env.ROZTASH_TUNNEL_SECRET != '' }}
         shell: pwsh
         run: |
-          Set-Content -Path private-deployment/rosetash-tunnel-token -Value $env.ROZTASH_TUNNEL_SECRET -NoNewline -Encoding ascii
-          Write-Host "Tunnel token staged: $((Get-Item private-deployment/rosetash-tunnel-token).Length) bytes"
+          python -c "import os, pathlib; t=os.environ.get('ROZTASH_TUNNEL_SECRET','').strip(); p=pathlib.Path('private-deployment/rosetash-tunnel-token'); p.write_text(t, encoding='utf-8'); print('tunnel token staged:', p.stat().st_size, 'bytes; present:', bool(t))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Embed owner mail and tunnel settings from the private repo
         if: ${{ hashFiles('private-deployment/rosetash-remote.json') != '' }}
