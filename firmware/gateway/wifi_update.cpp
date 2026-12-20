@@ -175,7 +175,7 @@ void WifiUpdateManager::_emit(const char* type, const char* detail) {
 
 bool WifiUpdateManager::_authorized() {
   if (server_.authenticate(kAuthUser, password_)) return true;
-  server_.requestAuthentication(true);
+  server_.requestAuthentication(BASIC_AUTH);
   return false;
 }
 
