@@ -32,7 +32,7 @@
 #include "broker_discovery_retry.h"
 #include "wifi_update.h"
 
-const char* kFwVersion = "0.7.0-wifi-update";
+const char* kFwVersion = "0.7.1-wifi-update";
 
 // Per-slot tracking for round/attempt info (must be before first use in functions).
 struct SlotJob {
@@ -424,6 +424,26 @@ void loop() {
   }
   drainSlotEvents();
   const uint32_t now = millis();
+  // فرمان دما (DHT11) و آژیر (رله) — مستقل از GATT، مثل بقیهٔ فرمان‌ها.
+  // توجه: این بخش در ادغام شاخهٔ چند گیت‌وی جا افتاده بود و برگردانده شد.
+  roztash::TempMeasureCommand temp_command;
+  if (mqtt.takeTempMeasure(temp_command)) {
+    const int dht_state = readDht(now);
+    if (dht_state != 0) {
+      mqtt.setSensorReading(true, dht_temperature, dht_humidity);
+      mqtt.publishTempReading(temp_command.request_id, dht_temperature, dht_humidity);
+      mqtt.requestStatusPublish();
+    } else {
+      mqtt.publishTempReject(temp_command.request_id, "dht_read_failed");
+    }
+    mqtt.finishTempMeasure();
+  }
+  bool alarm_on = false;
+  if (mqtt.takeAlarm(alarm_on)) {
+    setAlarmRelay(alarm_on);
+    mqtt.setAlarmState(alarm_on);
+    mqtt.publishEvent(alarm_on ? "alarm_on" : "alarm_off", "", "");
+  }
   const auto* active_diagnostic = mqtt.activeDiagnostic();
   if (active_diagnostic &&
       active_diagnostic->action == roztash::DiagnosticAction::Scan &&
