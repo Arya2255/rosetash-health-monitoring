@@ -196,6 +196,34 @@ class RelayClientTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("گیت‌وی", msg)
 
+    def test_request_sends_a_custom_user_agent(self):
+        """کلادفلر (خطای ۱۰۱۰) کلاینت Python-urllib را می‌بندد؛ هویت ما باید برود."""
+        seen = {}
+
+        def fake_urlopen(request, timeout=0):  # noqa: ANN001, ARG001
+            seen["ua"] = request.get_header("User-agent")
+            seen["auth"] = request.get_header("Authorization")
+
+            class _Resp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def read(self):
+                    return b'{"ok": true}'
+
+            return _Resp()
+
+        with patch.object(relay_client, "_request", REAL_REQUEST), \
+             patch.object(relay_client.urllib.request, "urlopen", fake_urlopen):
+            ok, _doc, err = REAL_REQUEST("GET", "/api/health")
+        self.assertTrue(ok, err)
+        self.assertIn("RosetashHost/", seen.get("ua") or "")
+        self.assertNotIn("Python-urllib", seen.get("ua") or "")
+        self.assertTrue((seen.get("auth") or "").startswith("Bearer "))
+
     # ── نخ پس‌زمینه ──────────────────────────────────────────────────
     def test_worker_pushes_and_executes_commands(self):
         self.net.responses["/api/host/commands"] = (

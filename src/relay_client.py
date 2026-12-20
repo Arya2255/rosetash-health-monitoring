@@ -167,6 +167,9 @@ def _request(method: str, path: str, body=None, tok: str | None = None) -> tuple
     url = base + path
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     request = urllib.request.Request(url, data=data, method=method)
+    # بعضی زون‌های کلادفلر (خطای ۱۰۱۰) کلاینت‌های Python-urllib را می‌بندند؛
+    # پس یک هویت قابل‌شناسایی می‌فرستیم.
+    request.add_header("User-Agent", "RosetashHost/%s (relay-client)" % applog.app_version())
     request.add_header("Authorization", "Bearer " + use_token)
     request.add_header("Accept", "application/json")
     if data is not None:
