@@ -87,5 +87,16 @@ class TestEmailOtp(unittest.TestCase):
         self.assertFalse(success)
         self.assertIn("تنظیمات ایمیل ناقص است", error)
 
+    @patch("email_otp.config")
+    def test_unexpected_exception_becomes_a_readable_error(self, mock_config):
+        """هر خطای غیرمنتظره باید به پیام روشن تبدیل شود، نه استثنای بیرون‌زده."""
+        mock_config.side_effect = TypeError("boom")
+
+        success, error = email_otp.send_otp_email("user@example.com", "123456")
+
+        self.assertFalse(success)
+        self.assertIn("TypeError", error)
+        self.assertIn("boom", error)
+
 if __name__ == "__main__":
     unittest.main()

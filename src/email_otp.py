@@ -11,7 +11,7 @@ from email.mime.multipart import MIMEMultipart
 from remote import config
 
 
-def send_otp_email(to_email: str, code: str) -> tuple[bool, str]:
+def _send_otp_email_to(to_email: str, code: str) -> tuple[bool, str]:
     """ارسال کد OTP به ایمیل با بازتلاش امن."""
     cfg = config().get("smtp", {})
 
@@ -86,4 +86,20 @@ def send_otp_email(to_email: str, code: str) -> tuple[bool, str]:
 
             return False, f"خطا در ارسال ایمیل: {error_msg}"
         except Exception as e:
-            return False, "خطای غیرمنتظره در ارسال ایمیل."
+            return False, ("خطای غیرمنتظره در ارسال ایمیل: %s: %s"
+                           % (type(e).__name__, e))[:220]
+    return False, "خطا در ارسال ایمیل؛ دوباره تلاش کنید."
+
+
+def send_otp_email(to_email: str, code: str) -> tuple[bool, str]:
+    """ارسال کد OTP؛ هیچ خطایی بیرون نمی‌رود تا صفحهٔ ورود پیام روشن نشان دهد."""
+    try:
+        return _send_otp_email_to(to_email, code)
+    except Exception as exc:  # noqa: BLE001
+        try:
+            import applog
+            applog.exception("ارسال ایمیل کد ورود ناموفق بود")
+        except Exception:
+            pass
+        return False, ("خطای غیرمنتظره در ارسال ایمیل: %s: %s"
+                       % (type(exc).__name__, exc))[:220]

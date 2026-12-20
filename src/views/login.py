@@ -240,13 +240,15 @@ def login_view(app):
         _start_countdown()
         try:
             ok, err = await asyncio.to_thread(_send_email_otp, email, code)
-        except Exception:
-            ok, err = False, "ارسال ایمیل انجام نشد؛ دوباره تلاش کنید"
+        except Exception as exc:
+            applog.exception("ارسال ایمیل کد ورود ناموفق بود")
+            ok, err = False, f"ارسال ایمیل انجام نشد ({type(exc).__name__})"
         if not _countdown_is_active(generation):
             return
         if ok:
             _show_info(f"کد تأیید به {email} ارسال شد")
         else:
+            applog.warn("ارسال ایمیل کد ورود ناموفق — %s", err)
             _show_error(f"خطا در ارسال: {err}")
 
     def _start_countdown():
