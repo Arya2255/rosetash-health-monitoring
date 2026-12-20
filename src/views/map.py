@@ -283,6 +283,27 @@ def _entry_marker(W, H):
     return ft.Container(content=col, left=left, top=cy - 5)
 
 
+def _band_names(doc):
+    """نگاشت «مک ← نام کارکن» از فهرست کارکنان برای برچسب‌زدن مچ‌بندهای نقشه."""
+    names = {}
+    for emp in (doc or {}).get("employees") or []:
+        mac = str(emp.get("mac") or "").strip().lower()
+        name = str(emp.get("name") or "").strip()
+        if mac and name:
+            names[mac] = name
+    return names
+
+
+def _band_title(doc, mac, names=None):
+    """نام کارکنِ صاحب مچ‌بند؛ اگر ثبت‌نشده باشد «مچ‌بند ثبت‌نشده»."""
+    key = str(mac or "").strip().lower()
+    table = names if names is not None else _band_names(doc)
+    name = table.get(key)
+    if name:
+        return name
+    return f"مچ‌بند ثبت‌نشده ({mac})" if mac else "مچ‌بند ثبت‌نشده"
+
+
 def _worker_dots(W, H, doc=None, rows=None, fullscreen=False):
     """مچ‌بندهای در دید — زیر گیت‌وی جایگیری‌شده‌ای که دیده‌شان.
 
@@ -300,6 +321,7 @@ def _worker_dots(W, H, doc=None, rows=None, fullscreen=False):
         if not pos:
             return dots
         d = doc if doc is not None else (live_status() or {})
+        names = _band_names(d)
         for i, b in enumerate(d.get("bands") or []):
             g = pos.get(b.get("gw"))
             if not g:
@@ -331,9 +353,10 @@ def _worker_dots(W, H, doc=None, rows=None, fullscreen=False):
                             horizontal_alignment=ft.CrossAxisAlignment.CENTER)
             left = min(max(cx - _M_CHIP_W / 2, 2), W - _M_CHIP_W - 2)
             rssi_dbm = f"{fa_num(round(rssi))} dBm" if rssi is not None else "—"
+            who = _band_title(d, b.get("mac"), names)
             dots.append(ft.Container(
                 content=col, left=left, top=cy,
-                tooltip=f"{b.get('mac') or 'مچ‌بند'} — {g.get('label')} — "
+                tooltip=f"{who} — {g.get('label')} — "
                         f"آنتن {rssi_dbm} — {_rel(age)}",
             ))
     except Exception:
@@ -445,13 +468,14 @@ def _live_rows(d, watch, gw_rows=None):
     if not bands:
         rows.append(txt("مچ‌بندی در دید نیست — از گیت‌وی دور شده یا مچ‌بند همراه نیست.",
                         size=11, font=FONT, color=TEXT_MUTED))
+    names = _band_names(d)
     for b in bands:
         rssi = b.get("rssi")
         rssi_txt = f"{fa_num(round(rssi))}" if rssi is not None else "—"
         sub = (f"آنتن {rssi_txt} dBm — {_m_text(rssi)}"
                f" — {_rel(b.get('age_s'))}")
         rows.append(_device_row(_rssi_color(rssi),
-                                str(b.get("mac") or "مچ‌بند"), sub))
+                                _band_title(d, b.get("mac"), names), sub))
     if watch.get("weakest") is not None:
         mw = _approx_m(watch["weakest"])
         mw_txt = f"≈ {fa_num(max(1, round(mw)))} متر" if mw is not None else "—"

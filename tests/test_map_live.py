@@ -36,6 +36,9 @@ assert m._m_text(None) == "در دید", m._m_text(None)
 doc = {
     "ok": True,
     "gateways": [{"gw": "gw-test-1", "online": True, "fw": "0.1.5-vibrate"}],
+    "employees": [
+        {"mac": "f3:b6:d6:b7:47:d7", "name": "علی رضایی", "registered": True},
+    ],
     "bands": [
         {"mac": "f3:b6:d6:b7:47:d7", "gw": "gw-test-1", "rssi": -88,
          "age_s": 9.0, "seen_at": "S1"},
@@ -48,10 +51,21 @@ dots = m._worker_dots(500, 800, doc=doc, rows=[
      "x": 0.28, "y": 0.25},
 ])
 assert len(dots) == 1, len(dots)
-assert "f3:b6:d6:b7:47:d7" in dots[0].tooltip
+# روی نقشه به‌جای مک، نام کارکنِ صاحب مچ‌بند نشان داده می‌شود
+assert "علی رضایی" in dots[0].tooltip, dots[0].tooltip
+assert "f3:b6:d6:b7:47:d7" not in dots[0].tooltip, dots[0].tooltip
 assert "۸۸" in dots[0].tooltip
 assert dots[0].content.controls[0].bgcolor == m.WARN  # سیگنال زیر ۷۵- → نارنجی
 assert dots[0].content.controls[1].content.value == "≈ ۲ متر"
+
+# مچ‌بند ثبت‌نشده (به کسی تخصیص نشده) → «مچ‌بند ثبت‌نشده» با مک
+dots_unassigned = m._worker_dots(500, 800, doc={**doc, "employees": []}, rows=[
+    {"gw": "gw-test-1", "label": "سالن فیلتر ۱", "kind": "installed",
+     "x": 0.28, "y": 0.25},
+])
+assert len(dots_unassigned) == 1
+assert "ثبت‌نشده" in dots_unassigned[0].tooltip, dots_unassigned[0].tooltip
+assert "f3:b6:d6:b7:47:d7" in dots_unassigned[0].tooltip
 
 # ── ۳) ردیف‌های وضعیت زنده و آمار تست فاصله ──
 # Keep the rounded session maximum distinct from the current 2 m estimate.
@@ -83,6 +97,7 @@ for r in rows:
     walk(r, texts)
 joined = "\n".join(texts)
 assert "سالن فیلتر ۱" in joined, joined
+assert "علی رضایی" in joined, joined
 assert "-۸۸" in joined, joined
 assert "≈ ۲ متر" in joined, joined
 assert "دورترین تخمین این نشست" in joined, joined
