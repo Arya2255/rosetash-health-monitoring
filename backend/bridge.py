@@ -3370,12 +3370,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    db()  # Finish schema setup before either worker can access the connection.
     try:
         import telemetry
         telemetry.install("bridge", version=applog.app_version())
     except Exception:
         pass
-    db()  # Finish schema setup before either worker can access the connection.
     
     # Start discovery server for zero-config networking
     discovery_server = DiscoveryServer(MQTT_HOST, int(MQTT_PORT))

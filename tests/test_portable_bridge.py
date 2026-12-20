@@ -65,7 +65,8 @@ class PortableBridgeTests(unittest.TestCase):
                 patch.object(bridge.threading, "Thread", return_value=worker), \
                 patch.object(bridge, "Server"), patch.object(bridge, "log"):
             bridge.main()
-        self.assertEqual(events, ["db", "thread", "thread", "thread", "thread"])
+        # db first, then: telemetry flusher + discovery + subscriber + scan policy + multi-gateway
+        self.assertEqual(events, ["db", "thread", "thread", "thread", "thread", "thread"])
 
     def test_windows_children_have_no_console_and_posix_kwargs_stay_compatible(self):
         for platform in ("win32", "linux"):
