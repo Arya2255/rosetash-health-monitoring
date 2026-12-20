@@ -66,6 +66,24 @@ node --test test/
 
 تست‌ها Worker را مستقیم صدا می‌زنند و D1 را با `node:sqlite` شبیه‌سازی می‌کنند.
 
+## سمت میزبان
+
+`src/relay_client.py` (کلاینت + نخ پس‌زمینه) و `src/relay_state.py` (ساخت وضعیت
+از دادهٔ پل). در `src/main.py` وقتی روشن باشد شروع می‌شود:
+
+```
+ROZTASH_RELAY=1                     # روشن/خاموش
+ROZTASH_RELAY_URL=…                 # پیش‌فرض https://relay.rosetash-moe.ir
+ROZTASH_RELAY_TOKEN=…               # HOST_TOKEN (یا فایل rosetash-relay-token در پوشهٔ داده)
+ROZTASH_RELAY_PUSH_S=20             # فاصلهٔ ارسال وضعیت
+ROZTASH_RELAY_POLL_S=10             # فاصلهٔ پرس‌وجوی دستورها
+```
+
+یا از کارت «اپ اندروید و رلهٔ ابری» در **تنظیمات** (فقط ادمین اصلی): آدرس،
+توکن، سوئیچ اتصال، «تست اتصال» و «حذف توکن».
+دستورهای پشتیبانی‌شده روی میزبان: `send_otp` (ایمیل با SMTP خود برنامه)،
+`alarm_on`/`alarm_off` (رلهٔ آژیر گیت‌وی) و `ack_alert`.
+
 ## نکته‌ها
 
 - `HOST_TOKEN` فقط سمت میزبان و در Worker است؛ در اپ اندروید نیست.

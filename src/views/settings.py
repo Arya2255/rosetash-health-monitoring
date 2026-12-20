@@ -562,6 +562,100 @@ def settings_view(app):
             ], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         ], spacing=8), pad=18)
     
+    # ═══════════ اپ اندروید و رلهٔ ابری — فقط ادمین اصلی ═══════════
+    relay_card = None
+    if can_manage_remote(my_role):
+        import relay_client
+        import relay_state
+
+        relay_status = relay_client.status()
+        relay_url_field = ft.TextField(
+            label="آدرس رله", value=relay_status["url"], text_size=13,
+            autocorrect=False, expand=True,
+        )
+        relay_token_field = ft.TextField(
+            label="توکن رله (HOST_TOKEN)", text_size=13, password=True,
+            can_reveal_password=True, autocorrect=False,
+            enable_suggestions=False, expand=True,
+            hint_text="توکن را از سرور رله کپی کنید",
+        )
+        relay_enabled = ft.Switch(label="اتصال به رلهٔ ابری",
+                                  value=bool(relay_status["enabled"]))
+
+        def _relay_status_text():
+            st = relay_client.status()
+            parts = ["روشن" if st["enabled"] else "خاموش",
+                     "توکن ثبت شده" if st["token_set"] else "توکن ثبت نشده"]
+            if st["last_ok"]:
+                parts.append("آخرین ارسال موفق")
+            if st["last_error"]:
+                parts.append("خطا: " + str(st["last_error"])[:90])
+            parts.append(f"{st['pushed']} ارسال · {st['commands']} دستور")
+            return " · ".join(parts)
+
+        relay_status_txt = txt(_relay_status_text(), size=12, font=FONT, color=TEXT_MUTED)
+
+        def _relay_save(e=None):
+            raw_token = (relay_token_field.value or "").strip()
+            if raw_token:
+                tok_ok, tok_msg = relay_client.save_token(raw_token)
+                if not tok_ok:
+                    app.snack(tok_msg)
+                    return
+                relay_token_field.value = ""
+                app.snack(tok_msg)
+            cfg_ok, cfg_msg = relay_client.save_config(
+                relay_url_field.value or "", bool(relay_enabled.value))
+            app.snack(cfg_msg)
+            if cfg_ok:
+                if relay_enabled.value:
+                    relay_client.start_worker(relay_state.build_snapshot,
+                                              relay_state.admin_users)
+                else:
+                    relay_client.stop_worker()
+            app.render()
+
+        def _relay_test(e=None):
+            users_ok, users_msg = relay_client.sync_users(relay_state.admin_users())
+            if not users_ok:
+                app.snack(users_msg)
+                return
+            snap_ok, _msg = relay_client.push_state(snapshot=relay_state.build_snapshot())
+            app.snack("اتصال برقرار است — کاربران و وضعیت ارسال شد"
+                      if snap_ok else "کاربران ارسال شد ولی وضعیت نه")
+            relay_status_txt.value = _relay_status_text()
+            app.page.update()
+
+        def _relay_clear(e=None):
+            relay_client.clear_token()
+            app.snack("توکن رله حذف شد")
+            app.render()
+
+        relay_card = card(ft.Column([
+            txt("اپ اندروید و رلهٔ ابری", size=15, font=FONT_B, color=INK),
+            txt("وضعیت برنامه روی گوشی با رلهٔ کلادفلر همگام می‌شود و تونل لازم نیست؛ "
+                "دادهٔ کامل فقط روی همین رایانه می‌ماند.",
+                size=12, font=FONT, color=TEXT_MUTED),
+            relay_status_txt,
+            relay_url_field,
+            relay_token_field,
+            relay_enabled,
+            ft.Row([
+                ft.Button("ذخیرهٔ تنظیمات", icon=ft.Icons.SAVE, height=40,
+                          on_click=_relay_save,
+                          style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
+                                               shape=ft.RoundedRectangleBorder(radius=R_BTN))),
+                ft.OutlinedButton("تست اتصال", icon=ft.Icons.WIFI, height=40,
+                                  on_click=_relay_test,
+                                  style=ft.ButtonStyle(color=INK,
+                                                       shape=ft.RoundedRectangleBorder(radius=R_BTN))),
+                ft.OutlinedButton("حذف توکن", icon=ft.Icons.DELETE_OUTLINE, height=40,
+                                  on_click=_relay_clear,
+                                  style=ft.ButtonStyle(color="#B3261E",
+                                                       shape=ft.RoundedRectangleBorder(radius=R_BTN))),
+            ], wrap=True, spacing=8, run_spacing=8),
+        ], spacing=8), pad=18)
+
     # ═══════════ لاگ برنامه — فقط ادمین اصلی ═══════════
     if can_view_logs(my_role):
         logs_card = card(ft.Column([
@@ -601,7 +695,7 @@ def settings_view(app):
     ], spacing=8), pad=18)
 
     # ═══════════ چیدمان دوستونه — هر کارت با نام خودش، نه با ترتیب ═══════════
-    left_col = [c for c in (profile_card, admins_card, net_card, logs_card) if c is not None]
+    left_col = [c for c in (profile_card, admins_card, net_card, relay_card, logs_card) if c is not None]
     right_col = [c for c in (bale_card, backup_card, thresholds_card, about_card)
                  if c is not None]
 

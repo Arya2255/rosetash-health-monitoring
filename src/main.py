@@ -769,6 +769,14 @@ def run_app(web=False):
         telemetry.install("app", version=applog.app_version())
     except Exception:
         pass
+    # رلهٔ ابری (اپ اندروید): وضعیت را می‌فرستد و دستورها را برمی‌دارد
+    try:
+        import relay_client
+        import relay_state
+        relay_client.start_worker(relay_state.build_snapshot,
+                                  relay_state.admin_users)
+    except Exception:
+        applog.exception("راه‌اندازی رلهٔ ابری ناموفق بود")
     esp32_usb.start()
     applog.info("راه‌اندازی نقطهٔ ورود — حالت=%s — اجرا=%s",
                 "وب" if web else "دسکتاپ",
