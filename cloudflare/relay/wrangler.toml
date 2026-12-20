@@ -1,0 +1,14 @@
+name = "rozetash-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# پس از ساخت دیتابیس (wrangler d1 create rozetash-relay) شناسه را اینجا بگذارید
+[[d1_databases]]
+binding = "DB"
+database_name = "rozetash-relay"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[vars]
+RELAY_NAME = "rozetash-relay"
+# SESSION_TTL_S = 604800      (۷ روز)
+# HOST_ONLINE_WINDOW_S = 90   (اگر قلب میزبان قدیمی‌تر باشد: آفلاین)
