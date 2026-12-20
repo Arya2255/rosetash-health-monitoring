@@ -3,6 +3,18 @@
 «صندوق پستی» بین رایانهٔ کارخانه (میزبان) و اپ موبایل. بدون سرور، بدون تونل،
 داخل سقف مجانی کلادفلر.
 
+## وضعیت استقرار (۲۰۲۶-۱۲-۲۰)
+
+- Worker: `rozetash-relay` در حساب `Bbcd3146@gmail.com's Account`
+- آدرس اصلی: `https://relay.rosetash-moe.ir` (روت `relay.rosetash-moe.ir/*` روی زون
+  `rosetash-moe.ir`؛ رکورد AAAA/W→ proxy ساخته شده)
+- آدرس پشتیبان: `https://rozetash-relay.bbcd3146.workers.dev`
+- D1: `rozetash-relay` با شناسهٔ `f320aa84-88c5-475e-82d5-ef25329d3c44`؛ همهٔ جدول‌ها ساخته شدند
+- `HOST_TOKEN` به‌صورت secret binding روی Worker است و مقدارش **خارج از مخزن** در
+  `/opt/data/rosetash-host-token.txt` نگه داشته می‌شود (در مخزن عمومی نیست)
+- تست زنده روی نسخهٔ مستقر: users sync، state push، درخواست OTP (صف میزبان)،
+  verify و توکن، `/api/app/state`، صف دستور و برداشتن آن — همه موفق
+
 ## راه‌اندازی (یک بار)
 
 ```bash

@@ -2,11 +2,10 @@ name = "rozetash-relay"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-# پس از ساخت دیتابیس (wrangler d1 create rozetash-relay) شناسه را اینجا بگذارید
 [[d1_databases]]
 binding = "DB"
 database_name = "rozetash-relay"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "f320aa84-88c5-475e-82d5-ef25329d3c44"
 
 [vars]
 RELAY_NAME = "rozetash-relay"
