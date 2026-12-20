@@ -47,7 +47,6 @@ import signal
 import subprocess
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import applog
@@ -181,7 +180,8 @@ def _cfg_path() -> str:
 
 def _read_doc(path: str) -> dict:
     try:
-        with open(path, encoding="utf-8") as fh:
+        # utf-8-sig: فایل‌های ذخیره‌شده با BOM (ویندوز) هم خوانده شوند
+        with open(path, encoding="utf-8-sig") as fh:
             doc = json.load(fh)
         return doc if isinstance(doc, dict) else {}
     except Exception:
@@ -840,38 +840,41 @@ def setup(progress=None) -> tuple[bool, str]:
     return ok, msg
 
 
-def dns_route(cfg: dict, tid: str) -> tuple[bool, str]:
+def _register_dns_via_api(zone_id: str, host: str,
+                          tunnel_id: str) -> tuple[bool, str]:
     """رکورد CNAME آدرس پنل را به تونل وصل می‌کند، فقط با توکن API.
 
-    دستور cloudflared tunnel route dns به فایل cert.pem نیاز دارد که روی
-    این رایانه نیست؛ پس رکورد مستقیم از API ساخته یا به‌روز می‌شود.
+    دستور cloudflared tunnel route dns به cert.pem محلی نیاز دارد که روی این
+    رایانه نیست. برخلاف نسخهٔ قبلی، همهٔ رکوردهای آن نام فهرست می‌شوند تا
+    اگر رکورد غیر-CNAME (مثلاً A) باشد، برنامه بی‌صدا با خطای ۸۱۰۵۷ رد نشود.
     """
-    zone_id = cfg.get("zone_id") or ""
-    host = cfg.get("host") or ""
-    if not zone_id or not host or not tid:
+    if not zone_id or not host or not tunnel_id:
         return False, "شناسهٔ زون، آدرس یا تونل کامل نیست"
-    want = "%s.cfargotunnel.com" % tid
-    got, rows, err = _cf("/zones/%s/dns_records?type=CNAME&name=%s"
-                         % (zone_id, urllib.parse.quote(host)))
+    target = tunnel_id + ".cfargotunnel.com"
+    got, res, err = _cf("/zones/%s/dns_records?name=%s" % (zone_id, host))
     if not got:
-        return False, err or "خواندن رکورد DNS ناموفق بود"
-    record = next((r for r in (rows if isinstance(rows, list) else [])
-                   if r.get("name") == host), None)
-    if record and record.get("content") == want and record.get("proxied"):
-        applog.info("رکورد DNS پنل از قبل درست است")
-        return True, ""
-    body = {"type": "CNAME", "name": host, "content": want,
+        return False, "فهرست رکوردهای DNS گرفته نشد — %s" % err
+    rows = res if isinstance(res, list) else []
+    for row in rows:
+        if row.get("type") == "CNAME" and row.get("content") == target:
+            applog.info("رکورد DNS پنل از قبل درست است")
+            return True, "رکورد DNS از قبل درست است"
+    for row in rows:
+        if row.get("type") != "CNAME":
+            return False, ("روی %s رکورد %s دیگری هست — آن را در کلادفلر پاک کن "
+                           "و دوباره امتحان کن" % (host, row.get("type")))
+    body = {"type": "CNAME", "name": host, "content": target,
             "proxied": True, "ttl": 1}
-    if record:
-        got, _, err = _cf("/zones/%s/dns_records/%s" % (zone_id, record.get("id")),
+    if rows:
+        got, _, err = _cf("/zones/%s/dns_records/%s" % (zone_id, rows[0].get("id")),
                           "PUT", body)
     else:
         got, _, err = _cf("/zones/%s/dns_records" % zone_id, "POST", body)
     if not got:
         applog.error("ثبت رکورد DNS از API ناموفق — %s", err)
-        return False, err or "ثبت رکورد DNS ناموفق بود"
-    applog.info("رکورد DNS پنل از API ثبت شد")
-    return True, ""
+        return False, "ثبت رکورد DNS ناموفق بود — %s" % err
+    applog.info("رکورد DNS پنل از API ثبت شد — %s → %s", host, target)
+    return True, "رکورد DNS ثبت شد"
 
 
 def _setup_steps(note) -> tuple[bool, str]:
@@ -925,8 +928,9 @@ def _setup_steps(note) -> tuple[bool, str]:
         return True, ("راه‌اندازی انجام شد — برای باز شدن آدرس، اول ایمیل "
                       "ادمین را در همین صفحه اضافه کن")
     note("اتصال مسیر پنل به تونل")
-    dns_ok, dns_msg = dns_route(cfg, tid)
+    dns_ok, dns_msg = _register_dns_via_api(cfg["zone_id"], cfg["host"], tid)
     if not dns_ok:
+        applog.error("ثبت رکورد DNS ناموفق — %s", dns_msg)
         return True, "راه‌اندازی انجام شد ولی ثبت آدرس ناموفق بود — %s" % dns_msg
     note("بررسی پایانی")
     if not svc_ok:
