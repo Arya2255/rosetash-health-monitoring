@@ -31,6 +31,7 @@ import bridge  # noqa: E402
 import wifi_update  # noqa: E402
 
 ACTOR = admin_roles.DEFAULT_OWNER.lower()  # تنها نقشی که can_manage_gateways را دارد
+PW = "RozPass123"
 
 
 class PurePolicyTests(unittest.TestCase):
@@ -50,6 +51,11 @@ class PurePolicyTests(unittest.TestCase):
         for bad in (10, 30, 7200, "abc", True, 1.5):
             with self.assertRaises(ValueError):
                 wifi_update.clamp_duration(bad)
+
+    def test_valid_password(self):
+        self.assertTrue(wifi_update.valid_password("RozPass123"))
+        for bad in ("", "short", "has space1", "x" * 64, "رمزکاربر1"):
+            self.assertFalse(wifi_update.valid_password(bad))
 
     def test_build_command_on_and_off(self):
         on = wifi_update.build_command("on", ssid="Rosetash-gw-1", password="Ab12Cd34",
@@ -97,10 +103,10 @@ class BridgeGatewayWifiUpdateTests(unittest.TestCase):
 
     def test_on_builds_command_and_returns_credentials(self):
         ok, err, info = bridge.gateway_wifi_update(
-            {"actor": ACTOR, "gw": "gw-test-1", "state": "on", "duration_s": 300})
+            {"actor": ACTOR, "gw": "gw-test-1", "state": "on", "duration_s": 300, "password": PW})
         self.assertTrue(ok, err)
         self.assertEqual(info["ssid"], "Rosetash-gw-test-1")
-        self.assertEqual(len(info["password"]), 8)
+        self.assertNotIn("password", info)
         self.assertEqual(info["duration_s"], 300)
         self.assertEqual(info["ip"], "192.168.4.1")
         topic, cmd, retained = self.published[0]
@@ -109,7 +115,7 @@ class BridgeGatewayWifiUpdateTests(unittest.TestCase):
         self.assertEqual(cmd["action"], "wifi_ap")
         self.assertEqual(cmd["state"], "on")
         self.assertEqual(cmd["ssid"], info["ssid"])
-        self.assertEqual(cmd["password"], info["password"])
+        self.assertEqual(cmd["password"], PW)
         self.assertEqual(cmd["duration_s"], 300)
         self.assertEqual(cmd["request_id"], info["request_id"])
 
@@ -121,14 +127,23 @@ class BridgeGatewayWifiUpdateTests(unittest.TestCase):
 
     def test_invalid_duration(self):
         ok, err, _ = bridge.gateway_wifi_update(
-            {"actor": ACTOR, "gw": "gw-test-1", "state": "on", "duration_s": 5})
+            {"actor": ACTOR, "gw": "gw-test-1", "state": "on", "duration_s": 5,
+             "password": PW})
         self.assertFalse(ok)
         self.assertEqual(err, "invalid duration")
+
+    def test_missing_or_invalid_password_is_rejected(self):
+        for doc in ({"actor": ACTOR, "gw": "gw-test-1", "state": "on"},
+                    {"actor": ACTOR, "gw": "gw-test-1", "state": "on", "password": "short"},
+                    {"actor": ACTOR, "gw": "gw-test-1", "state": "on", "password": "has space1"}):
+            ok, err, _ = bridge.gateway_wifi_update(doc)
+            self.assertFalse(ok)
+            self.assertEqual(err, "invalid password")
 
     def test_publish_failure_is_reported(self):
         bridge.publish = lambda topic, payload, retained=False: (False, "broker down")
         ok, err, _ = bridge.gateway_wifi_update(
-            {"actor": ACTOR, "gw": "gw-test-1", "state": "on"})
+            {"actor": ACTOR, "gw": "gw-test-1", "state": "on", "password": PW})
         self.assertFalse(ok)
         self.assertEqual(err, "publish failed")
 

@@ -50,8 +50,16 @@ def ap_ssid(gw: str) -> str:
     return (SSID_PREFIX + str(gw or "").strip().lower())[:SSID_MAX]
 
 
+def valid_password(value: str) -> bool:
+    """رمز ثابت واردشده توسط کاربر: ۸..۶۳ نویسهٔ چاپی ASCII بدون فاصله."""
+    text = value or ""
+    if len(text) < 8 or len(text) > 63:
+        return False
+    return not any(ord(c) <= 0x20 or ord(c) > 0x7e for c in text)
+
+
 def generate_password(length: int = PASSWORD_LEN) -> str:
-    """رمز یک‌بارمصرف WPA2 (۸ تا ۶۳ کاراکتر چاپی ASCII بدون فاصله)."""
+    """رمز تصادفی (برای تست/ابزار) — جریان اصلی رمز ثابتِ واردشده توسط کاربر است."""
     length = max(8, min(63, int(length)))
     return "".join(secrets.choice(_ALPHABET) for _ in range(length))
 

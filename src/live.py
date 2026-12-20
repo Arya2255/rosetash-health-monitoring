@@ -629,6 +629,22 @@ def gateway_diagnostic(*, actor: str, action: str, gw: str = "", mac: str = "",
     return False, _ERROR_FA.get(error if isinstance(error, str) else "", "آزمون گیت‌وی پذیرفته نشد")
 
 
+def wifi_ap_password_status() -> str:
+    """وضعیت رمز حالت آپدیت وای‌فای («تنظیم شده» / «تنظیم نشده») — خود رمز هرگز."""
+    from secret_store import wifi_ap_password_status
+    return wifi_ap_password_status()
+
+
+def save_wifi_ap_password(value: str) -> tuple[bool, str]:
+    from secret_store import save_wifi_ap_password
+    return save_wifi_ap_password(value)
+
+
+def clear_wifi_ap_password() -> tuple[bool, str]:
+    from secret_store import clear_wifi_ap_password
+    return clear_wifi_ap_password()
+
+
 def gateway_wifi_update(gw: str, *, actor: str, state: str = "on",
                         duration_s: int = 600) -> tuple[bool, dict | str]:
     """روشن/خاموش کردن حالت آپدیت وای‌فای گیتوی (هات‌اسپات موقت + پنل وب OTA).
@@ -650,6 +666,12 @@ def gateway_wifi_update(gw: str, *, actor: str, state: str = "on",
             payload["duration_s"] = int(duration_s)
         except (TypeError, ValueError):
             payload["duration_s"] = 600
+        from secret_store import get_wifi_ap_password, valid_wifi_ap_password
+        password = get_wifi_ap_password()
+        if not valid_wifi_ap_password(password):
+            return False, ("رمز حالت آپدیت وای‌فای تنظیم نشده یا نامعتبر است — "
+                           "در «تنظیمات ← حالت آپدیت وای‌فای» واردش کنید")
+        payload["password"] = password
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     try:
         headers = {"Content-Type": "application/json", **sign_request("POST", path, body, actor)}

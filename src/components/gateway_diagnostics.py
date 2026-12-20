@@ -183,6 +183,10 @@ def gateway_diagnostics_card(app, rows, is_current):
         nonlocal busy
         if busy or not current() or not selector.value:
             return
+        if gateway_data.wifi_ap_password_status() != "تنظیم شده":
+            show("رمز حالت آپدیت وای‌فای تنظیم نشده — در «تنظیمات ← حالت آپدیت "
+                 "وای‌فای گیتوی‌ها» واردش کنید", True)
+            return
         busy = True
         set_busy(True)
         show("در حال روشن‌کردن هات‌اسپات آپدیت روی گیت‌وی…")
@@ -198,10 +202,11 @@ def gateway_diagnostics_card(app, rows, is_current):
                 return
             minutes = fa_num(round(int(info.get("duration_s") or 600) / 60))
             wifi_txt.value = (
-                f"هات‌اسپات «{info.get('ssid')}» با رمز {info.get('password')} روشن است "
-                f"(تا {minutes} دقیقه). با موبایل یا لپ‌تاپ به این وای‌فای وصل شوید و "
-                f"آدرس http://{info.get('ip', '192.168.4.1')} را در مرورگر باز کنید "
-                f"(نام کاربری admin، رمز همان رمز وای‌فای).")
+                f"هات‌اسپات «{info.get('ssid')}» روشن شد (تا {minutes} دقیقه). "
+                f"با موبایل یا لپ‌تاپ به این وای‌فای وصل شوید و "
+                f"آدرس http://{info.get('ip', '192.168.4.1')} را در مرورگر باز کنید؛ "
+                f"نام کاربری admin و رمز همان رمزی است که در «تنظیمات ← حالت آپدیت "
+                f"وای‌فای گیتوی‌ها» ذخیره کرده‌اید.")
             show("هات‌اسپات آپدیت روشن شد؛ بعد از آپلود OTA گیت‌وی خودش ری‌استارت می‌شود و AP بسته می‌شود")
         except Exception:
             if current():

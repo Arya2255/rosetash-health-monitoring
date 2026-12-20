@@ -19,6 +19,8 @@ from data import (
     can_manage_remote, can_view_logs, can_view_settings, get_role, list_admins,
     remove_admin, set_role, set_allowed_emails,
     get_admin_name, set_admin_name,
+    wifi_ap_password_status, save_wifi_ap_password,
+    clear_wifi_ap_password,
 )
 from remote import _home as cf_home
 from admin_roles import DEFAULT_OWNER, set_admin_bale, set_admin_login
@@ -353,6 +355,52 @@ def settings_view(app):
             txt("آخرین نسخهٔ پشتیبان: امروز ۲۳:۰۰ — موفق", size=12, font=FONT, color=TEXT_MUTED),
         ], spacing=8), pad=18)
         sections.append(backup_card)
+
+    # ── حالت آپدیت وای‌فای گیتوی‌ها — رمز ثابت AP ──
+    if can_manage_gateways(my_role):
+        wifi_pass_field = ft.TextField(
+            label="رمز حالت آپدیت وای‌فای گیتوی‌ها",
+            hint_text="۸ تا ۶۳ نویسه، بدون فاصله — رمز هات‌اسپات و ورود به پنل OTA",
+            text_size=13,
+            password=True,
+            can_reveal_password=True,
+            expand=True,
+            autocorrect=False,
+            enable_suggestions=False,
+        )
+
+        def _save_wifi_pass(e=None):
+            ok, msg = save_wifi_ap_password(wifi_pass_field.value or "")
+            if ok:
+                wifi_pass_field.value = ""
+            app.snack(msg)
+            app.render()
+
+        def _clear_wifi_pass(e=None):
+            ok, msg = clear_wifi_ap_password()
+            app.snack(msg)
+            app.render()
+
+        wifi_card = card(ft.Column([
+            txt("حالت آپدیت وای‌فای گیتوی‌ها (OTA)", size=15, font=FONT_B, color=INK),
+            txt("همین رمز ثابت، رمز هات‌اسپات گیتوی و رمز ورود به پنل OTA در آدرس "
+                "192.168.4.1 است. رمز فقط در این سیستم ذخیره می‌شود، در لاگ و مخزن "
+                "نمی‌رود و هنگام روشن‌کردن حالت آپدیت به گیتوی فرستاده می‌شود.",
+                size=12, font=FONT, color=TEXT_MUTED),
+            txt(f"وضعیت رمز فعلی: {wifi_ap_password_status()}", size=12, font=FONT_MED, color=INK),
+            wifi_pass_field,
+            ft.Row([
+                ft.Button("ذخیرهٔ رمز", icon=ft.Icons.SAVE_OUTLINED, height=40,
+                          style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
+                                               shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+                          on_click=_save_wifi_pass),
+                ft.OutlinedButton("حذف رمز", icon=ft.Icons.DELETE_OUTLINE, height=40,
+                                  style=ft.ButtonStyle(color=INK,
+                                                       shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+                                  on_click=_clear_wifi_pass),
+            ], spacing=8),
+        ], spacing=8), pad=18)
+        sections.append(wifi_card)
 
     sections.append(alert_thresholds_card(app))
 

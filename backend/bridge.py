@@ -2880,16 +2880,19 @@ def gateway_wifi_update(doc: dict) -> tuple[bool, str, dict]:
             duration_s = wifi_update_policy.clamp_duration((doc or {}).get("duration_s"))
         except ValueError:
             return False, "invalid duration", {}
+        password = str((doc or {}).get("password") or "")
+        if not wifi_update_policy.valid_password(password):
+            return False, "invalid password", {}
         request_id = "wu-" + uuid.uuid4().hex[:16]
         info.update({
             "ssid": wifi_update_policy.ap_ssid(gw),
-            "password": wifi_update_policy.generate_password(),
             "duration_s": duration_s,
             "request_id": request_id,
             "ip": wifi_update_policy.AP_IP,
+            "password_set": True,
         })
         command = wifi_update_policy.build_command(
-            "on", ssid=str(info["ssid"]), password=str(info["password"]),
+            "on", ssid=str(info["ssid"]), password=password,
             duration_s=duration_s, request_id=request_id)
     else:
         command = wifi_update_policy.build_command("off")

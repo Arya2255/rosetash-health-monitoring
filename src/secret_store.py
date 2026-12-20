@@ -89,3 +89,77 @@ def clear_bale_token() -> tuple[bool, str]:
     except OSError:
         return False, "حذف توکن انجام نشد"
     return True, "توکن بله حذف شد"
+
+
+# ── رمز حالت آپدیت وای‌فای گیتوی‌ها ───────────────────────────────────────────
+# رمز ثابت هات‌اسپات AP (۸..۶۳ نویسهٔ چاپی، بدون فاصله). منبع:
+#   ۱) متغیر محیطی ROZTASH_WIFI_AP_PASSWORD
+#   ۲) فایل رمزشدهٔ ویندوز (DPAPI) یا فایل با دسترسی ۰۶۰۰ در پوشهٔ دادهٔ کاربر
+# این رمز در هیچ لاگ/تلمتری/مخزن نوشته نمی‌شود و فقط در بدنهٔ درخواست امضاشده
+# به پل می‌رسد تا در فرمان MQTT قرار بگیرد.
+WIFI_AP_ENV = "ROZTASH_WIFI_AP_PASSWORD"
+_WIFI_FILE = "secrets/wifi_update_password.bin"
+_WIFI_MIN = 8
+_WIFI_MAX = 63
+
+
+def valid_wifi_ap_password(value: str) -> bool:
+    text = value or ""
+    if len(text) < _WIFI_MIN or len(text) > _WIFI_MAX:
+        return False
+    return not any(ord(c) <= 0x20 or ord(c) > 0x7e for c in text)
+
+
+def _wifi_path():
+    return config_file(_WIFI_FILE)
+
+
+def _wifi_plain_path():
+    return config_file("secrets/wifi_update_password.txt")
+
+
+def get_wifi_ap_password() -> str:
+    """رمز را برمی‌گرداند؛ مقدار خالی یعنی تنظیم نشده. هرگز لاگ نشود."""
+    env = (os.environ.get(WIFI_AP_ENV) or "").strip()
+    if env:
+        return env
+    try:
+        return _dpapi(_wifi_path().read_bytes(), protect=False).decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        pass
+    try:
+        return _wifi_plain_path().read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def wifi_ap_password_status() -> str:
+    """فقط وضعیت؛ خود رمز هرگز نمایش داده نمی‌شود."""
+    return "تنظیم شده" if get_wifi_ap_password() else "تنظیم نشده"
+
+
+def save_wifi_ap_password(value: str) -> tuple[bool, str]:
+    text = value or ""
+    if not valid_wifi_ap_password(text):
+        return False, "رمز باید ۸ تا ۶۳ نویسهٔ چاپی باشد و فاصله نداشته باشد"
+    try:
+        blob = _dpapi(text.encode("utf-8"), protect=True)
+        path = _wifi_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(blob)
+    except OSError:
+        # غیر ویندوز (توسعه/تست): فایل ساده با دسترسی ۰۶۰۰
+        path = _wifi_plain_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            os.chmod(path, 0o600)
+        except OSError:
+            return False, "ذخیرهٔ رمز در این سیستم ممکن نیست"
+    return True, "رمز حالت آپدیت وای‌فای ذخیره شد"
+
+
+def clear_wifi_ap_password() -> tuple[bool, str]:
+    _wifi_path().unlink(missing_ok=True)
+    _wifi_plain_path().unlink(missing_ok=True)
+    return True, "رمز حالت آپدیت وای‌فای حذف شد"
