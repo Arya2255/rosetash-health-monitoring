@@ -34,11 +34,12 @@ import re
 import socket
 import sys
 import threading
+import time
 import zipfile
 from datetime import datetime
 
 APP_NAME = "rosetash-health-monitoring"
-VERSION_FALLBACK = "0.8.44"
+VERSION_FALLBACK = "0.8.45"
 
 LOG_PREFIX = "app-"
 MAX_BYTES = 256 * 1024      # سقف حجم هر فایل سشن
@@ -217,6 +218,22 @@ def _ensure() -> None:
     setup()
 
 
+def _telemetry():
+    """تلمتری را تنبل بارگذاری می‌کند؛ نبودش نباید لاگ را بشکند."""
+    try:
+        import telemetry
+        return telemetry
+    except Exception:
+        return None
+
+
+def _format_msg(msg, args) -> str:
+    try:
+        return (msg % args) if args else str(msg)
+    except Exception:
+        return str(msg)
+
+
 def _log(level: int, msg, args=()):
     try:
         _ensure()
@@ -257,6 +274,13 @@ def exception(msg, *args):
             logger.error(msg, *args, exc_info=True, stacklevel=2)
     except Exception:
         pass
+    tel = _telemetry()
+    if tel is not None:
+        try:
+            tel.capture_exception(context=_format_msg(msg, args),
+                                  extra={"view": _SESSION.get("view", "")})
+        except Exception:
+            pass
 
 
 _EVENT_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
@@ -317,8 +341,34 @@ def ui_interaction(view, event_name: str, control_name: str,
         shown = "-" if value is None else str(value).replace("\r", "\\r").replace("\n", "\\n")
         info("ui-interaction view=%s event=%s control=%s action=%s value=[%s]",
              clean_view, clean_event, clean_control, clean_action or "unspecified", shown)
+        tel = _telemetry()
+        if tel is not None:
+            try:
+                # مقدار فرم (value) هرگز به تلمتری نمی‌رود؛ فقط صفحه/کنترل/رخداد.
+                # رویدادهای تغییر (on_change) با فاصلهٔ ۲ ثانیه محدود می‌شوند.
+                with _TEL_UI_LOCK:
+                    now = time.monotonic()
+                    key = (clean_view, clean_control)
+                    if clean_event == "on_change":
+                        if now - _TEL_UI_TIMES.get(key, 0.0) < 2.0:
+                            return
+                        _TEL_UI_TIMES[key] = now
+                        if len(_TEL_UI_TIMES) > 512:
+                            _TEL_UI_TIMES.clear()
+                    else:
+                        _TEL_UI_TIMES[key] = now
+                    tel.track("ui_interaction", {
+                        "screen": clean_view, "event": clean_event,
+                        "control": clean_control, "action": clean_action or None,
+                    })
+            except Exception:
+                pass
     except Exception:
         pass
+
+
+_TEL_UI_TIMES = {}
+_TEL_UI_LOCK = threading.Lock()
 
 
 def ui_event_count() -> int:

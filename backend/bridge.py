@@ -216,6 +216,13 @@ def log(msg: str) -> None:
             pass
     except (OSError, ValueError):
         pass
+    low = str(msg).lower()
+    if any(word in low for word in ("error", "fail", "traceback", "exception", "timeout")):
+        try:
+            import telemetry
+            telemetry.capture_message(line, level="error", extra={"component": "bridge"})
+        except Exception:
+            pass
 
 
 def db() -> sqlite3.Connection:
@@ -2823,10 +2830,22 @@ def publish(topic: str, payload: str, retained: bool = False) -> tuple[bool, str
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=5, **_child_process_options())
         if p.returncode == 0:
-            return True, "sent"
-        return False, (p.stderr or p.stdout or "mosquitto_pub failed").strip()[:200]
+            ok, err = True, "sent"
+        else:
+            ok, err = False, (p.stderr or p.stdout or "mosquitto_pub failed").strip()[:200]
     except Exception as exc:  # noqa: BLE001 — هر خطای اجرا به پاسخ برمی‌گردد
-        return False, repr(exc)[:200]
+        ok, err = False, repr(exc)[:200]
+    try:
+        import telemetry
+        parts = topic.split("/")
+        shape = ("roztash/<gw>/" + parts[2]) if len(parts) >= 3 and parts[0] == "roztash" else topic[:60]
+        props = {"topic": shape, "ok": ok, "retained": bool(retained)}
+        if not ok:
+            props["error"] = err[:160]
+        telemetry.track("bridge_mqtt_publish", props)
+    except Exception:
+        pass
+    return ok, err
 
 
 def _gateway_caps(payload) -> dict:
@@ -3352,6 +3371,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+        try:
+            if (getattr(self, "command", "") or "").upper() in ("POST", "PUT", "DELETE", "PATCH"):
+                import telemetry
+                telemetry.track("bridge_http_write", {
+                    "method": self.command.upper(),
+                    "path": (self.path or "").split("?", 1)[0][:120],
+                    "status": int(code), "ok": 200 <= int(code) < 300})
+        except Exception:
+            pass
 
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
@@ -3551,6 +3579,11 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     db()  # Finish schema setup before either worker can access the connection.
+    try:
+        import telemetry
+        telemetry.install("bridge", version=applog.app_version())
+    except Exception:
+        pass
     
     # Start discovery server for zero-config networking
     discovery_server = DiscoveryServer(MQTT_HOST, int(MQTT_PORT))
