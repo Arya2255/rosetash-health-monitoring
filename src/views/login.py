@@ -60,9 +60,9 @@ def _send_email_otp(email: str, code: str):
     """ارسال کد OTP به ایمیل."""
     ok, err = send_otp_email(email, code)
     if ok:
-        print(f"✓ کد تأیید به {email} ارسال شد")
+        applog.info("کد تأیید ورود به %s ارسال شد", email)
     else:
-        print(f"✗ ارسال ایمیل ناموفق: {err}")
+        applog.warn("ارسال ایمیل ناموفق برای %s: %s", email, err)
     return ok, err
 
 

@@ -11,6 +11,14 @@ from email.mime.multipart import MIMEMultipart
 from remote import config
 
 
+def _say(message: str) -> None:
+    """چاپ در کنسول؛ اگر کنسول نبود یا کدپیجش فارسی/نماد را نپذیرفت، خطا ندهد."""
+    try:
+        print(message)
+    except Exception:
+        pass
+
+
 def _send_otp_email_to(to_email: str, code: str) -> tuple[bool, str]:
     """ارسال کد OTP به ایمیل با بازتلاش امن."""
     cfg = config().get("smtp", {})
@@ -22,7 +30,7 @@ def _send_otp_email_to(to_email: str, code: str) -> tuple[bool, str]:
 
     if not password or password == "APP_PASSWORD":
         if os.environ.get("ROZTASH_OTP_CONSOLE_DEBUG", "").lower() in ("1", "true", "yes"):
-            print(f"[LOCAL OTP TEST ONLY] {code}")
+            _say(f"[LOCAL OTP TEST ONLY] {code}")
         return False, "تنظیمات ایمیل ناقص است (لطفاً پسورد را تنظیم کنید)."
 
     msg = MIMEMultipart("alternative")
@@ -73,7 +81,7 @@ def _send_otp_email_to(to_email: str, code: str) -> tuple[bool, str]:
 
         except (smtplib.SMTPException, ssl.SSLError, ConnectionError, OSError) as e:
             error_msg = str(e)
-            print(f"DEBUG: caught exception: {error_msg}")
+            _say(f"DEBUG: caught exception: {error_msg}")
             if attempt < max_retries - 1:
                 time.sleep(1)  # Simple backoff
                 continue

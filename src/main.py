@@ -759,8 +759,20 @@ def main(page: ft.Page):
         page.update()
 
 
+def _harden_stdio() -> None:
+    """روی کنسول‌های غیر UTF-8 (کدپیج ویندوز) چاپ فارسی و نمادها خطا ندهد."""
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        try:
+            if stream is not None and hasattr(stream, "reconfigure"):
+                stream.reconfigure(errors="backslashreplace")
+        except Exception:
+            pass
+
+
 def run_app(web=False):
     """Run the desktop UI, or a loopback web server via ``--web``."""
+    _harden_stdio()
     assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
     applog.setup()
     applog.install_hooks()
