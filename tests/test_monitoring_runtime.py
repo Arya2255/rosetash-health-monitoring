@@ -176,6 +176,22 @@ class MonitoringHTTPTests(IsolatedBridge):
                          "scan_paused": False, "weekly_schedule": {}, "actor": ACTOR})[0], 200)
         self.assertTrue(self.request("/api/employees")[1]["employees"][0]["scan_paused"])
 
+    def test_map_refresh_setting_default_validation_and_persistence(self):
+        path = "/api/monitoring/settings"
+        self.assertEqual(self.request(path)[1]["map_refresh_s"], 2)
+        self.assertEqual(self.request(path, {"actor": ACTOR, "map_refresh_s": 15})[0], 401)
+        with patch.object(bridge, "get_role", return_value="owner"):
+            for value in (True, "10", 10.5, 0, 301, None):
+                with self.subTest(value=value):
+                    self.assertEqual(
+                        self.request(path, {"actor": ACTOR, "map_refresh_s": value}, ACTOR)[0], 400)
+            self.assertEqual(
+                self.request(path, {"actor": ACTOR, "map_refresh_s": 15}, ACTOR)[0], 200)
+        self.assertEqual(self.request(path)[1]["map_refresh_s"], 15)
+        self.close_db()
+        self.assertEqual(self.request(path)[1]["map_refresh_s"], 15)
+        self.assertEqual(self.request(path)[1]["health_interval_s"], 600)
+
     def test_health_interval_default_permissions_validation_and_persistence(self):
         path = "/api/monitoring/settings"
         self.assertEqual(self.request(path)[1]["health_interval_s"], 600)

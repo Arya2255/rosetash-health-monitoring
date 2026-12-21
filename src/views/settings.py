@@ -428,6 +428,56 @@ def settings_view(app):
             size=11, font=FONT, color=TEXT_MUTED),
     ], spacing=10), pad=18)
 
+    # ── به‌روزرسانی نقشه — فاصلهٔ نمایش را کاربر تعیین می‌کند ──
+    _map_refresh_now = int(_now.get("map_refresh_s") or 2)
+    map_refresh_f = ft.TextField(
+        label="فاصلهٔ به‌روزرسانی نقشه (ثانیه)",
+        value=str(_map_refresh_now), width=220, text_size=13,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        input_filter=ft.NumbersOnlyInputFilter(),
+        disabled=not _can_edit, data="settings:map-refresh")
+    map_refresh_msg = txt("", size=11, font=FONT, color=TEXT_MUTED)
+
+    def _save_map_refresh(e):
+        raw = str(map_refresh_f.value or "").strip().translate(_DIGITS)
+        if not raw.isascii() or not raw.isdigit() or not 1 <= int(raw) <= 300:
+            map_refresh_msg.value = "عدد باید بین ۱ تا ۳۰۰ ثانیه باشد"
+            map_refresh_msg.color = BRAND_RED
+            app.page.update()
+            return
+        ok, err = save_monitoring_settings({
+            "actor": app.state.get("admin_email", ""),
+            "map_refresh_s": int(raw),
+        })
+        if ok:
+            map_refresh_msg.value = ("ذخیره شد؛ نقشه از همین حالا با این فاصله "
+                                     "به‌روز می‌شود.")
+            map_refresh_msg.color = TEXT_MUTED
+            app.snack("فاصلهٔ به‌روزرسانی نقشه ذخیره شد")
+        else:
+            map_refresh_msg.value = err or "ذخیره نشد"
+            map_refresh_msg.color = BRAND_RED
+        app.page.update()
+
+    map_refresh_card = card(ft.Column([
+        txt("به‌روزرسانی نقشه", size=15, font=FONT_B, color=INK),
+        txt("گیت‌وی‌ها هر ۱۰ ثانیه مچ‌بندهای اطراف را می‌فرستند و پل ذخیره می‌کند؛ "
+            "این عدد فقط فاصلهٔ تازه‌سازی نمایش روی نقشه است (۱ تا ۳۰۰ ثانیه).",
+            size=11, font=FONT, color=TEXT_MUTED),
+        ft.Row([
+            map_refresh_f,
+            ft.Button(
+                "ذخیرهٔ فاصلهٔ نقشه", height=40, disabled=not _can_edit,
+                on_click=_save_map_refresh,
+                style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
+                                     shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+            ),
+        ], spacing=10, wrap=True),
+        map_refresh_msg,
+        txt("" if _can_edit else "فقط مدیرانی که پایش را مدیریت می‌کنند می‌توانند تغییر دهند",
+            size=11, font=FONT, color=TEXT_MUTED),
+    ], spacing=10), pad=18)
+
     # ═══════════ دسترسی از اینترنت — فقط ادمین اصلی ═══════════
     if can_manage_remote(my_role):
         rs = remote_status() or {}
@@ -602,7 +652,8 @@ def settings_view(app):
 
     # ═══════════ چیدمان دوستونه — هر کارت با نام خودش، نه با ترتیب ═══════════
     left_col = [c for c in (profile_card, admins_card, net_card, logs_card) if c is not None]
-    right_col = [c for c in (bale_card, backup_card, thresholds_card, about_card)
+    right_col = [c for c in (bale_card, backup_card, thresholds_card,
+                             map_refresh_card, about_card)
                  if c is not None]
 
     return ft.Column([

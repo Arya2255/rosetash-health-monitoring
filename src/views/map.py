@@ -29,7 +29,7 @@ from theme import (
 )
 from data import (
     MAP_ENTRANCE, MAP_GATEWAYS, MAP_IMAGE, MAP_IMAGE_H, MAP_IMAGE_W,
-    live_status, save_gateway, can_edit_map,
+    live_status, save_gateway, can_edit_map, monitoring_settings,
 )
 from layout import is_phone, page_w
 from components.common import card, section_header
@@ -676,16 +676,33 @@ def map_view(app):
     doc = live_status()
     _apply(doc)
 
+    def _refresh_seconds() -> float:
+        """فاصلهٔ نمایش به‌روزرسانی نقشه از تنظیمات (۱ تا ۳۰۰ ثانیه؛ پیش‌فرض ۲)."""
+        try:
+            value = (monitoring_settings() or {}).get("map_refresh_s")
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                value = float(value)
+                if 1 <= value <= 300:
+                    return value
+        except Exception:
+            pass
+        return 2.0
+
     async def _loop():
+        next_due = 0.0
         while state.get("view") == "map" and state.get("map_gen") == gen:
-            try:
-                # در حالت چیدن رفرش خودکار خاموش است تا زیر دست کاربر عوض نشود
-                if not edit and not dragging["on"]:
+            now = time.monotonic()
+            # در حالت چیدن رفرش خودکار خاموش است تا زیر دست کاربر عوض نشود
+            if not edit and not dragging["on"] and now >= next_due:
+                try:
                     _apply(live_status())
                     app.page.update()
-            except Exception:
-                return
-            await asyncio.sleep(2)
+                except Exception:
+                    return
+                # فاصله هر بار از تنظیمات خوانده می‌شود تا تغییرش در صفحهٔ
+                # تنظیمات بدون بستن نقشه اثر کند.
+                next_due = now + _refresh_seconds()
+            await asyncio.sleep(1)
 
     if hasattr(app.page, "run_task"):
         app.page.run_task(_loop)

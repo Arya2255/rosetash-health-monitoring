@@ -922,10 +922,27 @@ def upsert_employee(doc: dict) -> tuple[bool, str]:
     return True, ""
 
 
+MAP_REFRESH_DEFAULT_S = 2
+MAP_REFRESH_MIN_S = 1
+MAP_REFRESH_MAX_S = 300
+
+
+def _map_refresh_s(c: sqlite3.Connection) -> int:
+    """فاصلهٔ نمایش به‌روزرسانی نقشه (ثانیه) — تنظیم کاربر، پیش‌فرض ۲."""
+    row = c.execute("SELECT value FROM monitoring_settings WHERE key='map_refresh_s'").fetchone()
+    value = MAP_REFRESH_DEFAULT_S
+    if row is not None:
+        try:
+            value = int(float(row["value"]))
+        except (TypeError, ValueError):
+            value = MAP_REFRESH_DEFAULT_S
+    return max(MAP_REFRESH_MIN_S, min(MAP_REFRESH_MAX_S, value))
+
+
 def _monitoring_settings(c: sqlite3.Connection) -> dict:
     row = c.execute("SELECT * FROM monitoring_settings WHERE key='health_interval_s'").fetchone()
-    return {"health_interval_s": int(row["value"]), "updated_by": row["updated_by"],
-            "updated_at": row["updated_at"]}
+    return {"health_interval_s": int(row["value"]), "map_refresh_s": _map_refresh_s(c),
+            "updated_by": row["updated_by"], "updated_at": row["updated_at"]}
 
 
 def monitoring_settings() -> dict:
@@ -978,11 +995,16 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
         return False, "forbidden"
     has_interval = "health_interval_s" in doc
     has_thresholds = "thresholds" in doc
-    if not has_interval and not has_thresholds:
+    has_map_refresh = "map_refresh_s" in doc
+    if not has_interval and not has_thresholds and not has_map_refresh:
         return False, "invalid health interval"
     interval = doc.get("health_interval_s")
     if has_interval and (type(interval) is not int or not 60 <= interval <= 86400):
         return False, "invalid health interval"
+    map_refresh = doc.get("map_refresh_s")
+    if has_map_refresh and (type(map_refresh) is not int
+                            or not MAP_REFRESH_MIN_S <= map_refresh <= MAP_REFRESH_MAX_S):
+        return False, "invalid map refresh"
     values = {}
     if has_thresholds:
         ok, err, values = _check_thresholds(doc.get("thresholds"))
@@ -993,6 +1015,13 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
         if has_interval:
             c.execute("UPDATE monitoring_settings SET value=?,updated_by=?,updated_at=? "
                       "WHERE key='health_interval_s'", (str(interval), actor, time.time()))
+        if has_map_refresh:
+            c.execute("INSERT INTO monitoring_settings(key,value,updated_by,updated_at) "
+                      "VALUES('map_refresh_s',?,?,?) ON CONFLICT(key) DO UPDATE SET "
+                      "value=excluded.value,updated_by=excluded.updated_by,"
+                      "updated_at=excluded.updated_at",
+                      (str(map_refresh), actor, time.time()))
+            log(f"map refresh set to {map_refresh}s by {actor}")
         for key, value in values.items():
             c.execute("INSERT INTO monitoring_settings(key,value,updated_by,updated_at) "
                       "VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,"
