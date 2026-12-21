@@ -44,6 +44,20 @@ st, issues = bridge._employee_status(True, FAILED, None, None, attempt={"attempt
 check("measure_fail" in issues, "تلاش ۲ ناموفق: measure_fail باید باشد")
 check(st == "warn", f"تلاش ۲ ناموفق: وضعیت warn باشد (گرفته: {st})")
 
+# ۲-ب) سقف تلاش قابل تنظیم از تنظیمات: تا پیش از رسیدن به سقف، فقط اطلاع
+st, issues = bridge._employee_status(True, FAILED, None, None,
+                                     attempt={"attempt": 2, "result": "fail"}, max_attempts=3)
+check("measure_retry" in issues and "measure_fail" not in issues,
+      "تلاش ۲ از ۳: فقط measure_retry (اطلاعی)")
+st, issues = bridge._employee_status(True, FAILED, None, None,
+                                     attempt={"attempt": 3, "result": "fail"}, max_attempts=3)
+check("measure_fail" in issues and "measure_retry" not in issues,
+      "تلاش ۳ از ۳: measure_fail (شکست نهایی)")
+st, issues = bridge._employee_status(True, FAILED, None, None,
+                                     attempt={"attempt": 1, "result": "fail"}, max_attempts=1)
+check("measure_fail" in issues and "measure_retry" not in issues,
+      "سقف ۱: شکست تلاش اول نهایی است")
+
 # ۳) بدون اطلاع تلاش (مسیر دستی قدیمی): همان رفتار قبلی، measure_fail
 st, issues = bridge._employee_status(True, FAILED, None, None, attempt=None)
 check("measure_fail" in issues, "بدون تلاش: measure_fail باید باشد (رفتار قبلی)")

@@ -29,7 +29,7 @@
 #include "discovery.h"
 #include "broker_discovery_retry.h"
 
-const char* kFwVersion = "0.5.8-manual-reason";
+const char* kFwVersion = "0.5.9-measure-attempts";
 
 // ── سیم‌بندی ──
 // W5500 از پین‌های ۹ تا ۱۳ استفاده می‌کند. سه ماژول زیر روی پین‌های آزاد:
@@ -171,12 +171,14 @@ static void resumeScheduledScan() {
   mqtt.publishEvent("scan_resumed", "", "manual_done");
 }
 
-// Scheduled-round attempts (main loop only). Each band gets up to two attempts
-// in a round. A failed first attempt is retried at once; a failed second attempt
+// Scheduled-round attempts (main loop only). Each band gets up to
+// `policy.measure_attempts` attempts in a round (تنظیم از برنامه، پیش‌فرض ۲).
+// A failed attempt below the limit is retried at once; the last failed attempt
 // is final and moves the band to the front of the next round.
 static roztash::PolicyMac health_retry_mac{};
 static bool health_retry_pending = false;
-static roztash::PolicyMac health_job_mac{};
+static uint8_t health_retry_attempt = 2;  // شمارهٔ تلاش بعدیِ در انتظار
+static roztash::PolicyMac health_job_mac {};
 static uint8_t health_job_attempt = 0;  // 0 = the running job is not a round attempt
 static uint32_t health_job_round = 0;
 
@@ -194,17 +196,22 @@ static const char* failReasonText(BleCentral::Fail fail) {
 static void scheduledAttemptFailed(const roztash::PolicyMac& mac, uint32_t round,
                                    uint8_t attempt, const char* reason) {
   mqtt.publishMeasureAttempt(mac.data(), round, attempt, "fail", reason);
-  if (attempt == 1) {
+  const uint32_t limit = mqtt.policy().policy().measure_attempts;
+  const uint8_t max_attempts = (limit < 1) ? 1 : (limit > roztash::kMaxMeasureAttempts)
+                                 ? uint8_t(roztash::kMaxMeasureAttempts) : uint8_t(limit);
+  if (attempt < max_attempts && health_schedule.active()) {
     health_retry_mac = mac;
     health_retry_pending = true;
-    Serial.printf("[round %lu] attempt 1 failed (%s); retrying once\n",
-                  (unsigned long)round, reason);
+    health_retry_attempt = uint8_t(attempt + 1);
+    Serial.printf("[round %lu] attempt %u failed (%s); retrying (%u/%u)\n",
+                  (unsigned long)round, (unsigned)attempt, reason,
+                  (unsigned)health_retry_attempt, (unsigned)max_attempts);
     return;
   }
   health_schedule.markFailed(mac);
   mqtt.publishEvent("measure_fail", mac.data(), reason);
-  Serial.printf("[round %lu] attempt 2 failed (%s); band carried to next round\n",
-                (unsigned long)round, reason);
+  Serial.printf("[round %lu] attempt %u failed (%s); band carried to next round\n",
+                (unsigned long)round, (unsigned)attempt, reason);
 }
 
 static void pickNextBand() {
@@ -216,7 +223,8 @@ static void pickNextBand() {
   if (health_retry_pending) {
     mac = health_retry_mac;
     health_retry_pending = false;
-    attempt = 2;
+    attempt = health_retry_attempt > 1 ? health_retry_attempt : 2;
+    health_retry_attempt = 2;
   } else if (!health_schedule.next(mqtt.policy(), now, mac)) {
     return;
   }
@@ -467,7 +475,10 @@ void loop() {
   }
 
   // A retry only makes sense inside the round that scheduled it.
-  if (!health_schedule.active()) health_retry_pending = false;
+  if (!health_schedule.active()) {
+    health_retry_pending = false;
+    health_retry_attempt = 2;
+  }
   if (!ble.healthBusy()) {
     if (ble.jobFinished()) {
       if (ble.wasVibrate()) {

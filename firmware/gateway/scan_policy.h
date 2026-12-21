@@ -12,6 +12,8 @@ constexpr size_t kMaxPolicyMacs = 256;
 constexpr size_t kMaxManualPolicyMacs = 16;
 constexpr uint32_t kDefaultHealthIntervalS = 600;
 constexpr uint32_t kMaxHealthIntervalS = 86400;
+constexpr uint32_t kDefaultMeasureAttempts = 2;  // تلاش اول + یک تلاش دوباره
+constexpr uint32_t kMaxMeasureAttempts = 5;
 constexpr uint32_t kSightingFreshMs = 60000;
 using PolicyMac = std::array<char, 18>;
 
@@ -26,6 +28,8 @@ struct ScanPolicy {
   size_t manual_count = 0;
   uint32_t health_interval_s = kDefaultHealthIntervalS;
   uint32_t lease_s = 0;
+  // بیشترین تعداد تلاش گیت‌وی برای یک مچ‌بند در یک نوبت (۱ = بدون تلاش دوباره).
+  uint8_t measure_attempts = kDefaultMeasureAttempts;
 };
 
 inline bool canonicalMac(const char* mac) {
@@ -60,6 +64,7 @@ class PolicyState {
     policy_.active_count = policy_.health_count = policy_.emergency_count = 0;
     policy_.manual_count = 0;
     policy_.lease_s = 0;
+    policy_.measure_attempts = kDefaultMeasureAttempts;
   }
   bool ready(uint32_t now) const {
     return ready_ && uint32_t(now - received_ms_) < policy_.lease_s * 1000UL;

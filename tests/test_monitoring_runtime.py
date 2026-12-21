@@ -192,6 +192,35 @@ class MonitoringHTTPTests(IsolatedBridge):
         self.assertEqual(self.request(path)[1]["map_refresh_s"], 15)
         self.assertEqual(self.request(path)[1]["health_interval_s"], 600)
 
+    def test_measure_attempts_setting_default_validation_policy_and_publish(self):
+        path = "/api/monitoring/settings"
+        self.assertEqual(self.request(path)[1]["measure_attempts"], 2)
+        self.assertEqual(self.request(path, {"actor": ACTOR, "measure_attempts": 3})[0], 401)
+        with patch.object(bridge, "get_role", return_value="owner"):
+            for value in (True, "3", 3.0, 0, 6, None):
+                with self.subTest(value=value):
+                    self.assertEqual(
+                        self.request(path, {"actor": ACTOR, "measure_attempts": value}, ACTOR)[0],
+                        400)
+            self.assertEqual(
+                self.request(path, {"actor": ACTOR, "measure_attempts": 3}, ACTOR)[0], 200)
+        self.assertEqual(self.request(path)[1]["measure_attempts"], 3)
+        self.assertEqual(bridge.employee_scan_policy()["measure_attempts"], 3)
+        self.close_db()
+        self.assertEqual(self.request(path)[1]["measure_attempts"], 3)
+        # سیاست اسکنِ منتشرشده برای گیت‌وی‌ها هم همین تعداد تلاش را دارد
+        self.employee()
+        self.gateway("gw-a", 0.2, 0.3)
+        with patch.object(bridge, "publish", return_value=(True, "ok")) as pub:
+            bridge._scan_policy_cleared.clear()
+            bridge.publish_scan_policies()
+        sent = []
+        for call in pub.call_args_list:
+            topic, payload = call.args[0], call.args[1]
+            if topic.endswith("/scan-policy") and payload:
+                sent.append(json.loads(payload))
+        self.assertTrue(sent and all(p.get("measure_attempts") == 3 for p in sent), sent)
+
     def test_health_interval_default_permissions_validation_and_persistence(self):
         path = "/api/monitoring/settings"
         self.assertEqual(self.request(path)[1]["health_interval_s"], 600)

@@ -46,6 +46,15 @@ inline bool parseScanPolicy(const char* data, size_t size, ScanPolicy& out,
   if (!doc["health_interval_s"].is<uint32_t>()) return false;
   const uint32_t interval = doc["health_interval_s"].as<uint32_t>();
   if (interval < 1 || interval > kMaxHealthIntervalS) return false;
+  // تعداد تلاش در هر نوبت — اختیاری (سیاست‌های قدیمی بدون این کلید: پیش‌فرض ۲).
+  error = "measure_attempts";
+  uint32_t attempts = kDefaultMeasureAttempts;
+  if (doc["measure_attempts"].is<uint32_t>()) {
+    attempts = doc["measure_attempts"].as<uint32_t>();
+    if (attempts < 1 || attempts > kMaxMeasureAttempts) return false;
+  } else if (!doc["measure_attempts"].isNull()) {
+    return false;
+  }
   error = "generated_at";
   // Metadata only: lease lifetime is measured from local monotonic receipt.
   if (!doc["generated_at"].is<double>()) return false;
@@ -88,6 +97,7 @@ inline bool parseScanPolicy(const char* data, size_t size, ScanPolicy& out,
     if (!containsMac(out.active.data(), out.active_count, out.manual[i].data())) return false;
   out.lease_s = lease;
   out.health_interval_s = interval;
+  out.measure_attempts = uint8_t(attempts);
   error = nullptr;
   return true;
 }

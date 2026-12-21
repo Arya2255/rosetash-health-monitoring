@@ -38,9 +38,11 @@ static void lease_lifecycle() {
 }
 
 static std::string wire(const std::string& active, const std::string& health,
-                        const std::string& interval = "600", const std::string& lease = "90") {
+                        const std::string& interval = "600", const std::string& lease = "90",
+                        const std::string& attempts = "") {
   return "{\"v\":1,\"active_macs\":" + active + ",\"health_macs\":" + health +
          ",\"health_interval_s\":" + interval + ",\"lease_s\":" + lease +
+         (attempts.empty() ? std::string() : ",\"measure_attempts\":" + attempts) +
          ",\"generated_at\":1700000000}";
 }
 static void parser_boundaries() {
@@ -72,6 +74,16 @@ static void parser_boundaries() {
     assert(!parse(wire(one, one, "600", bad)));
   assert(parse(wire(one, one, "1", "1")));
   assert(parse(wire(one, one, "86400", "90")));
+  // measure_attempts: اختیاری (نبودنش = پیش‌فرض ۲)، فقط عدد صحیح ۱ تا ۵
+  assert(parse(wire(one, one)) && p.measure_attempts == roztash::kDefaultMeasureAttempts);
+  assert(parse(wire(one, one, "600", "90", "1")) && p.measure_attempts == 1);
+  assert(parse(wire(one, one, "600", "90", "3")) && p.measure_attempts == 3);
+  assert(parse(wire(one, one, "600", "90", "5")) && p.measure_attempts == 5);
+  for (const auto& bad : {"0", "6", "-1", "1.5", "true", "\"2\"", "[]"})
+    assert(!parse(wire(one, one, "600", "90", bad)));
+  // null مثل نبودن کلید: پیش‌فرض
+  assert(parse(wire(one, one, "600", "90", "null")) &&
+         p.measure_attempts == roztash::kDefaultMeasureAttempts);
   std::string all = "[";
   for (int i = 0; i < 256; ++i) {
     char mac[32]; std::snprintf(mac, sizeof mac, "\"aa:bb:cc:dd:ee:%02x\"", i);

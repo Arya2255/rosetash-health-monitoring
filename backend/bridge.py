@@ -939,9 +939,27 @@ def _map_refresh_s(c: sqlite3.Connection) -> int:
     return max(MAP_REFRESH_MIN_S, min(MAP_REFRESH_MAX_S, value))
 
 
+MEASURE_ATTEMPTS_DEFAULT = 2
+MEASURE_ATTEMPTS_MIN = 1
+MEASURE_ATTEMPTS_MAX = 5
+
+
+def _measure_attempts(c: sqlite3.Connection) -> int:
+    """بیشترین تعداد تلاش گیت‌وی برای یک مچ‌بند در یک نوبت (پیش‌فرض ۲)."""
+    row = c.execute("SELECT value FROM monitoring_settings WHERE key='measure_attempts'").fetchone()
+    value = MEASURE_ATTEMPTS_DEFAULT
+    if row is not None:
+        try:
+            value = int(float(row["value"]))
+        except (TypeError, ValueError):
+            value = MEASURE_ATTEMPTS_DEFAULT
+    return max(MEASURE_ATTEMPTS_MIN, min(MEASURE_ATTEMPTS_MAX, value))
+
+
 def _monitoring_settings(c: sqlite3.Connection) -> dict:
     row = c.execute("SELECT * FROM monitoring_settings WHERE key='health_interval_s'").fetchone()
     return {"health_interval_s": int(row["value"]), "map_refresh_s": _map_refresh_s(c),
+            "measure_attempts": _measure_attempts(c),
             "updated_by": row["updated_by"], "updated_at": row["updated_at"]}
 
 
@@ -996,7 +1014,8 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
     has_interval = "health_interval_s" in doc
     has_thresholds = "thresholds" in doc
     has_map_refresh = "map_refresh_s" in doc
-    if not has_interval and not has_thresholds and not has_map_refresh:
+    has_attempts = "measure_attempts" in doc
+    if not has_interval and not has_thresholds and not has_map_refresh and not has_attempts:
         return False, "invalid health interval"
     interval = doc.get("health_interval_s")
     if has_interval and (type(interval) is not int or not 60 <= interval <= 86400):
@@ -1005,6 +1024,10 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
     if has_map_refresh and (type(map_refresh) is not int
                             or not MAP_REFRESH_MIN_S <= map_refresh <= MAP_REFRESH_MAX_S):
         return False, "invalid map refresh"
+    attempts = doc.get("measure_attempts")
+    if has_attempts and (type(attempts) is not int
+                         or not MEASURE_ATTEMPTS_MIN <= attempts <= MEASURE_ATTEMPTS_MAX):
+        return False, "invalid measure attempts"
     values = {}
     if has_thresholds:
         ok, err, values = _check_thresholds(doc.get("thresholds"))
@@ -1022,6 +1045,13 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
                       "updated_at=excluded.updated_at",
                       (str(map_refresh), actor, time.time()))
             log(f"map refresh set to {map_refresh}s by {actor}")
+        if has_attempts:
+            c.execute("INSERT INTO monitoring_settings(key,value,updated_by,updated_at) "
+                      "VALUES('measure_attempts',?,?,?) ON CONFLICT(key) DO UPDATE SET "
+                      "value=excluded.value,updated_by=excluded.updated_by,"
+                      "updated_at=excluded.updated_at",
+                      (str(attempts), actor, time.time()))
+            log(f"measure attempts set to {attempts} by {actor}")
         for key, value in values.items():
             c.execute("INSERT INTO monitoring_settings(key,value,updated_by,updated_at) "
                       "VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,"
@@ -1143,12 +1173,15 @@ def employee_scan_policy(now: float | None = None) -> dict:
             for gw in ([known] if known else installed):
                 if gw in manual_by_gateway:
                     manual_by_gateway[gw].append(mac)
-        interval = _monitoring_settings(c)["health_interval_s"]
+        settings = _monitoring_settings(c)
+        interval = settings["health_interval_s"]
+        attempts = settings["measure_attempts"]
     return {"v": 1, "active_macs": active, "health_macs": health_active,
             "health_by_gateway": health_by_gateway,
             "manual_by_gateway": manual_by_gateway, "manual_macs": manual_macs,
             "emergency_macs": emergency_macs,
-            "health_interval_s": interval, "generated_at": now, "lease_s": lease,
+            "health_interval_s": interval, "measure_attempts": attempts,
+            "generated_at": now, "lease_s": lease,
             "next_transition_at": transition, "error": error, "allow_unassigned": False}
 
 
@@ -2030,7 +2063,7 @@ _INFO_ISSUES = {"measure_retry"}
 def _employee_status(present: bool, health: dict | None, vitals: dict | None,
                      th: dict | None = None, *, prior: dict | None = None,
                      no_data: bool = False, gateway_silent: bool = False,
-                     attempt: dict | None = None):
+                     attempt: dict | None = None, max_attempts: int = 2):
     """وضعیت کارکن از دادهٔ واقعی — (status، فهرست کدهای مشکل).
 
     off = مچ‌بند در دید هیچ گیت‌ویی نیست؛ warn/danger از ضربان، اکسیژن،
@@ -2041,7 +2074,8 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
     وضعیت اضطراری همیشه قرمز می‌ماند، فقط برچسب تأیید نشده می‌گیرد.
     باتری از battery_alerts می‌آید و منطق تأیید جدا ندارد.
     no_data / gateway_silent: بی‌داده، یا بی‌ارتباط (گیت‌وی گزارش نداده).
-    attempt = آخرین تلاش {attempt, result}: تلاش ۱ ناموفق فقط اطلاع است.
+    attempt = آخرین تلاش {attempt, result}: تلاش ناموفقِ پیش از رسیدن به
+    سقف تلاش‌ها (max_attempts) فقط اطلاع است.
     """
     th = th or THRESHOLD_DEFAULTS
     issues: list[str] = []
@@ -2050,10 +2084,13 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
     elif no_data:
         issues.append("no_data")
     if attempt:
-        if attempt.get("attempt") == 1 and attempt.get("result") == "fail":
-            issues.append("measure_retry")
-        elif attempt.get("result") == "lost":
+        result = attempt.get("result")
+        number = attempt.get("attempt")
+        if result == "lost":
             issues.append("measure_lost")
+        elif (result == "fail" and isinstance(number, int)
+              and 1 <= number < max_attempts):
+            issues.append("measure_retry")
     if not present:
         alarms = [i for i in issues if i not in _INFO_ISSUES]
         return ("warn" if alarms else "off"), issues
@@ -2083,8 +2120,10 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
     if (health and health.get("state") == "done"
             and health.get("wearing") is False):
         issues.append("not_wearing")
-    # تلاش ۱ ناموفق فقط اطلاع است؛ هشدار measure_fail فقط برای شکست نهایی (تلاش ۲).
-    retrying = bool(attempt and attempt.get("attempt") == 1 and attempt.get("result") == "fail")
+    # تلاش ناموفق تا رسیدن به سقف فقط اطلاع است؛ هشدار measure_fail فقط برای شکست نهایی.
+    retrying = bool(attempt and attempt.get("result") == "fail"
+                    and isinstance(attempt.get("attempt"), int)
+                    and 1 <= attempt["attempt"] < max_attempts)
     if (health and health.get("state") != "done" and not retrying
             and str(health.get("fail") or "none") != "none"):
         issues.append("measure_fail")
@@ -2182,6 +2221,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     reg = {r["mac"]: r for r in c.execute("SELECT * FROM employees")}
     breg = {r["mac"]: r for r in c.execute("SELECT mac, label FROM band_registry")}
     thresholds = _thresholds(c)
+    max_attempts = _measure_attempts(c)
     last_map = _last_presence_map(c)
     seen = _fresh_bands(c, now)
     zones = _gateway_zone_map(c)
@@ -2256,7 +2296,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             attempt_info = {"attempt": ae_doc.get("attempt"), "result": ae_doc.get("result")}
         status, issues = _employee_status(present, health, vitals, thresholds, prior=prior,
                                           no_data=no_data, gateway_silent=gateway_silent,
-                                          attempt=attempt_info)
+                                          attempt=attempt_info, max_attempts=max_attempts)
         last = _last_presence_view(last_map.get(mac), now)
         attempt = attempts.get(mac)
         if (active and attempt is not None and attempt["kind"] == "measure_unavailable"
@@ -2509,7 +2549,8 @@ def publish_scan_policies() -> dict[str, str]:
             # Re-evaluate after slow I/O and between gateways: never renew an old shift.
             policy = employee_scan_policy()
             payload = {key: policy[key] for key in
-                       ("v", "active_macs", "emergency_macs", "health_interval_s", "lease_s", "generated_at")}
+                       ("v", "active_macs", "emergency_macs", "health_interval_s",
+                        "measure_attempts", "lease_s", "generated_at")}
             payload["health_macs"] = policy["health_by_gateway"].get(gw, [])
             payload["manual_macs"] = policy["manual_by_gateway"].get(gw, [])
             try:

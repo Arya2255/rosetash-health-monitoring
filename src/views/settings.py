@@ -478,6 +478,57 @@ def settings_view(app):
             size=11, font=FONT, color=TEXT_MUTED),
     ], spacing=10), pad=18)
 
+    # ── تعداد تلاش اندازه‌گیری — تنظیم دستی ──
+    _attempts_now = int(_now.get("measure_attempts") or 2)
+    measure_attempts_f = ft.TextField(
+        label="تعداد تلاش اندازه‌گیری در هر نوبت",
+        value=str(_attempts_now), width=220, text_size=13,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        input_filter=ft.NumbersOnlyInputFilter(),
+        disabled=not _can_edit, data="settings:measure-attempts")
+    measure_attempts_msg = txt("", size=11, font=FONT, color=TEXT_MUTED)
+
+    def _save_measure_attempts(e):
+        raw = str(measure_attempts_f.value or "").strip().translate(_DIGITS)
+        if not raw.isascii() or not raw.isdigit() or not 1 <= int(raw) <= 5:
+            measure_attempts_msg.value = "عدد باید بین ۱ تا ۵ باشد"
+            measure_attempts_msg.color = BRAND_RED
+            app.page.update()
+            return
+        ok, err = save_monitoring_settings({
+            "actor": app.state.get("admin_email", ""),
+            "measure_attempts": int(raw),
+        })
+        if ok:
+            measure_attempts_msg.value = ("ذخیره شد؛ گیت‌وی‌ها از سیاست بعدی "
+                                          "این تعداد تلاش می‌کنند.")
+            measure_attempts_msg.color = TEXT_MUTED
+            app.snack("تعداد تلاش اندازه‌گیری ذخیره شد")
+        else:
+            measure_attempts_msg.value = err or "ذخیره نشد"
+            measure_attempts_msg.color = BRAND_RED
+        app.page.update()
+
+    measure_attempts_card = card(ft.Column([
+        txt("تلاش اندازه‌گیری سلامت", size=15, font=FONT_B, color=INK),
+        txt("اگر اندازه‌گیری یک مچ‌بند در نوبت اول ناموفق بود، گیت‌وی تا این "
+            "تعداد تلاش می‌کند و فقط بعد از آخرین تلاش خطای «اندازه‌گیری ناموفق» "
+            "ثبت می‌شود (۱ تا ۵؛ پیش‌فرض ۲).",
+            size=11, font=FONT, color=TEXT_MUTED),
+        ft.Row([
+            measure_attempts_f,
+            ft.Button(
+                "ذخیرهٔ تعداد تلاش", height=40, disabled=not _can_edit,
+                on_click=_save_measure_attempts,
+                style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
+                                     shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+            ),
+        ], spacing=10, wrap=True),
+        measure_attempts_msg,
+        txt("" if _can_edit else "فقط مدیرانی که پایش را مدیریت می‌کنند می‌توانند تغییر دهند",
+            size=11, font=FONT, color=TEXT_MUTED),
+    ], spacing=10), pad=18)
+
     # ═══════════ دسترسی از اینترنت — فقط ادمین اصلی ═══════════
     if can_manage_remote(my_role):
         rs = remote_status() or {}
@@ -653,7 +704,7 @@ def settings_view(app):
     # ═══════════ چیدمان دوستونه — هر کارت با نام خودش، نه با ترتیب ═══════════
     left_col = [c for c in (profile_card, admins_card, net_card, logs_card) if c is not None]
     right_col = [c for c in (bale_card, backup_card, thresholds_card,
-                             map_refresh_card, about_card)
+                             map_refresh_card, measure_attempts_card, about_card)
                  if c is not None]
 
     return ft.Column([
