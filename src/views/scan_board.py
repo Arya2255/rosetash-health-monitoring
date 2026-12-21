@@ -83,6 +83,8 @@ RULES = [
     "اگر همان دستبند الان روی همان گیت‌وی زمان‌بندی‌شده باشد، دستی رد می‌شود.",
     "دستبندی که در حال اسکن بود، اول صف می‌ماند و بعد از پایان دستی از همان نقطه اسکن می‌شود.",
     "هشدار هم‌زمانی: اگر گیت‌وی دستی با مالک زمان‌بندی‌شده فرق داشته باشد، هنوز جلوی هر دو اتصال گرفته نشده است.",
+    "مدت نگهداری مالکیت از ساعت واگذاری (owner_since) حساب می‌شود و در جدول اسکن "
+    "با هر مچ‌بند نشان داده می‌شود؛ مقادیر dB و ثانیه از تنظیمات خوانده می‌شوند.",
 ]
 
 
@@ -176,6 +178,11 @@ def _band_card(b: dict, now: float):
     details = ft.Row([
         _pair("گیت‌وی مالک اسکن", owner),
         _pair("از ساعت", since),
+        _pair("نگه‌داری (زمان مالکیت)",
+              (f"{fa_num(b.get('owner_held_s') or 0)} ثانیه" if b.get("owner_gw") else "—")),
+        _pair("تا واگذاری",
+              (f"{fa_num(b.get('handover_in_s'))} ثانیه"
+               if b.get("handover_in_s") is not None else "—")),
         _pair("شروع اسکن", _clock(b.get("scan_started_at"))),
         _pair("برنامه‌ریزی‌شده برای", b.get("planned_gw") or "—"),
         _pair("دیده‌شده توسط", seen_txt),
@@ -187,6 +194,46 @@ def _band_card(b: dict, now: float):
         txt(mac, size=11, font=FONT, color=TEXT_MUTED),
         details,
     ], spacing=8), pad=14)
+
+
+def _ownership_rows(bands: list, gateways: list) -> list:
+    """ردیفهای خالی جدول مالکیت: (مچبند، مالک، از ساعت، نگهداری، تا واگذاری)."""
+    labels = {g.get("gw"): g.get("label") or g.get("gw") for g in gateways or []}
+    rows = []
+    for b in sorted(bands, key=lambda x: (x.get("owner_gw") or "۹",
+                                        -(x.get("owner_held_s") or 0), x.get("mac") or "")):
+        held = b.get("owner_held_s")
+        handover = b.get("handover_in_s")
+        rows.append((
+            f"{b.get('name') or 'بدون کارکن'} · {(b.get('mac') or '')[-6:]}",
+            labels.get(b.get("owner_gw"), b.get("owner_gw")) or "—",
+            _clock(b.get("owner_since")),
+            fa_num(held) if held is not None else "—",
+            fa_num(handover) if handover is not None else "—",
+        ))
+    return rows
+
+
+def _ownership_table(bands: list, gateways: list, lease: dict):
+    """هر مچ‌بند: مالک، از چه ساعتی و چند ثانیه نگه داشته می‌شود."""
+    headers = ("مچ‌بند", "مالک گیت‌وی", "از ساعت", "نگه‌داری (ثانیه)", "تا واگذاری (ثانیه)")
+    rows = [ft.DataRow(cells=[ft.DataCell(txt(value, size=12, font=FONT_MED if i == 0 else FONT,
+                                                   color=INK if i == 0 else
+                                                   (TEXT_MAIN if i in (1, 3) else TEXT_MUTED)))
+                            for i, value in enumerate(row)])
+            for row in _ownership_rows(bands, gateways)]
+    if not rows:
+        rows = [ft.DataRow(cells=[ft.DataCell(txt("—", size=12, font=FONT, color=TEXT_MUTED))]
+                             * len(headers))]
+    table = ft.DataTable(
+        columns=[ft.DataColumn(txt(h, size=12, font=FONT_B, color=INK)) for h in headers],
+        rows=rows,
+        column_spacing=18, data_row_min_height=34, horizontal_lines=ft.BorderSide(1, BORDER),
+        border=ft.Border.all(1, BORDER), border_radius=8)
+    note = txt("قواعد فعلی: %s dB اختلاف سیگنال، %s ثانیه پیاپی، %s ثانیه مهلت واگذاری"
+               % (fa_num(lease.get("hysteresis_db", 8)), fa_num(lease.get("hold_s", 10)),
+                  fa_num(lease.get("ttl_s", 30))), size=11, font=FONT, color=TEXT_MUTED)
+    return ft.Column([note, table], spacing=8)
 
 
 RESULT_COLUMNS = ("زمان", "گیت‌وی", "مچ‌بند", "وضعیت", "علت خطا", "نمونه / میانگین")
@@ -250,6 +297,7 @@ def scan_board_view(app):
     gateways_row = ft.Column(spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
     bands_col = ft.Column(spacing=10, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
     results_col = ft.Column(spacing=0, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+    ownership_col = ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
     logic_col = ft.Column(spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
     logic_bands_col = ft.Column(spacing=0, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
     rules_col = ft.Column([txt(f"{i}. {rule}", size=12, font=FONT, color=TEXT_MAIN)
@@ -289,6 +337,10 @@ def scan_board_view(app):
         results = doc.get("results") or []
         results_col.controls = [_results_table(results)] if results else [
             txt("هنوز نتیجه‌ای ثبت نشده است.", size=13, font=FONT, color=TEXT_MUTED)]
+        ownership_col.controls = [
+            _ownership_table([b for b in bands if b.get("state") != "off_duty"],
+                             gws, doc.get("lease") or {})
+        ]
 
     def _section(title: str, body):
         return card(ft.Column([txt(title, size=15, font=FONT_B, color=INK), body], spacing=10,
@@ -319,6 +371,7 @@ def scan_board_view(app):
         _section("منطق لحظه‌ای هر گیت‌وی: اسکن، صف، معلق و ادامه", logic_col),
         _section("دستبندهای خارج از دید مالک یا با خطر هم‌زمانی", logic_bands_col),
         _section("مچ‌بندها: مالک فعلی، برنامه و نتیجه", bands_col),
+        _section("مالکیت مچ‌بندها: مالک و مدت نگهداری", ownership_col),
         _section("آخرین نتیجه‌های اسکن (۳۰ مورد)", results_col),
         _section("قوانین کار در لحظه", rules_col),
     ])

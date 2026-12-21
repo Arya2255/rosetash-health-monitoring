@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """قواعد مالکیت/جابه‌جایی مچ‌بند: ذخیره، اعمال و محدودیت‌ها."""
 import sys
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_location_policy import ACTOR, IsolatedBridge, bridge
+from test_location_policy import ACTOR, NOW, IsolatedBridge, bridge
 
 
 class LeaseSettingsTests(IsolatedBridge):
@@ -91,6 +92,52 @@ class LeaseSettingsTests(IsolatedBridge):
         # gw-a دیگر دیده نمی‌شود؛ ۴۵-۰ > ۳۰ → واگذاری به gw-b
         ttl_table.assign(45, {mac: [("gw-b", -55, 45)]})
         self.assertEqual(ttl_table.owners()[mac]["gw"], "gw-b")
+
+    def test_ownership_rows_show_owner_and_holding(self):
+        from views.scan_board import _ownership_rows
+        from theme import fa_num
+        bands = [
+            {"mac": "aa:bb:cc:dd:ee:01", "name": "کاربر یک",
+             "owner_gw": "gw-a", "owner_since": NOW - 42, "owner_held_s": 42,
+             "handover_in_s": 3},
+            {"mac": "aa:bb:cc:dd:ee:02", "name": "بدون مالک",
+             "owner_gw": None, "owner_since": None, "owner_held_s": None,
+             "handover_in_s": None},
+        ]
+        gateways = [{"gw": "gw-a", "label": "گیت‌وی الف"}]
+        rows = _ownership_rows(bands, gateways)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rows[0][0].startswith("کاربر یک"))
+        self.assertEqual(rows[0][1], "گیت‌وی الف")
+        self.assertEqual(rows[0][3], fa_num(42))
+        self.assertEqual(rows[0][4], fa_num(3))
+        self.assertEqual(rows[1][1], "—")
+        self.assertEqual(rows[1][3], "—")
+        self.assertEqual(rows[1][4], "—")
+
+    def test_scan_board_reflects_saved_lease(self):
+        params = {"hysteresis_db": 6, "hold_s": 15, "ttl_s": 20}
+        with self._owner():
+            ok, err = bridge.set_monitoring_settings({"actor": ACTOR, "lease": params})
+        self.assertTrue(ok, err)
+        doc = bridge.scan_board(NOW)
+        self.assertEqual(doc["lease"], params)
+
+    def test_scan_due_is_last_health_plus_interval(self):
+        mac = "aa:bb:cc:dd:ee:03"
+        self.employee(mac=mac)
+        self.gateway("gw-a", 0.2, 0.3)
+        bridge.ingest("roztash/gw-a/health", json.dumps(
+            {"mac": mac, "state": "done", "fail": "none", "avg": 76, "n": 2,
+             "bpm": [76, 77], "wearing": True}), NOW - 600)
+        due = bridge._scan_due(bridge.db(), mac, NOW + 10, 300, NOW - 3600, 30)
+        self.assertEqual(due, NOW - 600 + 300)
+
+    def test_no_data_warning_suppressed_before_due(self):
+        ok, issues = bridge._employee_status(True, None, None, before_due=True, no_data=True)
+        self.assertEqual(issues, [])
+        ok2, issues2 = bridge._employee_status(True, None, None, before_due=False, no_data=True)
+        self.assertIn("no_data", issues2)
 
 
 if __name__ == "__main__":

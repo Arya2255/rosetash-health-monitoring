@@ -2142,7 +2142,8 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
                      th: dict | None = None, *, prior: dict | None = None,
                      no_data: bool = False, gateway_silent: bool = False,
                      attempt: dict | None = None,
-                     max_attempts: int = MEASURE_ATTEMPTS_DEFAULT):
+                     max_attempts: int = MEASURE_ATTEMPTS_DEFAULT,
+                     before_due: bool = False):
     """وضعیت کارکن از دادهٔ واقعی — (status، فهرست کدهای مشکل).
 
     off = مچ‌بند در دید هیچ گیت‌ویی نیست؛ warn/danger از ضربان، اکسیژن،
@@ -2161,7 +2162,9 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
     issues: list[str] = []
     if gateway_silent:
         issues.append("gateway_silent")
-    elif no_data:
+    elif no_data and not before_due:
+        # تا نوبت بعدی تلاش اسکن (last scan + health interval) هشدار بی‌داده
+        # نمایش داده نمی‌شود؛ بعد از آن، منطق قبلی (no_data_minutes) اعمال می‌شود.
         issues.append("no_data")
     if attempt:
         result = attempt.get("result")
@@ -2291,6 +2294,21 @@ def _last_presence_view(entry, now: float) -> dict | None:
             "age_s": round(now - entry["seen_epoch"], 1)}
 
 
+def _scan_due(c: sqlite3.Connection, mac: str, now: float, interval: float,
+              floor: float, no_data_minutes: float) -> float:
+    """زمان نوبت بعدی تلاش اسکن مچ‌بند.
+
+    آخرین ردیف سلامت (موفق یا ناموفق) + فاصلهٔ اندازه‌گیری؛ اگر هنوز هیچ ردیفی
+    نیست، مثل قبل از مهلت «بی‌داده» شروع می‌شود. تا این زمان باید هشدار بی‌داده
+    نمایش داده نشود.
+    """
+    row = c.execute("SELECT MAX(ts) AS ts FROM health WHERE mac=?", (mac,)).fetchone()
+    last = row["ts"] if row is not None and row["ts"] else None
+    if last is None:
+        return (floor or 0.0) + no_data_minutes * 60
+    return last + interval
+
+
 def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     """ادغام دفتر کارکنان با دادهٔ زنده — خوراک بخش «کارکنان» برنامه.
 
@@ -2360,11 +2378,19 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
                 vitals["battery_age_s"] = round(now - bat["ts"], 1)
         floor = monitoring.get("data_floor") or 0.0
         no_data = gateway_silent = False
-        prior, attempt_info = {}, None
+        interval = due_at = None
+        before_due = False
         if active and e is not None:
             no_data, gateway_silent = _no_data_state(
                 c, mac, now, floor, thresholds["no_data_minutes"])
+            interval = float(_monitoring_settings(c)["health_interval_s"])
+            due_at = _scan_due(c, mac, now, interval, floor,
+                               thresholds["no_data_minutes"])
+            before_due = now < due_at
+        prior, attempt_info = {}, None
+        if active and e is not None:
             prior = _prior_readings(c, mac, floor, bool(h and h["state"] == "done"))
+
         ae = attempt_events.get(mac) if active else None
         if ae is not None and (h is None or ae["ts"] >= h["ts"]):
             try:
@@ -2419,6 +2445,9 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "spo2_display": _spo2_display(c, mac, (vitals or {}).get("spo2")),
             "status": status,
             "issues": issues,
+            "scan_due_at": _iso(due_at) if due_at else None,
+            "scan_interval_s": interval,
+            "scan_before_due": before_due,
         })
     return rows
 
@@ -3380,6 +3409,7 @@ def scan_board(now: float | None = None) -> dict:
             "mac": mac, "name": names.get(mac),
             "owner_gw": owner["gw"] if owner else None,
             "owner_since": since,
+            "owner_held_s": (round(now - since) if since else None),
             "planned_gw": plan,
             "seen_by": sorted(seen.get(mac, []), key=lambda s: -(s["rssi"] or -999)),
             "state": state,
@@ -3401,7 +3431,7 @@ def scan_board(now: float | None = None) -> dict:
                        scans={m: s for m, s in scans.items() if now - s["since"] <= SCAN_TIMEOUT_S},
                        seen=seen, pauses=pauses, manuals=manual_active, names=names)
     return {"ok": True, "generated_at": now, "bands": bands, "gateways": gateways,
-            "results": results, "logic": logic}
+            "results": results, "logic": logic, "lease": _lease_params(db())}
 
 
 def gateway_temp_measure(doc: dict, now: float | None = None):

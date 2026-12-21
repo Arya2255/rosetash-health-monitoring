@@ -164,7 +164,8 @@ def test_logic_widgets_build_for_paused_gateway_and_double_risk():
     band = {"mac": A, "name": "علی", "owner_gw": "gw-1", "handover_in_s": 12,
             "seen_by": [], "manual_gw": "gw-2", "double_risk": True}
     assert sb._logic_band_row(band) is not None
-    assert len(sb.RULES) == 9
+    assert len(sb.RULES) == 10
+    assert any("owner_since" in rule for rule in sb.RULES)
 
 
 if __name__ == "__main__":
