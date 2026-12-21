@@ -58,7 +58,7 @@ import applog
 from tools import gateway_discovery
 from tools.discovery_udp import DISCOVERY_PORT, DiscoveryServer
 if __package__:
-    from .band_lease import LeaseTable
+    from .band_lease import LeaseTable, LEASE_DEFAULTS, normalize_lease_settings
     from .scan_logic import scan_logic
     from . import battery_alerts as battery_policy
     from . import staff_alerts as staff_alert_policy
@@ -68,7 +68,7 @@ if __package__:
     from . import gateway_temp_measure as temp_measure_policy
     from . import wifi_update as wifi_update_policy
 else:  # Direct script execution and legacy ``import bridge`` callers.
-    from band_lease import LeaseTable
+    from band_lease import LeaseTable, LEASE_DEFAULTS, normalize_lease_settings
     from scan_logic import scan_logic
     import battery_alerts as battery_policy
     import staff_alerts as staff_alert_policy
@@ -962,6 +962,7 @@ def _monitoring_settings(c: sqlite3.Connection) -> dict:
     row = c.execute("SELECT * FROM monitoring_settings WHERE key='health_interval_s'").fetchone()
     return {"health_interval_s": int(row["value"]), "map_refresh_s": _map_refresh_s(c),
             "measure_attempts": _measure_attempts(c),
+            "lease": _lease_params(c),
             "updated_by": row["updated_by"], "updated_at": row["updated_at"]}
 
 
@@ -971,6 +972,39 @@ def monitoring_settings() -> dict:
         settings["thresholds"] = _thresholds(db())
         settings["policy_delivery"] = {gw: dict(value) for gw, value in _scan_policy_last.items()}
     return {"ok": True, **settings}
+
+
+LEASE_PARAM_KEYS = {"hysteresis_db": "lease_hysteresis_db",
+                   "hold_s": "lease_hold_s", "ttl_s": "lease_ttl_s"}
+
+
+def _lease_params(c: sqlite3.Connection) -> dict:
+    """مقادیر مالکیت/جابه‌جایی؛ کلید ناموجود = پیش‌فرض."""
+    out = dict(LEASE_DEFAULTS)
+    for key, db_key in LEASE_PARAM_KEYS.items():
+        row = c.execute("SELECT value FROM monitoring_settings WHERE key=?", (db_key,)).fetchone()
+        if row is not None:
+            try:
+                out[key] = int(row["value"])
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def _check_lease_settings(raw) -> tuple[bool, str, dict]:
+    params, err = normalize_lease_settings(raw)
+    if params is None:
+        return False, err or "invalid lease settings", {}
+    return True, "", params
+
+
+def _store_lease_settings(c: sqlite3.Connection, params: dict, actor: str) -> None:
+    for key, value in params.items():
+        c.execute("INSERT INTO monitoring_settings(key,value,updated_by,updated_at) "
+                  "VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,"
+                  "updated_by=excluded.updated_by,updated_at=excluded.updated_at",
+                  (LEASE_PARAM_KEYS[key], str(value), actor, time.time()))
+        log(f"lease setting {key}={value} by {actor}")
 
 
 def _thresholds(c: sqlite3.Connection) -> dict:
@@ -1017,7 +1051,8 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
     has_thresholds = "thresholds" in doc
     has_map_refresh = "map_refresh_s" in doc
     has_attempts = "measure_attempts" in doc
-    if not has_interval and not has_thresholds and not has_map_refresh and not has_attempts:
+    has_lease = "lease" in doc
+    if not (has_interval or has_thresholds or has_map_refresh or has_attempts or has_lease):
         return False, "invalid health interval"
     interval = doc.get("health_interval_s")
     if has_interval and (type(interval) is not int or not 60 <= interval <= 86400):
@@ -1030,6 +1065,11 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
     if has_attempts and (type(attempts) is not int
                          or not MEASURE_ATTEMPTS_MIN <= attempts <= MEASURE_ATTEMPTS_MAX):
         return False, "invalid measure attempts"
+    lease_params = {}
+    if has_lease:
+        ok, err, lease_params = _check_lease_settings(doc.get("lease"))
+        if not ok:
+            return False, err
     values = {}
     if has_thresholds:
         ok, err, values = _check_thresholds(doc.get("thresholds"))
@@ -1054,6 +1094,11 @@ def set_monitoring_settings(doc: dict) -> tuple[bool, str]:
                       "updated_at=excluded.updated_at",
                       (str(attempts), actor, time.time()))
             log(f"measure attempts set to {attempts} by {actor}")
+        if has_lease:
+            _store_lease_settings(c, lease_params, actor)
+            _band_leases.hysteresis_db = lease_params["hysteresis_db"]
+            _band_leases.hold_s = lease_params["hold_s"]
+            _band_leases.ttl_s = lease_params["ttl_s"]
         for key, value in values.items():
             c.execute("INSERT INTO monitoring_settings(key,value,updated_by,updated_at) "
                       "VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,"

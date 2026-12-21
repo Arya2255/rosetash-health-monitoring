@@ -18,6 +18,23 @@ HOLD_S = 10
 TTL_S = 30
 MAX_PER_GATEWAY = 3
 
+# مقادیر قابل تنظیم توسط کاربر (تنظیمات → قواعد مالکیت مچ‌بند)
+LEASE_DEFAULTS = {"hysteresis_db": HYSTERESIS_DB, "hold_s": HOLD_S, "ttl_s": TTL_S}
+LEASE_LIMITS = {"hysteresis_db": (0, 20), "hold_s": (1, 120), "ttl_s": (5, 600)}
+
+
+def normalize_lease_settings(raw) -> tuple[dict | None, str]:
+    """اعتبارسنجی مقادیر کاربر برای مالکیت/جابه‌جایی. برمی‌گرداند (params, error)."""
+    if not isinstance(raw, dict):
+        return None, "invalid lease settings"
+    out = {}
+    for key, (low, high) in LEASE_LIMITS.items():
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            return None, f"invalid lease setting: {key}"
+        out[key] = value
+    return out, ""
+
 
 class LeaseTable:
     def __init__(self, *, hysteresis_db=HYSTERESIS_DB, hold_s=HOLD_S,

@@ -534,6 +534,85 @@ def settings_view(app):
             size=11, font=FONT, color=TEXT_MUTED),
     ], spacing=10), pad=18)
 
+    # ── قواعد مالکیت و جابه‌جایی مچ‌بند — مقادیر پل ──
+    _lease_now = _now.get("lease") or {}
+    _lease_hysteresis = int(_lease_now.get("hysteresis_db") or 8)
+    _lease_hold = int(_lease_now.get("hold_s") or 10)
+    _lease_ttl = int(_lease_now.get("ttl_s") or 30)
+    lease_hysteresis_f = ft.TextField(
+        label="اختلاف سیگنال لازم برای جابه‌جایی (dB)",
+        value=str(_lease_hysteresis), width=200, text_size=13,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        input_filter=ft.NumbersOnlyInputFilter(),
+        disabled=not _can_edit, data="settings:lease-hysteresis")
+    lease_hold_f = ft.TextField(
+        label="مدت پیاپی بهتر بودن (ثانیه)",
+        value=str(_lease_hold), width=200, text_size=13,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        input_filter=ft.NumbersOnlyInputFilter(),
+        disabled=not _can_edit, data="settings:lease-hold")
+    lease_ttl_f = ft.TextField(
+        label="مهلت نبودِ تازه توسط مالک (ثانیه)",
+        value=str(_lease_ttl), width=200, text_size=13,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        input_filter=ft.NumbersOnlyInputFilter(),
+        disabled=not _can_edit, data="settings:lease-ttl")
+    lease_msg = txt("", size=11, font=FONT, color=TEXT_MUTED)
+
+    def _save_lease_settings(e):
+        fields = (("hysteresis_db", lease_hysteresis_f, 0, 20),
+                  ("hold_s", lease_hold_f, 1, 120),
+                  ("ttl_s", lease_ttl_f, 5, 600))
+        values = {}
+        for key, field, low, high in fields:
+            raw = str(field.value or "").strip().translate(_DIGITS)
+            if not raw.isascii() or not raw.isdigit():
+                lease_msg.value = "هر سه عدد باید ارقام عددی باشند"
+                lease_msg.color = BRAND_RED
+                app.page.update()
+                return
+            value = int(raw)
+            if not low <= value <= high:
+                lease_msg.value = f"«{key}» باید بین {low} و {high} باشد"
+                lease_msg.color = BRAND_RED
+                app.page.update()
+                return
+            values[key] = value
+        ok, err = save_monitoring_settings({
+            "actor": app.state.get("admin_email", ""),
+            "lease": values,
+        })
+        if ok:
+            lease_msg.value = ("ذخیره شد؛ قواعد مالکیت از همین حالا با این مقادیر "
+                               "اعمال می‌شوند (بدون ری‌استارت).")
+            lease_msg.color = TEXT_MUTED
+            app.snack("قواعد مالکیت ذخیره شد")
+        else:
+            lease_msg.value = err or "ذخیره نشد"
+            lease_msg.color = BRAND_RED
+        app.page.update()
+
+    lease_card = card(ft.Column([
+        txt("قواعد مالکیت و جابه‌جایی مچ‌بند", size=15, font=FONT_B, color=INK),
+        txt("این سه عدد روی پل (سرور میزبان) هستند و تغییرشان نیاز به ری‌استارت "
+            "نمی‌باشد؛ فریمور گیت‌وی هم‌زمان تغییر نمی‌کند. "
+            "اختلاف سیگنال: گیت‌وی دیگر فقط وقتی مالک می‌شود که حداقل این میزان dB "
+            "بهتر باشد؛ مدت پیاپی: این برتری باید به‌همین مدت پیاپی تثبیت شود؛ "
+            "مهلت: اگر مالک این مدت مچ‌بند را نبیند، مالکیت واگذار می‌شود.",
+            size=11, font=FONT, color=TEXT_MUTED),
+        ft.Row([lease_hysteresis_f, lease_hold_f, lease_ttl_f], spacing=10, wrap=True),
+        ft.Button(
+            "ذخیرهٔ قواعد مالکیت", height=40, disabled=not _can_edit,
+            on_click=_save_lease_settings,
+            style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
+                                 shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+        ),
+        lease_msg,
+        txt("پیش‌فرض‌ها: ۸ dB، ۱۰ ثانیه، ۳۰ ثانیه"
+            + ("" if _can_edit else " — فقط مدیرانی که پایش را مدیریت می‌کنند می‌توانند تغییر دهند"),
+            size=11, font=FONT, color=TEXT_MUTED),
+    ], spacing=10), pad=18)
+
     # ── حالت آپدیت وای‌فای گیتوی‌ها — رمز ثابت AP ──
     wifi_card = None
     if can_manage_gateways(my_role):
@@ -755,7 +834,7 @@ def settings_view(app):
     # ═══════════ چیدمان دوستونه — هر کارت با نام خودش، نه با ترتیب ═══════════
     left_col = [c for c in (profile_card, admins_card, net_card, logs_card) if c is not None]
     right_col = [c for c in (bale_card, backup_card, thresholds_card,
-                             map_refresh_card, measure_attempts_card, wifi_card,
+                             map_refresh_card, measure_attempts_card, lease_card, wifi_card,
                              about_card)
                  if c is not None]
 
