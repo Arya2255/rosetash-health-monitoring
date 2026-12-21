@@ -83,7 +83,10 @@ def employee_card(emp, on_click):
     hr_col, hr_ico, hr_val = _vital(
         ft.Icons.MONITOR_HEART, DANGER if (hr or 0) >= 110 and not hr_old else TEXT_MAIN,
         fa_num(round(hr)) if hr is not None else "—", "ضربان")
-    spo2 = (emp.get("vitals") or {}).get("spo2")
+    # نمایش اکسیژن: مقدار زیر ۹۲ روی کارت نشان داده نمی‌شود و همان مقدار
+    # قابل‌نمایش قبلی می‌ماند (spo2_display از پل)؛ هشدارها دست‌نخورده‌اند.
+    spo2 = (emp.get("spo2_display") if "spo2_display" in emp
+            else (emp.get("vitals") or {}).get("spo2"))
     spo2_col, spo2_ico, spo2_val = _vital(
         ft.Icons.AIR, INFO if not off else TEXT_MUTED,
         fa_num(spo2) + "٪" if spo2 is not None else "—", "اکسیژن")
@@ -162,7 +165,8 @@ def employee_card(emp, on_click):
         hr_v, hr_o = _hr_value(new_emp)
         hr_ico.color = DANGER if (hr_v or 0) >= 110 and not hr_o else TEXT_MAIN
         hr_val.value = fa_num(round(hr_v)) if hr_v is not None else "—"
-        sp = (new_emp.get("vitals") or {}).get("spo2")
+        sp = (new_emp.get("spo2_display") if "spo2_display" in new_emp
+              else (new_emp.get("vitals") or {}).get("spo2"))
         spo2_ico.color = INFO if not of else TEXT_MUTED
         spo2_val.value = fa_num(sp) + "٪" if sp is not None else "—"
         bat = (new_emp.get("vitals") or {}).get("battery")

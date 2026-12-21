@@ -2006,6 +2006,37 @@ def _any_gateway_online(c, now: float) -> bool:
                for r in c.execute("SELECT last_seen FROM gateways"))
 
 
+SPO2_DISPLAY_MIN = 92
+
+
+def _spo2_display(c: sqlite3.Connection, mac: str, latest) -> int | None:
+    """اکسیژن برای نمایش روی کارت: مقدار زیر ۹۲ نمایش داده نمی‌شود و همان
+    مقدار قابل‌نمایش قبلی می‌ماند تا دوباره ۹۲ یا بالاتر بیاید.
+
+    فقط نمایش است؛ هشدارها و وضعیت کارکن با همان مقدار واقعی (vitals.spo2)
+    کار می‌کنند.
+    """
+    if latest is None:
+        return None
+    try:
+        value = int(latest)
+    except (TypeError, ValueError):
+        return None
+    if value >= SPO2_DISPLAY_MIN:
+        return value
+    for r in c.execute(
+            "SELECT spo2_raw FROM vitals WHERE mac=? AND spo2_raw IS NOT NULL "
+            "AND spo2_raw != '[]' ORDER BY ts DESC, id DESC LIMIT 100", (mac,)):
+        try:
+            raw = json.loads(r["spo2_raw"] or "[]")
+        except (TypeError, ValueError):
+            continue
+        prior = _decode_spo2(raw)
+        if prior is not None and prior >= SPO2_DISPLAY_MIN:
+            return prior
+    return None
+
+
 def _no_data_state(c, mac: str, now: float, floor: float, minutes: float) -> tuple[bool, bool]:
     """(بی‌داده، بی‌ارتباط) برای مچ‌بند کارکنی که باید پایش شود.
 
@@ -2344,6 +2375,7 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
             "health": health,
             "last_ok_health": last_ok_health,
             "vitals": vitals,
+            "spo2_display": _spo2_display(c, mac, (vitals or {}).get("spo2")),
             "status": status,
             "issues": issues,
         })
