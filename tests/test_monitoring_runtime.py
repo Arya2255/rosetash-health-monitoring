@@ -194,7 +194,7 @@ class MonitoringHTTPTests(IsolatedBridge):
 
     def test_measure_attempts_setting_default_validation_policy_and_publish(self):
         path = "/api/monitoring/settings"
-        self.assertEqual(self.request(path)[1]["measure_attempts"], 2)
+        self.assertEqual(self.request(path)[1]["measure_attempts"], 5)
         self.assertEqual(self.request(path, {"actor": ACTOR, "measure_attempts": 3})[0], 401)
         with patch.object(bridge, "get_role", return_value="owner"):
             for value in (True, "3", 3.0, 0, 6, None):

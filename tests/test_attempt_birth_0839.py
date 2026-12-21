@@ -33,22 +33,26 @@ def _fresh_db():
     return bridge.db()
 
 
-# ۱) تلاش ۱ ناموفق: فقط اطلاع، بدون measure_fail و بدون هشدار
-st, issues = bridge._employee_status(True, FAILED, None, None, attempt={"attempt": 1, "result": "fail"})
-check("measure_fail" not in issues, "تلاش ۱ ناموفق: measure_fail نباید باشد")
-check("measure_retry" in issues, "تلاش ۱ ناموفق: فقط measure_retry (اطلاعی)")
-check(st == "ok", f"تلاش ۱ ناموفق: وضعیت ok باشد (گرفته: {st})")
+# ۱) تلاش‌های ناموفق میانی (۱ تا ۴ از ۵): هیچ چیزی روی کارت نوشته نمی‌شود
+for _n in (1, 2, 4):
+    st, issues = bridge._employee_status(True, FAILED, None, None,
+                                         attempt={"attempt": _n, "result": "fail"})
+    check("measure_fail" not in issues and "measure_retry" not in issues and issues == [],
+          f"تلاش {_n} از ۵ ناموفق: کارت کارکن عادی و بدون هیچ نوشته‌ای")
+    check(st == "ok", f"تلاش {_n} از ۵ ناموفق: وضعیت ok باشد (گرفته: {st})")
 
-# ۲) تلاش ۲ ناموفق: شکست نهایی، هشدار
-st, issues = bridge._employee_status(True, FAILED, None, None, attempt={"attempt": 2, "result": "fail"})
-check("measure_fail" in issues, "تلاش ۲ ناموفق: measure_fail باید باشد")
-check(st == "warn", f"تلاش ۲ ناموفق: وضعیت warn باشد (گرفته: {st})")
+# ۲) تلاش پنجم (آخرین) ناموفق: شکست نهایی، هشدار
+st, issues = bridge._employee_status(True, FAILED, None, None,
+                                     attempt={"attempt": 5, "result": "fail"})
+check("measure_fail" in issues and "measure_retry" not in issues,
+      "تلاش ۵ از ۵ ناموفق: measure_fail باید باشد")
+check(st == "warn", f"تلاش ۵ از ۵ ناموفق: وضعیت warn باشد (گرفته: {st})")
 
-# ۲-ب) سقف تلاش قابل تنظیم از تنظیمات: تا پیش از رسیدن به سقف، فقط اطلاع
+# ۲-ب) سقف تلاش قابل تنظیم از تنظیمات: تا پیش از رسیدن به سقف هیچ نوشته‌ای نیست
 st, issues = bridge._employee_status(True, FAILED, None, None,
                                      attempt={"attempt": 2, "result": "fail"}, max_attempts=3)
-check("measure_retry" in issues and "measure_fail" not in issues,
-      "تلاش ۲ از ۳: فقط measure_retry (اطلاعی)")
+check(issues == [] and "measure_fail" not in issues,
+      "تلاش ۲ از ۳: بدون هیچ نوشته‌ای (کارت عادی)")
 st, issues = bridge._employee_status(True, FAILED, None, None,
                                      attempt={"attempt": 3, "result": "fail"}, max_attempts=3)
 check("measure_fail" in issues and "measure_retry" not in issues,
@@ -57,6 +61,10 @@ st, issues = bridge._employee_status(True, FAILED, None, None,
                                      attempt={"attempt": 1, "result": "fail"}, max_attempts=1)
 check("measure_fail" in issues and "measure_retry" not in issues,
       "سقف ۱: شکست تلاش اول نهایی است")
+# تلاش ۲ ناموفق با سقف صریح ۲ → شکست نهایی
+st, issues = bridge._employee_status(True, FAILED, None, None,
+                                     attempt={"attempt": 2, "result": "fail"}, max_attempts=2)
+check("measure_fail" in issues and st == "warn", "تلاش ۲ از ۲: شکست نهایی")
 
 # ۳) بدون اطلاع تلاش (مسیر دستی قدیمی): همان رفتار قبلی، measure_fail
 st, issues = bridge._employee_status(True, FAILED, None, None, attempt=None)

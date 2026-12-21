@@ -939,13 +939,13 @@ def _map_refresh_s(c: sqlite3.Connection) -> int:
     return max(MAP_REFRESH_MIN_S, min(MAP_REFRESH_MAX_S, value))
 
 
-MEASURE_ATTEMPTS_DEFAULT = 2
+MEASURE_ATTEMPTS_DEFAULT = 5
 MEASURE_ATTEMPTS_MIN = 1
 MEASURE_ATTEMPTS_MAX = 5
 
 
 def _measure_attempts(c: sqlite3.Connection) -> int:
-    """بیشترین تعداد تلاش گیت‌وی برای یک مچ‌بند در یک نوبت (پیش‌فرض ۲)."""
+    """بیشترین تعداد تلاش گیت‌وی برای یک مچ‌بند در یک نوبت (پیش‌فرض ۵)."""
     row = c.execute("SELECT value FROM monitoring_settings WHERE key='measure_attempts'").fetchone()
     value = MEASURE_ATTEMPTS_DEFAULT
     if row is not None:
@@ -2063,7 +2063,8 @@ _INFO_ISSUES = {"measure_retry"}
 def _employee_status(present: bool, health: dict | None, vitals: dict | None,
                      th: dict | None = None, *, prior: dict | None = None,
                      no_data: bool = False, gateway_silent: bool = False,
-                     attempt: dict | None = None, max_attempts: int = 2):
+                     attempt: dict | None = None,
+                     max_attempts: int = MEASURE_ATTEMPTS_DEFAULT):
     """وضعیت کارکن از دادهٔ واقعی — (status، فهرست کدهای مشکل).
 
     off = مچ‌بند در دید هیچ گیت‌ویی نیست؛ warn/danger از ضربان، اکسیژن،
@@ -2075,7 +2076,8 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
     باتری از battery_alerts می‌آید و منطق تأیید جدا ندارد.
     no_data / gateway_silent: بی‌داده، یا بی‌ارتباط (گیت‌وی گزارش نداده).
     attempt = آخرین تلاش {attempt, result}: تلاش ناموفقِ پیش از رسیدن به
-    سقف تلاش‌ها (max_attempts) فقط اطلاع است.
+    سقف تلاش‌ها (max_attempts) هیچ موردی به issues اضافه نمی‌کند و کارت
+    کارکن عادی می‌ماند؛ فقط «از دید خارج شد» (lost) ثبت می‌شود.
     """
     th = th or THRESHOLD_DEFAULTS
     issues: list[str] = []
@@ -2085,12 +2087,10 @@ def _employee_status(present: bool, health: dict | None, vitals: dict | None,
         issues.append("no_data")
     if attempt:
         result = attempt.get("result")
-        number = attempt.get("attempt")
+        # تلاش‌های ناموفقِ میانی (پیش از رسیدن به سقف) هیچ نوشته‌ای روی کارت
+        # کارکن یا داشبورد نمی‌گذارند؛ فقط «خارج شدن از دید» ثبت می‌شود.
         if result == "lost":
             issues.append("measure_lost")
-        elif (result == "fail" and isinstance(number, int)
-              and 1 <= number < max_attempts):
-            issues.append("measure_retry")
     if not present:
         alarms = [i for i in issues if i not in _INFO_ISSUES]
         return ("warn" if alarms else "off"), issues

@@ -479,7 +479,7 @@ def settings_view(app):
     ], spacing=10), pad=18)
 
     # ── تعداد تلاش اندازه‌گیری — تنظیم دستی ──
-    _attempts_now = int(_now.get("measure_attempts") or 2)
+    _attempts_now = int(_now.get("measure_attempts") or 5)
     measure_attempts_f = ft.TextField(
         label="تعداد تلاش اندازه‌گیری در هر نوبت",
         value=str(_attempts_now), width=220, text_size=13,
@@ -513,7 +513,8 @@ def settings_view(app):
         txt("تلاش اندازه‌گیری سلامت", size=15, font=FONT_B, color=INK),
         txt("اگر اندازه‌گیری یک مچ‌بند در نوبت اول ناموفق بود، گیت‌وی تا این "
             "تعداد تلاش می‌کند و فقط بعد از آخرین تلاش خطای «اندازه‌گیری ناموفق» "
-            "ثبت می‌شود (۱ تا ۵؛ پیش‌فرض ۲).",
+            "ثبت می‌شود (۱ تا ۵؛ پیش‌فرض ۵). تا قبل از آخرین تلاش، روی کارت "
+            "کارکن و داشبورد چیزی نوشته نمی‌شود و کارت عادی می‌ماند.",
             size=11, font=FONT, color=TEXT_MUTED),
         ft.Row([
             measure_attempts_f,

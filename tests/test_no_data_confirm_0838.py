@@ -166,9 +166,16 @@ def test_no_data_and_gateway_silent_statuses():
 
 
 def test_first_failed_attempt_is_info_not_warning():
+    # تلاش ناموفق پیش از رسیدن به سقف (پیش‌فرض ۵) هیچ نوشته‌ای روی کارت نمی‌گذارد
     status, issues = bridge._employee_status(True, None, None,
                                              attempt={"attempt": 1, "result": "fail"})
-    assert status == "ok" and issues == ["measure_retry"], (status, issues)
+    assert status == "ok" and issues == [], (status, issues)
+    status, issues = bridge._employee_status(True, None, None,
+                                             attempt={"attempt": 4, "result": "fail"})
+    assert status == "ok" and issues == [], (status, issues)
+    status, issues = bridge._employee_status(True, None, None,
+                                             attempt={"attempt": 5, "result": "fail"})
+    assert status == "ok", (status, issues)  # بدون health، فقط سابقهٔ شکست
     status, issues = bridge._employee_status(True, None, None,
                                              attempt={"attempt": 1, "result": "lost"})
     assert status == "warn" and issues == ["measure_lost"], (status, issues)
@@ -199,7 +206,8 @@ def test_attempt_event_is_stored_and_shown_on_employee_row():
         bridge._monitoring_state_for_mac = old_mon
         bridge._mac_data_visible = old_vis
     row = next(r for r in rows if r["mac"] == MAC)
-    assert "measure_retry" in row["issues"], row["issues"]
+    assert "measure_retry" not in row["issues"], row["issues"]
+    assert "measure_fail" not in row["issues"], row["issues"]
     assert "no_data" in row["issues"], row["issues"]
 
 
