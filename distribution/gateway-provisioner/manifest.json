@@ -1,7 +1,7 @@
 {
   "schema": "roztash-gateway-bundle/v1",
-  "built_at": "2026-12-21T11:58:55+00:00",
-  "fw_version": "0.5.9-measure-attempts",
+  "built_at": "2026-12-21T13:17:30+00:00",
+  "fw_version": "0.5.10-wifi-update",
   "fqbn": "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=min_spiffs,CDCOnBoot=cdc",
   "core": "esp32:esp32 3.3.12",
   "flash": {
@@ -26,8 +26,8 @@
       {
         "addr": "0x10000",
         "file": "firmware/app.bin",
-        "sha256": "54e549fef1e74958fb471779ea80b7c5e9ae0a93e70966e1d9e8d8a43b721415",
-        "size": 983936
+        "sha256": "ba256f4a4ffeb4489ed89553c26c96c40168cfa82da99bad8b37a4fac46b7509",
+        "size": 1408032
       },
       {
         "addr": "0xe000",
@@ -38,7 +38,7 @@
       {
         "addr": "0x3D0000",
         "file": "firmware/littlefs-blank.bin",
-        "sha256": "bd722026ac10c4480059328a7231ff454b051ac65f6b5c467c7cd2b0012dc4fa",
+        "sha256": "bb572de26655216b62460c70c2e413819426f85f6570a62c7409f3ddff672729",
         "size": 131072
       }
     ]

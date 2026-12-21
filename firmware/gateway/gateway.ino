@@ -28,8 +28,9 @@
 #include "mqtt_link.h"
 #include "discovery.h"
 #include "broker_discovery_retry.h"
+#include "wifi_update.h"
 
-const char* kFwVersion = "0.5.9-measure-attempts";
+const char* kFwVersion = "0.5.10-wifi-update";
 
 // ── سیم‌بندی ──
 // W5500 از پین‌های ۹ تا ۱۳ استفاده می‌کند. سه ماژول زیر روی پین‌های آزاد:
@@ -86,6 +87,25 @@ static GatewayConfig cfg;
 static BleCentral ble;
 static BleCentral ble_manual;  // manual HR/SpO2 lane: own connection beside the scan
 static MqttLink mqtt;
+static roztash::WifiUpdateManager wifi_update;
+static bool ota_confirmed = false;
+
+// وضعیت پنل وب حالت آپدیت (JSON کوتاه؛ فقط همین چند فیلد).
+static String wifiStatusJson() {
+  String json = "{";
+  json += "\"version\":\"" + String(kFwVersion) + "\",";
+  json += "\"gw\":\"" + String(cfg.gw_id) + "\",";
+  json += "\"uptime_s\":" + String(millis() / 1000UL) + ",";
+  json += "\"heap_free\":" + String((unsigned)ESP.getFreeHeap()) + ",";
+  json += "\"eth_ip\":\"" + ETH.localIP().toString() + "\",";
+  json += "\"mqtt_online\":" + String(mqtt.online() ? "true" : "false");
+  json += "}";
+  return json;
+}
+
+static void wifiUpdateEvent(const char* type, const char* detail) {
+  mqtt.publishEvent(type, "", detail);
+}
 
 static uint32_t last_presence_ms = 0;
 static uint32_t last_status_ms = 0;
@@ -331,6 +351,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.printf("\n[gw] boot — fw %s\n", kFwVersion);
+  roztash::otaOnBoot();
 
   if (!configLoad(cfg)) {
     Serial.println("[gw] valid configuration required; use the app to provision this gateway");
@@ -339,6 +360,7 @@ void setup() {
   setupWatchdog();
 
   mqtt.begin(cfg, ble, health_schedule);  // W5500 DHCP, then leased BLE policy
+  wifi_update.begin(cfg.gw_id, kFwVersion, wifiUpdateEvent, wifiStatusJson);
   normalBegin();
   Serial.println("[gw] ready");
 }
@@ -374,6 +396,19 @@ static void finishManualJob() {
 
 void loop() {
   mqtt.poll();
+  wifi_update.loop();
+  roztash::WifiUpdateCommand wifi_cmd;
+  if (mqtt.takeWifiUpdate(wifi_cmd)) {
+    if (!wifi_cmd.on) {
+      wifi_update.stop("cmd_off");
+    } else {
+      char ap_ssid[33];
+      if (wifi_cmd.ssid[0]) strlcpy(ap_ssid, wifi_cmd.ssid, sizeof ap_ssid);
+      else snprintf(ap_ssid, sizeof ap_ssid, "Rosetash-%.22s", cfg.gw_id);
+      if (!wifi_update.start(ap_ssid, wifi_cmd.password, wifi_cmd.duration_s))
+        mqtt.publishEvent("wifi_ap_error", "", "start_failed");
+    }
+  }
   const uint32_t now = millis();
   const auto* active_diagnostic = mqtt.activeDiagnostic();
   if (active_diagnostic &&
@@ -440,7 +475,9 @@ void loop() {
   }
 
   // B) sequential health windows. No catch-up overlap when a cycle overruns.
+  // در حالت آپدیت وای‌فای، دور سلامت جدید باز نمی‌شود تا نوشتن فلش با GATT تداخل نکند.
   if (!ble.healthBusy() && !ble.jobFinished() && !mqtt.diagnosticActive() &&
+      !wifi_update.active() &&
       health_schedule.openIfDue(mqtt.policy(), millis())) {
     // دما و رطوبت دقیقاً با هر پنجرهٔ سلامت برداشته می‌شود — همان بازهٔ
     // زمانیِ ضربان قلب و اکسیژن خون. دلیل: پنجرهٔ سلامت تنها ریتم پایدار
@@ -571,6 +608,10 @@ void loop() {
     mqtt.setGasDetected(readGasDetected());
     mqtt.publishStatus(kFwVersion, ETH.localIP().toString().c_str(),
                        ble.sightingCount(), ble.advCount());
+    if (!ota_confirmed && mqtt.online()) {
+      roztash::otaConfirm();
+      ota_confirmed = true;
+    }
   }
 
   esp_task_wdt_reset();

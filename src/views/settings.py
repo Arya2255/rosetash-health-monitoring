@@ -18,9 +18,13 @@ from data import (
     can_manage_remote, can_view_logs, can_view_settings, get_role, list_admins,
     remove_admin, set_role, set_allowed_emails,
     get_admin_name, set_admin_name,
+    wifi_ap_password_status, save_wifi_ap_password, clear_wifi_ap_password,
 )
 from admin_roles import DEFAULT_OWNER, set_admin_bale, set_admin_login
 from app_info import APP_VERSION, latest_changes
+
+# تبدیل ارقام فارسی/عربی به لاتین برای کادرهای عددی
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 
 def _perm_chip(label):
@@ -530,6 +534,52 @@ def settings_view(app):
             size=11, font=FONT, color=TEXT_MUTED),
     ], spacing=10), pad=18)
 
+    # ── حالت آپدیت وای‌فای گیتوی‌ها — رمز ثابت AP ──
+    wifi_card = None
+    if can_manage_gateways(my_role):
+        wifi_pass_field = ft.TextField(
+            label="رمز حالت آپدیت وای‌فای گیتوی‌ها",
+            hint_text="۸ تا ۶۳ نویسه، بدون فاصله — رمز هات‌اسپات و ورود به پنل OTA",
+            text_size=13, password=True, can_reveal_password=True,
+            expand=True, autocorrect=False, enable_suggestions=False,
+            data="settings:wifi-password")
+        wifi_status_txt = txt(f"وضعیت رمز فعلی: {wifi_ap_password_status()}",
+                              size=12, font=FONT_MED, color=INK)
+
+        def _save_wifi_pass(e=None):
+            ok, msg = save_wifi_ap_password(wifi_pass_field.value or "")
+            if ok:
+                wifi_pass_field.value = ""
+            wifi_status_txt.value = f"وضعیت رمز فعلی: {wifi_ap_password_status()}"
+            app.snack(msg)
+            app.page.update()
+
+        def _clear_wifi_pass(e=None):
+            ok, msg = clear_wifi_ap_password()
+            wifi_status_txt.value = f"وضعیت رمز فعلی: {wifi_ap_password_status()}"
+            app.snack(msg)
+            app.page.update()
+
+        wifi_card = card(ft.Column([
+            txt("حالت آپدیت وای‌فای گیتوی‌ها (OTA)", size=15, font=FONT_B, color=INK),
+            txt("همین رمز ثابت، رمز هات‌اسپات گیتوی و رمز ورود به پنل OTA در آدرس "
+                "192.168.4.1 است. رمز فقط در این سیستم ذخیره می‌شود، در لاگ و مخزن "
+                "نمی‌رود و هنگام روشن‌کردن حالت آپدیت به گیتوی فرستاده می‌شود.",
+                size=12, font=FONT, color=TEXT_MUTED),
+            wifi_status_txt,
+            ft.Row([wifi_pass_field], spacing=0),
+            ft.Row([
+                ft.Button("ذخیرهٔ رمز", icon=ft.Icons.SAVE_OUTLINED, height=40,
+                          style=ft.ButtonStyle(bgcolor=INK, color=WHITE,
+                                               shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+                          on_click=_save_wifi_pass),
+                ft.OutlinedButton("حذف رمز", icon=ft.Icons.DELETE_OUTLINE, height=40,
+                                  style=ft.ButtonStyle(color=INK,
+                                                       shape=ft.RoundedRectangleBorder(radius=R_BTN)),
+                                  on_click=_clear_wifi_pass),
+            ], spacing=8),
+        ], spacing=8), pad=18)
+
     # ═══════════ دسترسی از اینترنت — فقط ادمین اصلی ═══════════
     if can_manage_remote(my_role):
         rs = remote_status() or {}
@@ -705,7 +755,8 @@ def settings_view(app):
     # ═══════════ چیدمان دوستونه — هر کارت با نام خودش، نه با ترتیب ═══════════
     left_col = [c for c in (profile_card, admins_card, net_card, logs_card) if c is not None]
     right_col = [c for c in (bale_card, backup_card, thresholds_card,
-                             map_refresh_card, measure_attempts_card, about_card)
+                             map_refresh_card, measure_attempts_card, wifi_card,
+                             about_card)
                  if c is not None]
 
     return ft.Column([

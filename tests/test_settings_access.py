@@ -43,6 +43,11 @@ class SettingsAccessTests(unittest.TestCase):
         app.ui['sidebar'] = ft.Container()
         return app
 
+    def test_number_fields_have_digits_translation_defined(self):
+        # NameError قبلی هنگام ذخیرهٔ فاصلهٔ نقشه/تعداد تلاش: _DIGITS باید در ماژول باشد
+        self.assertEqual("۱۲۳".translate(settings._DIGITS), "123")
+        self.assertEqual("٣".translate(settings._DIGITS), "3")
+
     def test_settings_menu_is_hidden_for_all_roles_except_owner(self):
         for builder in (build_sidebar, build_drawer):
             for role in ('owner', 'viewer', '', 'unknown'):

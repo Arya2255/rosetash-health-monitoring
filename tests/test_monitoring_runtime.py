@@ -92,8 +92,10 @@ class MonitoringRuntimeTests(IsolatedBridge):
                       "type": "measure_unavailable"}), during)
         emp = bridge.snapshot(during)["employees"][0]
         self.assertTrue(emp["scan_allowed"])
+        # نبودِ مچ‌بند سر نوبت اندازه‌گیری دیگر روی کارت هشدار/متن نشان نمی‌دهد
+        self.assertNotIn("measure_unavailable", emp["issues"])
+        self.assertEqual(emp["issues"], ["gateway_silent"])
         self.assertEqual(emp["status"], "warn")
-        self.assertIn("measure_unavailable", emp["issues"])
         off = bridge.snapshot(end)["employees"][0]
         self.assertFalse(off["scan_allowed"])
         self.assertEqual(off["monitoring_reason"], "outside_shift")

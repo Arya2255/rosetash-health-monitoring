@@ -24,6 +24,7 @@ import bale_alerts  # noqa: E402
 import secret_store  # noqa: E402
 
 TOKEN = "123456:SECRET-TEST-TOKEN-xyz"
+WIFI_PW = "RozPass123"
 
 
 def main() -> None:
@@ -94,6 +95,24 @@ def main() -> None:
         assert bale_alerts.notify_new_episodes(episodes, {}) == 0  # تکراری نیست
     assert sent and sent[-1][0] == 987654 and "gas_detected" in sent[-1][1]
     assert "علی" in sent[-1][1]
+    # ۱۰) رمز حالت آپدیت وای‌فای: ذخیره/خواندن، بدون لو رفتن در لاگ
+    assert secret_store.get_wifi_ap_password() == ""
+    assert secret_store.save_wifi_ap_password("short")[0] is False
+    assert secret_store.save_wifi_ap_password("has space1")[0] is False
+    ok, _ = secret_store.save_wifi_ap_password(WIFI_PW)
+    if sys.platform == "win32":
+        assert ok
+        raw = (Path(HOME) / "secrets" / "wifi_update_password.bin").read_bytes()
+        assert WIFI_PW.encode() not in raw, "رمز به صورت متن در فایل است"
+        assert secret_store.get_wifi_ap_password() == WIFI_PW
+    elif ok:
+        assert secret_store.get_wifi_ap_password() == WIFI_PW
+    assert secret_store.wifi_ap_password_status() == "تنظیم شده"
+    os.environ[secret_store.WIFI_AP_ENV] = "EnvPass999"
+    assert secret_store.get_wifi_ap_password() == "EnvPass999"
+    del os.environ[secret_store.WIFI_AP_ENV]
+    secret_store.clear_wifi_ap_password()
+    assert secret_store.wifi_ap_password_status() == "تنظیم نشده"
     print("OK - bale and secret store checks passed")
 
 

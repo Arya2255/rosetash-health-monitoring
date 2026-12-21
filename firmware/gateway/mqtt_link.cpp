@@ -172,6 +172,23 @@ void MqttLink::begin(const GatewayConfig& cfg, BleCentral& ble, roztash::HealthS
       return;
     }
 
+    if (roztash::isWifiUpdateAction(reinterpret_cast<const char*>(payload), len)) {
+      roztash::WifiUpdateCommand command;
+      const char* error = nullptr;
+      if (!roztash::parseWifiUpdateCommand(reinterpret_cast<const char*>(payload), len,
+                                           command, error)) {
+        publishEvent("cmd_reject", "", error);
+        return;
+      }
+      if (net_.guard.retained()) {
+        publishEvent("cmd_reject", "", "retained_command_rejected");
+        return;
+      }
+      wifi_update_cmd_ = command;
+      wifi_update_pending_ = true;
+      return;
+    }
+
     if (roztash::isAlarmAction(reinterpret_cast<const char*>(payload), len)) {
       bool on = false;
       const char* error = nullptr;
@@ -439,6 +456,14 @@ bool MqttLink::takeAlarm(bool& on) {
 }
 
 void MqttLink::setAlarmState(bool on) { alarm_on_ = on; status_pending_ = true; }
+
+bool MqttLink::takeWifiUpdate(roztash::WifiUpdateCommand& out) {
+  if (!wifi_update_pending_) return false;
+  wifi_update_pending_ = false;
+  out = wifi_update_cmd_;
+  wifi_update_cmd_ = roztash::WifiUpdateCommand{};
+  return true;
+}
 
 void MqttLink::setGasDetected(bool detected) { gas_detected_ = detected; }
 

@@ -24,6 +24,7 @@
 #include "alarm_command.h"
 #include "diagnostic_command.h"
 #include "temp_measure.h"
+#include "wifi_update_command.h"
 
 class PolicyNetworkClient : public NetworkClient {
  public:
@@ -104,6 +105,9 @@ class MqttLink {
   void setAlarmState(bool on);
   void setGasDetected(bool detected);
 
+  // فرمان حالت آپدیت وای‌فای (هات‌اسپات موقت + پنل OTA) — یک‌بار مصرف.
+  bool takeWifiUpdate(roztash::WifiUpdateCommand& out);
+
  private:
   bool send(const char* topic, const char* payload, bool retained,
             bool queue_if_offline);
@@ -139,6 +143,8 @@ class MqttLink {
   bool alarm_pending_ = false;
   bool alarm_want_on_ = false;
   bool alarm_on_ = false;
+  roztash::WifiUpdateCommand wifi_update_cmd_{};
+  bool wifi_update_pending_ = false;
   bool gas_detected_ = false;
   bool sensor_valid_ = false;
   float sensor_temperature_ = 0.0f;

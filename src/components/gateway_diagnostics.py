@@ -43,6 +43,8 @@ def gateway_diagnostics_card(app, rows, is_current):
     status = txt("این آزمون جدا از پایش کارکنان است و هیچ برنامهٔ کاری یا دادهٔ سلامت را تغییر نمی‌دهد.",
                  size=11.5, font=FONT, color=TEXT_MUTED,
                  data="gateway:diagnostic-status")
+    wifi_txt = txt("", size=11.5, font=FONT_MED, color=INK, selectable=True,
+                   data="gateway:wifi-update-info")
     results = ft.Column([], spacing=6, data="gateway:diagnostic-results")
     selector = ft.Dropdown(
         label="گیت‌وی برای آزمون بلوتوث",
@@ -58,6 +60,7 @@ def gateway_diagnostics_card(app, rows, is_current):
 
     def set_busy(value):
         scan_btn.disabled = value or not choices
+        wifi_btn.disabled = value or not choices
         selector.disabled = value or not choices
         for control in results.controls:
             for child in getattr(control, "controls", []) or []:
@@ -177,6 +180,44 @@ def gateway_diagnostics_card(app, rows, is_current):
     async def scan(_event):
         await run("scan")
 
+    async def wifi_update(_event):
+        nonlocal busy
+        if busy or not current() or not selector.value:
+            return
+        if gateway_data.wifi_ap_password_status() != "تنظیم شده":
+            show("رمز حالت آپدیت وای‌فای تنظیم نشده — در «تنظیمات ← حالت آپدیت "
+                 "وای‌فای گیتوی‌ها» واردش کنید", True)
+            return
+        busy = True
+        set_busy(True)
+        show("در حال روشن‌کردن هات‌اسپات آپدیت روی گیت‌وی…")
+        app.page.update()
+        try:
+            ok, info = await asyncio.to_thread(
+                gateway_data.gateway_wifi_update, str(selector.value),
+                actor=actor, state="on")
+            if not current():
+                return
+            if not ok or not isinstance(info, dict):
+                show(str(info or "حالت آپدیت پذیرفته نشد"), True)
+                return
+            minutes = fa_num(round(int(info.get("duration_s") or 600) / 60))
+            wifi_txt.value = (
+                f"هات‌اسپات «{info.get('ssid')}» روشن شد (تا {minutes} دقیقه). "
+                f"با موبایل یا لپ‌تاپ به این وای‌فای وصل شوید و "
+                f"آدرس http://{info.get('ip', '192.168.4.1')} را در مرورگر باز کنید؛ "
+                f"نام کاربری admin و رمز همان رمزی است که در «تنظیمات ← حالت آپدیت "
+                f"وای‌فای گیتوی‌ها» ذخیره کرده‌اید.")
+            show("هات‌اسپات آپدیت روشن شد؛ بعد از آپلود OTA گیت‌وی خودش ری‌استارت می‌شود و AP بسته می‌شود")
+        except Exception:
+            if current():
+                show("درخواست حالت آپدیت ناموفق بود؛ اتصال برنامه به پل را بررسی کنید", True)
+        finally:
+            if current():
+                busy = False
+                set_busy(False)
+                app.page.update()
+
     scan_btn = ft.Button(
         "جستجوی مچ‌بندهای اطراف", icon=ft.Icons.BLUETOOTH_SEARCHING,
         data="gateway:diagnostic-scan", disabled=not choices,
@@ -184,6 +225,15 @@ def gateway_diagnostics_card(app, rows, is_current):
             bgcolor=INK, color=WHITE,
             shape=ft.RoundedRectangleBorder(radius=R_BTN)),
         on_click=scan,
+    )
+    wifi_btn = ft.Button(
+        "حالت آپدیت وای‌فای (OTA)", icon=ft.Icons.SYSTEM_UPDATE_ALT,
+        data="gateway:wifi-update", disabled=not choices,
+        style=ft.ButtonStyle(
+            bgcolor=WHITE, color=INK,
+            shape=ft.RoundedRectangleBorder(radius=R_BTN),
+            side=ft.BorderSide(1, BORDER)),
+        on_click=wifi_update,
     )
     return card(ft.Column([
         ft.Row([
@@ -195,6 +245,8 @@ def gateway_diagnostics_card(app, rows, is_current):
         # Row با عنصر expand، کادر انتخاب را تا عرض کارت می‌کشد؛ بدون آن کادر کوچک می‌ماند و برچسب بیرون می‌زد
         ft.Row([selector], spacing=0),
         scan_btn,
+        wifi_btn,
+        wifi_txt,
         status,
         results,
     ], spacing=9), pad=14)

@@ -58,7 +58,7 @@ def test_firmware_reports_the_stage_that_failed():
     for reason in ("manual_connect_failed", "manual_subscribe_failed",
                    "manual_write_failed", "manual_timeout"):
         assert reason in ino, reason
-    assert 'kFwVersion = "0.5.9-measure-attempts"' in ino
+    assert 'kFwVersion = "0.5.10-wifi-update"' in ino
 
 
 def test_bridge_logs_manual_result_events():
