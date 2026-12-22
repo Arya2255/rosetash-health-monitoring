@@ -262,11 +262,12 @@ def _cf_error_fields(raw: str) -> tuple[str, str]:
 
 
 def _cf(path: str, method: str = "GET", body: dict | None = None,
-        token: str = "") -> tuple[bool, object, str]:
+        token: str = "", timeout: int | None = None) -> tuple[bool, object, str]:
     """یک درخواست به API کلادفلر — نتیجه: (موفق، داده، علت خطای فارسی).
 
     هر خطا با وضعیت HTTP، کد و پیام کلادفلر در لاگ می‌آید؛ توکن هیچ‌وقت
-    در لاگ یا پیام نمی‌آید.
+    در لاگ یا پیام نمی‌آید. `timeout` برای بررسی‌های سریعِ وضعیت (مثل
+    اتصال تونل) کوتاه‌تر از TIMEOUT پیش‌فرض است تا رندر UI منتظر نماند.
     """
     tok = token or _token()
 
@@ -288,7 +289,8 @@ def _cf(path: str, method: str = "GET", body: dict | None = None,
     req.add_header("Authorization", "Bearer " + tok)
     req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        with urllib.request.urlopen(
+                req, timeout=TIMEOUT if timeout is None else timeout) as resp:
             status = resp.status
             raw = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
@@ -540,8 +542,48 @@ def _svc_active() -> bool:
 
 
 def tunnel_running() -> bool:
-    """تونل بالاست؟ — سرویس دائمی یا فرایند خود برنامه."""
+    """تونل بالاست؟ — فقط پروسهٔ محلی/سرویس را می‌بیند، نه اتصال واقعی.
+
+    برای «واقعاً به کلادفلر رسیده یا نه» از tunnel_connected() استفاده کن.
+    """
     return _svc_active() or _pid_alive(_read_pid())
+
+
+_conn_cache: dict = {"t": 0.0, "val": None}
+
+
+def tunnel_connected(max_age_s: float = 8.0) -> tuple[bool, str]:
+    """آیا تونل واقعاً به کلادفلر وصل است؟ (اتصال زنده از API، نه فقط پروسه)
+
+    برخلاف tunnel_running() که تنها پروسهٔ محلی را می‌بیند، این تابع تعداد
+    اتصال‌های زنده (conns) تونل را از API کلادفلر می‌پرسد؛ پس اگر cloudflared اجرا
+    شده باشد ولی به edge نرسیده باشد (اینترنت/فایروال بسته)، صادقانه False
+    برمی‌گرداند. نتیجهٔ کوتاه‌مدت کش می‌شود تا رندرهای پشت‌سرهمِ صفحهٔ
+    تنظیمات هر بار منتظر شبکه نمانند. خروجی: (connected، علت_اگر_وصل_نیست).
+    """
+    now = time.time()
+    cached = _conn_cache["val"]
+    if cached is not None and (now - _conn_cache["t"]) < max_age_s:
+        return cached
+    cfg = config()
+    acct = cfg.get("account_id", "")
+    tid = cfg.get("tunnel_id", "")
+    if not tid:
+        tid, _terr = tunnel_id_detail()
+    if not acct or not tid:
+        val = (False, "شناسهٔ حساب یا تونل پیدا نشد — «راه‌اندازی و اتصال» را بزنید")
+    else:
+        got, res, err = _cf("/accounts/%s/cfd_tunnel/%s" % (acct, tid), timeout=8)
+        if not got:
+            val = (False, err or "وضعیت تونل از کلادفلر گرفته نشد")
+        else:
+            conns = res.get("conns") if isinstance(res, dict) else None
+            if isinstance(conns, list) and conns:
+                val = (True, "")
+            else:
+                val = (False, "تونل اتصال زنده‌ای به کلادفلر ندارد")
+    _conn_cache.update({"t": now, "val": val})
+    return val
 
 
 def tunnel_up() -> tuple[bool, str]:
@@ -968,25 +1010,39 @@ def web_origin_running() -> bool:
 
 
 def status() -> dict:
-    """خلاصهٔ وضعیت برای نمایش در صفحهٔ تنظیمات — هرگز استثنا نمی‌دهد."""
+    """خلاصهٔ وضعیت برای نمایش در صفحهٔ تنظیمات — هرگز استثنا نمی‌دهد.
+
+    «فعال» فقط وقتی گفته می‌شود که تونل واقعاً به کلادفلر رسیده باشد
+    (tunnel_connected)، نه صرفاً اینکه پروسهٔ cloudflared بالاست. اگر
+    cloudflared اجرا شده ولی وصل نباشد، صادقانه «تونل وصل نیست» می‌گوید.
+    """
     try:
         cfg = ensure_config()
         running = tunnel_running()
+        connected = False
+        conn_reason = ""
+        if cfg.get("ok") and running:
+            connected, conn_reason = tunnel_connected()
         web_running = web_origin_running() if running else False
         emails = allowed_emails() if cfg.get("ok") else []
         locked = bool(emails)
         if not cfg.get("ok"):
             label = "تنظیم نشده"
             detail = cfg.get("err") or "توکن API کلادفلر روی این سیستم نیست"
-        elif running and locked:
+        elif connected and locked:
             label = "فعال" if web_running else "سرور وب خاموش است"
             detail = ("تونل و سرور وب فعال‌اند؛ ورود عمومی با قفل ایمیلی انجام می‌شود"
                       if web_running else
                       "تونل وصل است ولی برنامهٔ وب روی پورت ۸۵۵۰ پاسخ نمی‌دهد")
-        elif running and not locked:
+        elif connected and not locked:
             label = "بدون قفل"
             detail = ("تونل وصل است ولی ایمیل ادمین تعریف نشده — تا آن موقع "
                       "آدرس عمومی را باز نکن")
+        elif running and not connected:
+            label = "تونل وصل نیست"
+            detail = ("cloudflared روی این سیستم اجرا شده ولی به کلادفلر نرسیده — "
+                      "معمولاً اینترنت یا فایروال سیستم اجازهٔ اتصال نمی‌دهد؛ "
+                      "شبکهٔ دیگری را امتحان کنید")
         else:
             label = "غیرفعال"
             detail = "تونل وصل نیست"
@@ -997,6 +1053,8 @@ def status() -> dict:
             "url": public_url(),
             "installed": bin_ready(),
             "running": running,
+            "connected": connected,
+            "conn_reason": conn_reason,
             "web_running": web_running,
             "locked": locked,
             "emails": emails,
@@ -1008,6 +1066,7 @@ def status() -> dict:
     except Exception as exc:
         applog.exception("خواندن وضعیت دسترسی از اینترنت ناکام ماند")
         return {"ok": False, "zone": "", "host": "", "url": "",
-                "installed": False, "running": False, "web_running": False, "locked": False,
+                "installed": False, "running": False, "connected": False,
+                "conn_reason": "", "web_running": False, "locked": False,
                 "emails": [], "auto_start": True, "label": "نامعلوم",
                 "detail": str(exc), "err": str(exc)}

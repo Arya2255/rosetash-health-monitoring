@@ -2309,6 +2309,23 @@ def _scan_due(c: sqlite3.Connection, mac: str, now: float, interval: float,
     return last + interval
 
 
+def _failed_attempt_streak(c: sqlite3.Connection, mac: str, now: float) -> int:
+    """تعداد ردیف‌های پیاپیِ اندازه‌گیری ناموفق این مچ‌بند (از تازه‌ترین به بالا).
+
+    هر تلاش ناموفق در یک دور یک ردیف health می‌نویسد؛ پس شمارش پیاپیِ ردیف‌های
+    ناموفق، شمارهٔ تلاشِ جاری است — مستقل از ترتیب رسیدنِ پیام‌های health و
+    measure_attempt و مستقل از نسخهٔ فریم‌ور. تا رسیدن به سقف تلاش‌ها، شکست
+    نهایی روی داشبورد/کارت نشان داده نمی‌شود.
+    """
+    streak = 0
+    for r in c.execute("SELECT state FROM health WHERE mac=? AND ts>=? "
+                       "ORDER BY ts DESC, id DESC", (mac, now - HEALTH_TTL)):
+        if r["state"] == "done":
+            break
+        streak += 1
+    return streak
+
+
 def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
     """ادغام دفتر کارکنان با دادهٔ زنده — خوراک بخش «کارکنان» برنامه.
 
@@ -2391,13 +2408,24 @@ def _employees_view(c: sqlite3.Connection, now: float) -> list[dict]:
         if active and e is not None:
             prior = _prior_readings(c, mac, floor, bool(h and h["state"] == "done"))
 
+        # سرکوبِ تلاش‌های ناموفقِ میانی نباید به ترتیب رسیدنِ دو پیامِ جدا
+        # (health و measure_attempt) یا نسخهٔ فریم‌ور وابسته باشد: رویداد
+        # measure_attempt گاهی پیش از پیام health می‌رسد و فریم‌ور قدیمی
+        # اصلاً نمی‌فرستد. شمارهٔ تلاش را از شمارش پیاپیِ ردیف‌های ناموفق
+        # health می‌گیریم؛ رویداد measure_attempt فقط برای «خارج شدن از دید».
         ae = attempt_events.get(mac) if active else None
-        if ae is not None and (h is None or ae["ts"] >= h["ts"]):
+        ae_result = None
+        if ae is not None:
             try:
-                ae_doc = json.loads(ae["payload"] or "{}")
+                ae_result = json.loads(ae["payload"] or "{}").get("result")
             except (TypeError, ValueError):
-                ae_doc = {}
-            attempt_info = {"attempt": ae_doc.get("attempt"), "result": ae_doc.get("result")}
+                ae_result = None
+        if active and ae_result == "lost":
+            attempt_info = {"result": "lost"}
+        elif (active and h is not None and h["state"] != "done"
+                and str(h["fail"] or "none") != "none"):
+            attempt_info = {"attempt": _failed_attempt_streak(c, mac, now),
+                            "result": "fail"}
         status, issues = _employee_status(present, health, vitals, thresholds, prior=prior,
                                           no_data=no_data, gateway_silent=gateway_silent,
                                           attempt=attempt_info, max_attempts=max_attempts)

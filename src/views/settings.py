@@ -662,8 +662,12 @@ def settings_view(app):
     # ═══════════ دسترسی از اینترنت — فقط ادمین اصلی ═══════════
     if can_manage_remote(my_role):
         rs = remote_status() or {}
-        if rs.get("running") and rs.get("locked"):
+        # رنگ سبز فقط وقتی که تونل واقعاً به کلادفلر رسیده باشد؛ اگر پروسه
+        # بالاست ولی وصل نیست (اینترنت/فایروال بسته) هشداری کهربایی می‌دهیم.
+        if rs.get("connected") and rs.get("locked"):
             net_color = "#1E8E4E"
+        elif rs.get("connected"):
+            net_color = "#B26900"
         elif rs.get("running"):
             net_color = "#B26900"
         else:
